@@ -1,0 +1,50 @@
+# Node
+node_modules/
+dist/
+app/dist/
+server/web/
+*.local
+.vite/
+# Build caches: Turborepo, and the SSG's staging copy of public/
+.turbo/
+site/.vite-react-ssg-temp/
+# Test reports CI writes with SOUNDBOX_TEST_REPORT set
+test-results/
+
+# Python venvs for standalone scripts outside server/ (e.g. scripts/gen_sd35.py)
+.venv/
+.venv-*/
+
+# Soundbox runtime data (never commit generated audio or the HF token)
+.soundbox/
+server/.run-data/
+server/.scratch-data/
+
+# Local secrets. These rules do nothing for a file git already tracks — check
+# `git status` ignores a new env file before relying on them.
+.env
+.env.*
+# ...except the checked-in template, which documents the keys without values.
+!.env.example
+
+# Tauri desktop shell (build output and generated schemas)
+src-tauri/target/
+src-tauri/gen/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+
+# Local Claude Code state: worktrees, personal agents and launch configs.
+.claude/
+
+# Desktop packaging: the staged server and the downloaded Node it ships with
+# (scripts/desktop-stage.mjs). Rebuilt for each target; never committed.
+/build/
+/src-tauri/binaries/
+
+# Scratch space: release manifests and one-off scripts.
+/tmp/

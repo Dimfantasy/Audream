@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-app-commands"
+description = "Shell commands the app's own page calls: backend health, backend restart, and the close dialog's two answers. The page is served over http://127.0.0.1 by the bundled server, which makes it a remote origin as far as the ACL is concerned — without this file every one of these `invoke` calls is refused with \"not allowed by ACL\"."
+commands.allow = ["backend_health", "restart_backend", "close_guard_ready", "window_action"]

@@ -1,0 +1,1437 @@
+/**
+ * The music request form — model, lyrics/instrumental, styles, track name,
+ * advanced settings, quantity and submit.
+ *
+ * Extracted out of `routes/music-studio.tsx` so a second surface (the Voice
+ * Studio's prompt panel for a music/SFX arrangement, see `routes/story.tsx`)
+ * can offer the exact same controls — including the prompt assistant
+ * (enhance, write lyrics) — instead of a stripped-down copy that drifts from
+ * this one. Every field here reads and writes through `useGenerateSession`'s
+ * `settings`/`patch`, so both callers stay wired to the same shared session,
+ * job stream and store the rest of the app already uses.
+ *
+ * Purely the form: no takes shelf, no split-pane layout. A caller that wants
+ * those (music-studio.tsx) keeps them; a caller that just wants the request
+ * side (story.tsx) gets exactly that.
+ */
+
+import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import {
+  ChevronDownIcon,
+  ClipboardCopyIcon,
+  DicesIcon,
+  EraserIcon,
+  LoaderCircleIcon,
+  XIcon,
+  LockIcon,
+  LockOpenIcon,
+  MicVocalIcon,
+  MinusIcon,
+  PencilIcon,
+  PlusIcon,
+  SlidersHorizontalIcon,
+  SparklesIcon,
+  SquareIcon,
+} from "@/lib/icons";
+
+import { Button } from "@/components/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+
+import { LoadingVerb } from "@/components/loading-verb";
+import { LoraSection } from "@/components/lora-section";
+import { ScoreEditorDialog } from "@/components/score-editor-dialog";
+import { StemChoice } from "@/components/stem-picker";
+import { COMMON_STEM_NAMES, api, errorMessage } from "@/lib/api";
+import type { EditKind, Model, ModelEngine, Project } from "@/lib/api";
+import { formatDuration } from "@/lib/format";
+import { readStyleFields, writeStyleField, keyOptions, TIME_SIGNATURES } from "@/lib/style-fields";
+import { separators } from "@/lib/separators";
+import { useModels } from "@/lib/queries";
+import { MAX_EXTEND_TOTAL_S, defaultEngine, preferredModel } from "@/lib/session-store";
+import type { ComposerSettings } from "@/lib/session-store";
+import { useUiPrefs } from "@/lib/ui-prefs";
+import { cn } from "@/lib/utils";
+
+/** What the form calls each edit, in the chip and on the button. */
+const EDIT_VERB: Record<EditKind, string> = {
+  extend: "Extend",
+  cover: "Cover",
+  repaint: "Repaint",
+};
+const EDIT_GERUND: Record<EditKind, string> = {
+  extend: "Extending",
+  cover: "Covering",
+  repaint: "Repainting",
+};
+
+const NO_PROJECT = "__none__";
+
+/** The counter under the styles box, and the textarea's own maxLength — a
+ *  readability ceiling on one field, not an API limit. */
+const PROMPT_MAX = 2000;
+
+/**
+ * Style chips — not genres for their own sake, every one names an
+ * instrument, a production technique or a decade's timbre, which is what
+ * these models actually respond to. Five show at a time and the dice
+ * re-deals, because a fixed five would only ever teach the same five words.
+ *
+ * Each chip carries a Chinese label as well as the term itself: these
+ * models were trained on English descriptions, so the chip *adds* English to
+ * the prompt no matter what the interface language is — but a Chinese
+ * interface showing nothing but English chips is a picker the reader has to
+ * translate in their head first.
+ */
+const STYLE_POOL: { en: string; zh: string }[] = [
+  { en: "Brass Section", zh: "铜管组" },
+  { en: "Atmospheric", zh: "氛围感" },
+  { en: "80s Pop", zh: "80 年代流行" },
+  { en: "R&B", zh: "节奏布鲁斯" },
+  { en: "Keys", zh: "键盘" },
+  { en: "Analog Synth", zh: "模拟合成器" },
+  { en: "Fingerpicked Acoustic", zh: "指弹木吉他" },
+  { en: "Lo-fi Tape Hiss", zh: "低保真磁带噪声" },
+  { en: "Gated Reverb Drums", zh: "门限混响鼓" },
+  { en: "Upright Bass", zh: "立式贝斯" },
+  { en: "String Ensemble", zh: "弦乐合奏" },
+  { en: "Trap Hi-Hats", zh: "Trap 镲片" },
+  { en: "Dub Delay", zh: "回响延迟" },
+  { en: "Hammond Organ", zh: "哈蒙德风琴" },
+  { en: "Boom Bap Break", zh: "Boom Bap 鼓组" },
+  { en: "Ambient Pads", zh: "氛围铺底" },
+  { en: "Muted Funk Guitar", zh: "闷音放克吉他" },
+  { en: "Taiko Drums", zh: "太鼓" },
+  { en: "Detuned Saw Lead", zh: "失谐锯齿主音" },
+  { en: "Bossa Nova Guitar", zh: "巴萨诺瓦吉他" },
+  { en: "Choir Swell", zh: "合唱渐强" },
+  { en: "Four-on-the-floor", zh: "四踩鼓" },
+  { en: "Slide Guitar", zh: "滑棒吉他" },
+  { en: "Rhodes Piano", zh: "罗德电钢" },
+  { en: "Sub Bass", zh: "超低音" },
+  { en: "Marimba", zh: "马林巴" },
+  { en: "Distorted Power Chords", zh: "失真强力和弦" },
+  { en: "Shuffled Breakbeat", zh: "摇摆碎拍" },
+  { en: "Pizzicato Strings", zh: "拨弦弦乐" },
+  { en: "Vinyl Crackle", zh: "黑胶爆音" },
+];
+
+function dealStyles(): { en: string; zh: string }[] {
+  const pool = [...STYLE_POOL];
+  const out: { en: string; zh: string }[] = [];
+  for (let i = 0; i < 5 && pool.length; i++) {
+    out.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+  }
+  return out;
+}
+
+/** The section tags these models understand, in the order a song uses them:
+ *  what the lyrics box tags lines with. */
+const LYRIC_SECTIONS = [
+  "Intro",
+  "Verse 1",
+  "Pre-Chorus",
+  "Chorus",
+  "Verse 2",
+  "Bridge",
+  "Instrumental Break",
+  "Outro",
+];
+
+/** How the score stage is asked to work, in the order the tabs read: the
+ *  fullest plan first, the model's own decision (no score) last. */
+const SCORE_MODES = [
+  { id: "full", label: "Melody + chords" },
+  { id: "melody", label: "Melody" },
+  { id: "off", label: "No score" },
+] as const;
+
+/** What the engine picker calls each engine. Ids come from the server (see
+ *  `ModelEngine`); a name it has never heard of shows its id rather than
+ *  disappearing. Kept to the engine's own name — the one-liner under the
+ *  picker explains what it is. */
+const ENGINE_NAMES: Record<string, string> = {
+  yue2cpp: "yue2.cpp",
+  audiocpp: "audio.cpp",
+};
+
+/** A select needs a value that is not the empty string, which Radix reserves
+ *  for "nothing chosen". "Auto" is a real choice here — the model decides. */
+const AUTO = "__auto__";
+
+export interface MusicRequestFormProps {
+  settings: ComposerSettings;
+  patch: (patch: Partial<ComposerSettings>) => void;
+  model: Model | undefined;
+  models: Model[];
+  modelsLoading: boolean;
+  llmEnabled: boolean;
+  enhance: (n?: number) => void;
+  enhancing: boolean;
+  enhanceError: string | null;
+  writeLyrics: () => void;
+  writingLyrics: boolean;
+  lyricsError: string | null;
+  running: boolean;
+  canSubmit: boolean;
+  submit: () => void;
+  cancelCurrent: () => void;
+  estimateS: number | null;
+  estimateNote: string | null;
+  /** The score the last rendered song came back with, when its engine reports
+   *  one. Offered as "use the last score" — the composition stays, the
+   *  performance is new. */
+  recentScore?: string | null;
+  /** Omit to hide the Project field — a caller with its own notion of where
+   *  a take belongs (a story's timeline, say) has no use for it. */
+  projects?: Project[];
+  projectId?: string | null;
+  onChangeProject?: (id: string | null) => void;
+  /** "Create" on the Music studio, something else wherever this form means
+   *  "generate and do something other than just save to the library" with
+   *  its result. */
+  submitLabel?: string;
+  /** Whether a stem-separation model is installed, which is what makes
+   *  "split this into tracks" offerable at all. False hides the block rather
+   *  than showing a switch that would fail on submit. */
+  canSeparate?: boolean;
+}
+
+export function MusicRequestForm({
+  settings,
+  patch,
+  model,
+  models,
+  modelsLoading,
+  llmEnabled,
+  enhance,
+  enhancing,
+  enhanceError,
+  writeLyrics,
+  writingLyrics,
+  lyricsError,
+  running,
+  canSubmit,
+  submit,
+  cancelCurrent,
+  estimateS,
+  estimateNote,
+  recentScore,
+  projects,
+  projectId,
+  onChangeProject,
+  submitLabel = "Create",
+  canSeparate = false,
+}: MusicRequestFormProps) {
+  const canSing = Boolean(model?.supports.lyrics);
+  // Which stems "split this into tracks" offers: the separator's own, not a
+  // fixed four. The same list decides what the request names as its
+  // separator, so the chips and the run cannot drift apart.
+  const sepStems = separators(useModels().data)[0]?.stems ?? [...COMMON_STEM_NAMES];
+  // The engine row. Every model runs on audio.cpp; a dedicated engine
+  // (YuE2's yue2.cpp) is an alternative only for the models that ship one.
+  // The row is shown for every model, even when there is just one choice: it
+  // says *what will run this model*, which is a real fact — an ACE-Step take
+  // never touches yue2.cpp, and that is worth seeing rather than inferring from
+  // a control that silently disappeared.
+  //
+  // Null in settings means "this model's default", which the server also
+  // resolves, so the select shows the default without writing it back until
+  // the user picks. A leftover pick from the previous model is ignored rather
+  // than shown as a blank select.
+  const engines = model?.engines ?? [];
+  const engineOptions: ModelEngine[] = engines.length
+    ? engines
+    : model
+      ? [{ id: "audiocpp", available: true, default: true }]
+      : [];
+  const engineRaw = settings.engine ?? defaultEngine(model);
+  // A remembered engine that cannot run on this machine (audio.cpp with no
+  // weights, yue2.cpp with no weights) falls back to one that can, rather than
+  // staying selected in a disabled row and failing on submit.
+  const engineId =
+    engineOptions.find((e) => e.id === engineRaw && e.available)?.id ??
+    engineOptions.find((e) => e.available)?.id ??
+    engineOptions[0]?.id ??
+    null;
+  const engineChoice = engineOptions.find((e) => e.id === engineId) ?? null;
+  /** The score box only belongs to the engine that composes a score. */
+  const scoreEngine = engineOptions.some((e) => e.id === "yue2cpp") && engineId === "yue2cpp";
+  /** Whether the length can be left to the model, and how — from the catalog
+   *  entry; the score engine's answer is implied even for an entry written
+   *  before that flag existed. Null means the number is the user's. */
+  const autoMode = model?.auto_duration ?? (scoreEngine ? "engine" : null);
+  // An edit of an existing take. The source rides on the settings so the
+  // chip can name it; `editable` is whether *this* model can run it, and
+  // `editCapable` the first in the list that can, for the switch offer.
+  const edit = settings.edit;
+  const source = settings.sourceSound;
+  const editable = Boolean(edit && model?.supports[edit]);
+  const editCapable = edit
+    ? preferredModel(models.filter((m) => m.supports[edit]))
+    : undefined;
+  const clearEdit = () => patch({ edit: null, sourceSound: null, editOptions: {} });
+  /** ACE-Step's shift, when the family advertises it: the control, and the
+   *  value to show (the settings' own if it was touched, the loader's default
+   *  otherwise). */
+  const aceShift = model?.params?.find((p) => p.name === "shift") ?? null;
+  const aceShiftValue = Number(settings.requestOptions?.shift ?? aceShift?.default ?? 3);
+  /** The second cover knob (ACE only): how much of the source melody survives. */
+  const coverNoise = model?.params?.find((p) => p.name === "cover_noise_strength") ?? null;
+  // Instrumental is its own state rather than `lyrics === ""`, so clearing
+  // the box mid-edit does not silently flip the mode back. A model with no
+  // vocal path pins it on: it cannot sing words, so offering the choice
+  // would be offering nothing.
+  const [instrumental, setInstrumental] = useState(true);
+  useEffect(() => {
+    if (!canSing) setInstrumental(true);
+  }, [canSing]);
+  // Starting an edit on a sung take lands with its words in the box, so the
+  // box has to be open — otherwise they'd be sung unseen.
+  useEffect(() => {
+    if (edit && settings.lyrics.trim() && canSing) setInstrumental(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on entering an edit
+  }, [edit, source?.id]);
+  const vocal = canSing && !instrumental;
+
+  const toggleInstrumental = (on: boolean) => {
+    setInstrumental(on);
+    // Lyrics left in the box would still be sung — the request sends
+    // whatever is there for a lyrics-capable model — so switching to
+    // instrumental has to actually empty it.
+    if (on) patch({ lyrics: "", trackName: "" });
+  };
+
+  const [styles, setStyles] = useState(dealStyles);
+  /** The chips, the tempo/frequency/key row and the dice are reference
+   *  material, not something you touch on every render — folded under one
+   *  line so the two boxes that you do type in get the height instead. */
+  const [elementsOpen, setElementsOpen] = useState(false);
+  const zh = useUiPrefs((s) => s.lang) === "zh";
+  const lyricsRef = useRef<HTMLTextAreaElement>(null);
+  const addStyle = (style: string) => {
+    const current = settings.prompt.trim();
+    if (current.toLowerCase().includes(style.toLowerCase())) return;
+    patch({ prompt: current ? `${current}, ${style}` : style });
+  };
+
+  const copyText = (text: string, what: string) => {
+    const clip = navigator.clipboard;
+    if (!clip) {
+      toast.error(`Could not copy the ${what}`);
+      return;
+    }
+    void clip
+      .writeText(text)
+      .then(() => toast.success(`Copied the ${what}`), () =>
+        toast.error(`Could not copy the ${what}`),
+      );
+  };
+
+  /** Drop a `[Chorus]`-style tag in at the caret: these models read the
+   *  bracketed section names as structure, and typing the brackets by hand
+   *  is the one part of writing lyrics a button can do better. */
+  const insertSection = (name: string) => {
+    const tag = `[${name}]`;
+    const value = settings.lyrics;
+    const el = lyricsRef.current;
+    if (!el) {
+      patch({ lyrics: value ? `${value}\n${tag}\n` : `${tag}\n` });
+      return;
+    }
+    const start = el.selectionStart ?? value.length;
+    const end = el.selectionEnd ?? start;
+    const before = value.slice(0, start);
+    const glue = before && !before.endsWith("\n") ? "\n" : "";
+    const inserted = `${glue}${tag}\n`;
+    patch({ lyrics: before + inserted + value.slice(end) });
+    const caret = before.length + inserted.length;
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(caret, caret);
+    });
+  };
+
+  // The facts a prompt states in words: tempo, key, metre, and a frequency.
+  // The first three are read back out of the prompt (`lib/style-fields`) and
+  // written into it when edited — one source of truth, so the caption and the
+  // row can never disagree. The frequency is a style phrase, so it appends.
+  const fields = readStyleFields(settings.prompt);
+  const setField = (field: "bpm" | "key" | "meter", value: string) =>
+    patch({ prompt: writeStyleField(settings.prompt, field, value) });
+  const [hz, setHz] = useState("");
+  const addHz = () => {
+    if (!hz.trim()) return;
+    addStyle(hz.trim());
+    setHz("");
+  };
+
+  // An extend may ask for more than the model renders in one pass: the server
+  // feeds the clip its own tail and runs several. Clamping the slider to the
+  // model's cap would make a clip already at it impossible to extend, which is
+  // the case where extending matters most.
+  const durationMax =
+    edit === "extend" ? MAX_EXTEND_TOTAL_S : (model?.max_duration_s ?? 30);
+  // Extending has to add something: the slider's floor is the source's own
+  // length (the server refuses anything at or below it).
+  const durationMin = edit === "extend" && source ? Math.min(Math.ceil(source.duration_s) + 1, durationMax) : 1;
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+
+  /* ----------------------------------------------------------- the score */
+  /** Writing the score on its own: the native engine's composition stage, with
+   *  no song rendered and nothing saved. See `server/src/models/yue2Native.ts`.
+   *  The words are what it composes from, so the box is disabled until there
+   *  are some — and it replaces what is in the score box, with the old one kept
+   *  behind an undo. */
+  const [composingScore, setComposingScore] = useState(false);
+  const [scoreError, setScoreError] = useState<string | null>(null);
+  const [scoreEditorOpen, setScoreEditorOpen] = useState(false);
+
+  const composeScore = () => {
+    const lyrics = settings.lyrics.trim();
+    if (!lyrics || composingScore) return;
+    setScoreError(null);
+    setComposingScore(true);
+    api
+      .draftScore({
+        style: settings.prompt,
+        lyrics,
+        cot: settings.cot === "melody" ? "melody" : "full",
+        temperature: settings.melodyFreedom ?? undefined,
+        melody_seed: settings.melodySeed ?? undefined,
+      })
+      .then((res) => {
+        if (!res.score.trim()) {
+          setScoreError("The engine returned an empty score.");
+          return;
+        }
+        const previous = settings.score;
+        patch({ score: res.score });
+        toast.success("A new score was written", {
+          description: previous.trim() ? "The previous one is one click away." : undefined,
+          action: previous.trim()
+            ? { label: "Restore", onClick: () => patch({ score: previous }) }
+            : undefined,
+        });
+      })
+      .catch((err: unknown) => setScoreError(errorMessage(err)))
+      .finally(() => setComposingScore(false));
+  };
+
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <div>
+        <Label htmlFor="music-model" className="sr-only">
+          Model
+        </Label>
+        <Select
+          // Controlled from the first render, empty string included: handing
+          // Radix `undefined` before the catalogue names a default and a
+          // string right after is exactly the uncontrolled-to-controlled
+          // switch React warns about.
+          value={settings.modelId}
+          onValueChange={(id) => patch({ modelId: id })}
+          disabled={!models.length}
+        >
+          <SelectTrigger id="music-model" className="w-full">
+            <span className="text-muted-foreground mr-1 text-xs">Model</span>
+            <SelectValue placeholder={modelsLoading ? "Loading…" : "No model"} />
+          </SelectTrigger>
+          <SelectContent>
+            {models.map((m: Model) => (
+              <SelectItem key={m.id} value={m.id}>
+                {m.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      {/* Which engine runs the model, under the model it runs. Shown for
+          every model: audio.cpp is the only engine for most of them, and
+          saying so is better than a row that vanishes and leaves the question
+          "was there a choice?". */}
+      {engineOptions.length > 0 && (
+        <div className="space-y-1">
+          <Label htmlFor="music-engine" className="sr-only">
+            Engine
+          </Label>
+          <Select
+            value={engineId ?? ""}
+            onValueChange={(id) => patch({ engine: id })}
+            disabled={engineOptions.length <= 1}
+          >
+            <SelectTrigger id="music-engine" className="w-full">
+              <span className="text-muted-foreground mr-1 text-xs">Engine</span>
+              <SelectValue placeholder="No engine" />
+            </SelectTrigger>
+            <SelectContent>
+              {engineOptions.map((engine) => (
+                <SelectItem key={engine.id} value={engine.id} disabled={!engine.available}>
+                  {ENGINE_NAMES[engine.id] ?? engine.id}
+                  {!engine.available && (
+                    <span className="text-muted-foreground"> (not installed)</span>
+                  )}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {engineChoice && !engineChoice.available && (
+            <p className="text-muted-foreground text-xs leading-relaxed">
+              {ENGINE_NAMES[engineChoice.id] ?? engineChoice.id} 在这台机器上还用不了
+              {engineChoice.reason ? `：${engineChoice.reason}` : "。"}
+            </p>
+          )}
+          {/* The yue2.cpp weight package is installed in 设置 → 模型与引擎,
+              and only there: a second download button in the composer meant the
+              same 3 GB could be started from two pages that did not tell each
+              other what was already running. */}
+        </div>
+      )}
+
+      {/* ------------------------------------------------------------ edit */}
+      {edit && source && (
+        <div className="border-primary/40 bg-primary/5 rounded-2xl border p-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="label-caps opacity-70">
+                {EDIT_GERUND[edit]}
+              </p>
+              <p className="truncate text-sm font-medium" title={source.name}>
+                {source.name}
+              </p>
+              <p className="text-muted-foreground text-xs">
+                {formatDuration(source.duration_s)}
+                {edit === "extend" && ` → ${formatDuration(settings.duration)}`}
+                {edit === "cover" && " · same length as the original"}
+              </p>
+            </div>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Stop editing this take"
+              onClick={clearEdit}
+            >
+              <XIcon />
+            </Button>
+          </div>
+
+          {!editable && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-destructive">
+                {model ? `${model.name} can't ${edit.toLowerCase()} an existing track.` : "Pick a model first."}
+              </span>
+              {editCapable && editCapable.id !== model?.id && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => patch({ modelId: editCapable.id })}
+                >
+                  Switch to {editCapable.name}
+                </Button>
+              )}
+            </div>
+          )}
+
+          {edit === "cover" && editable && (
+            <div className="mt-3 space-y-2">
+              <div className="flex items-baseline justify-between">
+                <Label htmlFor="cover-strength" className="text-xs">
+                  Stay close to the original
+                </Label>
+                <span className="text-muted-foreground font-(family-name:--font-log) text-xs tabular-nums">
+                  {Math.round((settings.editOptions.cover_strength ?? 1) * 100)}%
+                </span>
+              </div>
+              <Slider
+                id="cover-strength"
+                min={0}
+                max={1}
+                step={0.05}
+                value={[settings.editOptions.cover_strength ?? 1]}
+                onValueChange={([v]) =>
+                  patch({ editOptions: { ...settings.editOptions, cover_strength: v } })
+                }
+              />
+              {/* ACE's melody-preservation knob. It is the difference between
+                  "a new track in this style" and "this tune, re-sung", and it
+                  is invisible unless the form offers it. */}
+              {coverNoise && (
+                <>
+                  <div className="flex items-baseline justify-between pt-1">
+                    <Label htmlFor="cover-noise" className="text-xs">
+                      保留原曲旋律
+                    </Label>
+                    <span className="text-muted-foreground font-(family-name:--font-log) text-xs tabular-nums">
+                      {Math.round((settings.editOptions.cover_noise_strength ?? 0) * 100)}%
+                    </span>
+                  </div>
+                  <Slider
+                    id="cover-noise"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={[settings.editOptions.cover_noise_strength ?? 0]}
+                    onValueChange={([v]) =>
+                      patch({
+                        editOptions: { ...settings.editOptions, cover_noise_strength: v },
+                      })
+                    }
+                  />
+                  <p className="text-muted-foreground text-xs leading-relaxed">
+                    0 完全按新风格重写旋律；10~25% 会保留原曲的调子与走向。
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ------------------------------------------------------- song name */}
+      {/* Above the styles rather than under the score: this is what the take
+          is called in the library, so it belongs with the request — under
+          two fold-out panels is where it was easy to never find.
+
+          Shown only where it means something: `track_name` is sent for a
+          lyrics-capable model and dropped for any other, so a model with no
+          vocal path would be showing an input the backend discards. */}
+      {canSing && (
+        <div>
+          <Label htmlFor="track-name" className="sr-only">
+            Song name
+          </Label>
+          <Input
+            id="track-name"
+            value={settings.trackName}
+            onChange={(e) => patch({ trackName: e.target.value })}
+            placeholder="Song name (optional)"
+          />
+        </div>
+      )}
+
+      {/* ---------------------------------------------------------- styles */}
+      <div className="border-border/60 bg-card flex flex-col rounded-2xl border p-4">
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor="prompt" className="text-sm font-medium">
+            Styles
+          </Label>
+          <div className="flex items-center gap-0.5">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Copy the styles"
+              disabled={!settings.prompt}
+              onClick={() => copyText(settings.prompt, "styles")}
+            >
+              <ClipboardCopyIcon />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Clear the styles"
+              disabled={!settings.prompt}
+              onClick={() => patch({ prompt: "" })}
+            >
+              <EraserIcon />
+            </Button>
+            {llmEnabled && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Rewrite this into a prompt the model responds to"
+                    disabled={enhancing || !settings.prompt.trim()}
+                    onClick={() => enhance()}
+                  >
+                    {enhancing ? <LoaderCircleIcon className="animate-spin" /> : <SparklesIcon />}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  {enhancing ? <LoadingVerb /> : "Enhance the prompt"}
+                </TooltipContent>
+              </Tooltip>
+            )}
+          </div>
+        </div>
+
+        <Textarea
+          id="prompt"
+          value={settings.prompt}
+          maxLength={PROMPT_MAX}
+          onChange={(e) => patch({ prompt: e.target.value })}
+          placeholder="Name instruments, tempo and production — 90 BPM boom bap, dusty Rhodes chords, upright bass, vinyl crackle"
+          className="mt-2 min-h-32 max-h-48 resize-none border-0 bg-transparent p-0 text-sm shadow-none placeholder:text-muted-foreground/30 focus-visible:ring-0 dark:bg-transparent"
+        />
+
+        {enhanceError && <p className="text-destructive text-xs">{enhanceError}</p>}
+
+        <p className="text-muted-foreground mt-2 text-right text-xs tabular-nums">
+          {settings.prompt.length.toLocaleString()} / {PROMPT_MAX.toLocaleString()} characters
+        </p>
+
+        <Collapsible open={elementsOpen} onOpenChange={setElementsOpen}>
+          <CollapsibleTrigger asChild>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground mt-1 -mb-1 w-full justify-start px-1"
+            >
+              <ChevronDownIcon
+                className={cn("transition-transform", elementsOpen && "rotate-180")}
+              />
+              {elementsOpen ? "Hide style elements" : "Edit style elements"}
+            </Button>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="space-y-3">
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label="Deal five different styles"
+            onClick={() => setStyles(dealStyles())}
+          >
+            <DicesIcon />
+          </Button>
+          {styles.map((style) => (
+            <Button
+              key={style.en}
+              variant="outline"
+              size="sm"
+              className="px-2.5"
+              onClick={() => addStyle(style.en)}
+            >
+              <PlusIcon />
+              {zh ? style.zh : style.en}
+            </Button>
+          ))}
+        </div>
+
+        {/* ---------------------------------------------------- quick terms */}
+        {/* A number these models respond to more than any adjective. Tempo,
+            key and metre are read out of the prompt and written back into it,
+            so the row never disagrees with the caption you can see above it;
+            where the family takes them as request options, the request carries
+            them too (`wireRequestOptions`). Frequency stays a style phrase —
+            it is where a low end sits, not a field the model has. */}
+        <div className="mt-3 space-y-2 border-t pt-3">
+          <div className="grid grid-cols-3 gap-2">
+            <div className="min-w-0">
+              <Label htmlFor="quick-bpm" className="text-muted-foreground text-xs">
+                Tempo
+              </Label>
+              <div className="mt-1 flex items-center gap-1">
+                <Input
+                  id="quick-bpm"
+                  inputMode="numeric"
+                  value={fields.bpm}
+                  onChange={(e) => setField("bpm", e.target.value)}
+                  placeholder="—"
+                  className="h-8 min-w-0 flex-1 text-xs"
+                />
+                <span className="text-muted-foreground text-xs">BPM</span>
+              </div>
+            </div>
+            <div className="min-w-0">
+              <Label htmlFor="quick-key" className="text-muted-foreground text-xs">
+                Musical key
+              </Label>
+              <Select
+                value={fields.key || AUTO}
+                onValueChange={(v) => setField("key", v === AUTO ? "" : v)}
+              >
+                <SelectTrigger id="quick-key" className="mt-1 h-8 w-full text-xs" size="sm">
+                  <SelectValue placeholder="Model's choice" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={AUTO}>Let the model decide</SelectItem>
+                  {keyOptions(fields.key).map((k) => (
+                    <SelectItem key={k} value={k}>
+                      {k}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="min-w-0">
+              <Label htmlFor="quick-meter" className="text-muted-foreground text-xs">
+                Time signature
+              </Label>
+              <Select
+                value={fields.meter || AUTO}
+                onValueChange={(v) => setField("meter", v === AUTO ? "" : v)}
+              >
+                <SelectTrigger id="quick-meter" className="mt-1 h-8 w-full text-xs" size="sm">
+                  <SelectValue placeholder="Model's choice" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={AUTO}>Let the model decide</SelectItem>
+                  {TIME_SIGNATURES.map((m) => (
+                    <SelectItem key={m} value={m}>
+                      {m}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <p className="text-muted-foreground text-xs leading-relaxed">
+            Read from the prompt; editing one writes it back. Blank lets the model decide.
+          </p>
+          <div className="min-w-0">
+            <Label htmlFor="quick-hz" className="text-muted-foreground text-xs">
+              Frequency
+            </Label>
+            <div className="mt-1 flex items-center gap-1">
+              <Input
+                id="quick-hz"
+                value={hz}
+                onChange={(e) => setHz(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && addHz()}
+                placeholder="80Hz sub-bass"
+                className="h-8 min-w-0 flex-1 text-xs"
+              />
+              <Button
+                variant="outline"
+                size="icon-sm"
+                aria-label="Add frequency to the styles"
+                disabled={!hz.trim()}
+                onClick={addHz}
+              >
+                <PlusIcon />
+              </Button>
+            </div>
+          </div>
+        </div>
+          </CollapsibleContent>
+        </Collapsible>
+      </div>
+
+      {/* ---------------------------------------------------------- lyrics */}
+      <div className="border-border/60 bg-card rounded-2xl border p-4">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm font-medium">{vocal ? "Lyrics" : "Lyrics disabled"}</span>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Copy the lyrics"
+              disabled={!settings.lyrics}
+              onClick={() => copyText(settings.lyrics, "lyrics")}
+            >
+              <ClipboardCopyIcon />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Clear the lyrics"
+              disabled={!settings.lyrics}
+              onClick={() => patch({ lyrics: "" })}
+            >
+              <EraserIcon />
+            </Button>
+            <span className="bg-border mx-0.5 h-4 w-px" aria-hidden="true" />
+            {canSing ? (
+              <Switch id="instrumental" checked={instrumental} onCheckedChange={toggleInstrumental} />
+            ) : (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span>
+                    <Switch id="instrumental" checked disabled />
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent>
+                  {model
+                    ? `${model.name} has no vocal path — it cannot sing words.`
+                    : "This model cannot sing words."}
+                </TooltipContent>
+              </Tooltip>
+            )}
+            <Label htmlFor="instrumental" className="text-muted-foreground text-sm">
+              Instrumental
+            </Label>
+          </div>
+        </div>
+
+        {vocal && (
+          <div className="mt-2 space-y-2">
+            {/* The section tags, one tap each: what the models read as
+                structure, and the part of writing lyrics nobody enjoys
+                typing by hand. Some are already on the page when nothing has
+                been typed, so the first tap is a tag rather than empty
+                brackets. */}
+            <div className="flex flex-wrap gap-1">
+              {LYRIC_SECTIONS.map((section) => (
+                <Button
+                  key={section}
+                  variant="outline"
+                  size="sm"
+                  className="text-muted-foreground h-6 rounded-full px-2 text-[11px]"
+                  onClick={() => insertSection(section)}
+                >
+                  {`[${section}]`}
+                </Button>
+              ))}
+            </div>
+            <Textarea
+              ref={lyricsRef}
+              id="lyrics"
+              value={settings.lyrics}
+              onChange={(e) => patch({ lyrics: e.target.value })}
+              placeholder={"[Verse 1]\nWords to sing, one line at a time"}
+              className="min-h-32 max-h-72 resize-none text-sm placeholder:text-muted-foreground/30"
+            />
+            {llmEnabled && (
+              <Button variant="outline" size="sm" onClick={writeLyrics} disabled={writingLyrics}>
+                {writingLyrics ? <LoaderCircleIcon className="animate-spin" /> : <MicVocalIcon />}
+                {writingLyrics ? <LoadingVerb /> : "Write lyrics"}
+              </Button>
+            )}
+            {lyricsError && <p className="text-destructive text-xs">{lyricsError}</p>}
+            <p className="text-muted-foreground text-xs leading-relaxed">
+              Sung verbatim. A short render only has room for a few lines — two or four,
+              tagged [verse] or [chorus], is what fits.
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* ----------------------------------------------------------- score */}
+      {/* Only the models that hand their score back: the native YuE2 engine
+          composes an ABC score before it sings, and returns it with the
+          render, so the box is both an input (sing this score) and the place
+          the last one comes back to. audio.cpp's loader takes no score, so
+          the block would be a control over nothing. */}
+      {scoreEngine && (
+        <div className="border-border/60 bg-card space-y-3 rounded-2xl border p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-medium">Score (ABC)</span>
+            {settings.score.trim() !== "" && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Clear the score"
+                onClick={() => patch({ score: "" })}
+              >
+                <XIcon />
+              </Button>
+            )}
+          </div>
+
+          <div className="bg-muted/60 grid grid-cols-3 gap-1 rounded-lg p-1" role="tablist" aria-label="Score mode">
+            {SCORE_MODES.map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                role="tab"
+                aria-selected={settings.cot === mode.id}
+                onClick={() => patch({ cot: mode.id })}
+                className={cn(
+                  "rounded-md px-2 py-1.5 text-xs font-medium transition-colors",
+                  settings.cot === mode.id
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
+
+          {settings.cot === "off" ? (
+            <p className="text-muted-foreground text-xs leading-relaxed">
+              No score stage: the model sings straight from the styles and the lyrics.
+            </p>
+          ) : (
+            <>
+              {/* Two things the box could not do on its own: write a score
+                  without singing it (a render is minutes, this is seconds),
+                  and open the text in an editor big enough to change it. */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  disabled={composingScore || !settings.lyrics.trim()}
+                  title={
+                    settings.lyrics.trim()
+                      ? "Write a score without rendering the song"
+                      : "Write the lyrics first — the score is composed for them"
+                  }
+                  onClick={composeScore}
+                >
+                  {composingScore ? (
+                    <LoaderCircleIcon className="animate-spin" />
+                  ) : (
+                    <SparklesIcon />
+                  )}
+                  {composingScore
+                    ? "Composing…"
+                    : settings.score.trim()
+                      ? "Compose another"
+                      : "Compose a score"}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="gap-1.5"
+                  disabled={!settings.score.trim()}
+                  onClick={() => setScoreEditorOpen(true)}
+                >
+                  <PencilIcon />
+                  Edit the score
+                </Button>
+              </div>
+              {scoreError && <p className="text-destructive text-xs">{scoreError}</p>}
+
+              <Textarea
+                id="score"
+                value={settings.score}
+                onChange={(e) => patch({ score: e.target.value })}
+                placeholder={
+                  "Leave empty and the model composes one — it appears here after a render.\nX:1\nM:4/4\nL:1/16\nQ:1/4=96\nK:C"
+                }
+                className="min-h-36 max-h-72 resize-none font-mono text-xs placeholder:text-muted-foreground/30"
+              />
+              <p className="text-muted-foreground text-xs leading-relaxed">
+                {settings.cot === "full"
+                  ? "The model writes the melody with its chords as ABC, then sings it."
+                  : "The model writes the melody as ABC, then sings it."}{" "}
+                Paste a score to perform that one instead; reuse an earlier score to keep its
+                composition and change the performance.
+              </p>
+              {recentScore && recentScore !== settings.score && (
+                <Button variant="outline" size="sm" onClick={() => patch({ score: recentScore })}>
+                  Use the last score
+                </Button>
+              )}
+            </>
+          )}
+
+          <ScoreEditorDialog
+            open={scoreEditorOpen}
+            onOpenChange={setScoreEditorOpen}
+            score={settings.score}
+            onSave={(score) => patch({ score })}
+          />
+        </div>
+      )}
+
+      {/* ------------------------------------------------------------ lora */}
+      {/* Beside the score rather than on the Lora page: an adapter is part of
+          this render, and the page is the library. Two engines, two answers —
+          the native YuE2 engine stacks adapters, ACE-Step takes exactly one as
+          a session option merged while the decoder loads. */}
+      {scoreEngine && <LoraSection />}
+      {!scoreEngine && model?.family === "ace_step" && <LoraSection family="ace" />}
+
+      {/* --------------------------------------------------------- length */}
+      {/* Out here rather than behind "More settings", which is for tuning the
+          sampler — steps, CFG, seed. How long the thing is is not a tuning
+          knob: it is part of what you are asking for, you decide it before
+          you press the button, and on a model that charges by the second it
+          is the setting with the most obvious consequence.
+
+          A cover is as long as what it covers — the backend locks it — so
+          there the control would be a control over nothing. */}
+      {edit !== "cover" && (
+        // audio.cpp's yue2 loader runs the pipeline its own way and picks the
+        // length itself (measured: a 10 s request came back at 95 s), so the
+        // slider there would be a control over nothing. The native engine does
+        // honour it, which is why this is engine-specific rather than hidden
+        // for the whole family.
+        engineId === "audiocpp" && model?.family === "yue2" ? (
+          <p className="text-muted-foreground text-xs leading-relaxed">
+            <span>On audio.cpp the model decides the length itself, usually two to four minutes; the length slider does not apply on this engine.</span>
+          </p>
+        ) : (
+        <div className="space-y-2">
+          <div className="flex items-baseline justify-between gap-2">
+            <Label htmlFor="duration">{edit === "extend" ? "Extend to" : "Length"}</Label>
+            {/* Some models can leave the length to themselves: the native YuE2
+                engine sings the whole score it wrote, and a family that plans
+                its own length (ACE-Step) simply is not told one. A number is
+                then a cut, not a plan. */}
+            {autoMode && (
+              <div
+                className="bg-muted/60 flex gap-0.5 rounded-lg p-0.5"
+                role="tablist"
+                aria-label="Length mode"
+              >
+                {[
+                  { id: true, label: "Auto" },
+                  { id: false, label: "Fixed" },
+                ].map((mode) => (
+                  <button
+                    key={String(mode.id)}
+                    type="button"
+                    role="tab"
+                    aria-selected={settings.autoDuration === mode.id}
+                    onClick={() => patch({ autoDuration: mode.id })}
+                    className={cn(
+                      "rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors",
+                      settings.autoDuration === mode.id
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {(!autoMode || !settings.autoDuration) && (
+              <span className="text-muted-foreground font-(family-name:--font-log) text-xs tabular-nums">
+                {/* Seconds while short — the slider moves in halves and 0.5s
+                    matters for an SFX-length clip — then m:ss, because a
+                    music model's ceiling is minutes now and "300.0s" is a
+                    number you divide in your head. */}
+                {settings.duration < 60
+                  ? `${settings.duration.toFixed(1)}s`
+                  : formatDuration(settings.duration)}
+              </span>
+            )}
+          </div>
+          {autoMode && settings.autoDuration ? (
+            <p className="text-muted-foreground text-xs leading-relaxed">
+              {scoreEngine
+                ? "The model decides: it writes the score and sings all of it, so the length follows the words and the styles. The finished take can be any length up to six minutes."
+                : autoMode === "estimate"
+                  ? "The model decides from the words: it is given a length budget estimated from the lyrics — a few seconds per line, plus an intro and an outro — so a longer lyric makes a longer take. An instrumental falls back to the model's own default."
+                  : "The model decides: its planner sets the length from the words and the styles, so there is no number to pick here."}
+            </p>
+          ) : (
+            <Slider
+              id="duration"
+              min={durationMin}
+              max={durationMax}
+              step={0.5}
+              value={[Math.min(Math.max(settings.duration, durationMin), durationMax)]}
+              onValueChange={([v]) => patch({ duration: v })}
+            />
+          )}
+        </div>
+        )
+      )}
+
+      {/* ----------------------------------------------------- split into */}
+      {/* Not in "More settings": it changes what comes back — stems rather
+          than a mix — which is a fact about the result, not a tuning knob.
+          An edit is excluded because it already has a source; splitting one
+          is the timeline's gesture, on the clip it produced. */}
+      {canSeparate && !edit && (
+        <div className="border-border/60 bg-card space-y-3 rounded-2xl border p-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <Label htmlFor="split-stems">Split into tracks</Label>
+              <p className="text-muted-foreground text-xs">
+                Runs the take through the separator before it comes back. You get the
+                stems you pick, not the mix — the mix stays in your library behind them.
+              </p>
+            </div>
+            <Switch
+              id="split-stems"
+              checked={settings.stems !== null}
+              onCheckedChange={(on) =>
+                patch({ stems: on ? { keep: [...sepStems], rest: "discard" } : null })
+              }
+            />
+          </div>
+          {settings.stems && (
+            <StemChoice
+              stems={sepStems}
+              picked={
+                settings.stems.keep.length ? settings.stems.keep : [...sepStems]
+              }
+              onPicked={(keep) => patch({ stems: { keep, rest: settings.stems!.rest } })}
+              rest={settings.stems.rest}
+              onRest={(rest) =>
+                patch({ stems: { keep: settings.stems!.keep, rest } })
+              }
+            />
+          )}
+        </div>
+      )}
+
+      {/* -------------------------------------------------------- advanced */}
+      <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
+        <CollapsibleTrigger asChild>
+          <Button variant="ghost" size="sm" className="w-full justify-start">
+            <SlidersHorizontalIcon />
+            {advancedOpen ? "Hide settings" : "More settings"}
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="border-border/60 bg-card mt-2 space-y-4 rounded-2xl border p-4">
+          {model?.supports.steps && (
+            <div className="space-y-2">
+              <div className="flex items-baseline justify-between">
+                <Label htmlFor="steps">Steps</Label>
+                <span className="text-muted-foreground font-(family-name:--font-log) text-xs tabular-nums">
+                  {settings.steps ?? model.defaults.steps ?? 0}
+                </span>
+              </div>
+              <Slider
+                id="steps"
+                min={1}
+                max={200}
+                step={1}
+                value={[settings.steps ?? model.defaults.steps ?? 100]}
+                onValueChange={([v]) => patch({ steps: v })}
+              />
+            </div>
+          )}
+
+          {model?.supports.cfg && (
+            <div className="space-y-2">
+              <div className="flex items-baseline justify-between">
+                <Label htmlFor="cfg">{scoreEngine ? "Style adherence" : "Guidance"}</Label>
+                <span className="text-muted-foreground font-(family-name:--font-log) text-xs tabular-nums">
+                  {(settings.cfg ?? model.defaults.cfg ?? 0).toFixed(1)}
+                </span>
+              </div>
+              <Slider
+                id="cfg"
+                min={1}
+                max={model.max_cfg ?? 15}
+                step={0.1}
+                value={[Math.min(settings.cfg ?? model.defaults.cfg ?? 7, model.max_cfg ?? 15)]}
+                onValueChange={([v]) => patch({ cfg: v })}
+              />
+              {scoreEngine && (
+                <p className="text-muted-foreground text-xs leading-relaxed">
+                  1.0 is neutral; higher makes the take follow the styles and the words more
+                  strictly, at the cost of a stiffer delivery.
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* The composition stage has its own knobs on the native engine:
+              how freely the melody is invented, and a seed for the melody
+              alone — keep it to keep the tune while a new seed changes the
+              singing. */}
+          {scoreEngine && (
+            <>
+              <div className="space-y-2">
+                <div className="flex items-baseline justify-between">
+                  <Label htmlFor="melody-freedom">Melody freedom</Label>
+                  <span className="text-muted-foreground font-(family-name:--font-log) text-xs tabular-nums">
+                    {(settings.melodyFreedom ?? 0.7).toFixed(2)}
+                  </span>
+                </div>
+                <Slider
+                  id="melody-freedom"
+                  min={0.3}
+                  max={1.2}
+                  step={0.05}
+                  value={[settings.melodyFreedom ?? 0.7]}
+                  onValueChange={([v]) => patch({ melodyFreedom: v })}
+                />
+                <p className="text-muted-foreground text-xs leading-relaxed">
+                  How adventurous the composed melody is. Lower stays in familiar shapes;
+                  higher takes more risks and misses more often.
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between gap-3">
+                <Label htmlFor="melody-seed">Melody seed</Label>
+                <Input
+                  id="melody-seed"
+                  inputMode="numeric"
+                  value={settings.melodySeed ?? ""}
+                  placeholder="Random"
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    const n = Number(raw);
+                    patch({ melodySeed: raw === "" || Number.isNaN(n) ? null : n });
+                  }}
+                  className="h-8 w-32 font-mono text-xs"
+                />
+              </div>
+            </>
+          )}
+
+          {/* ACE-Step's time-step bending. It is the one sampler knob that
+              trades fidelity for motion, and the loader's own note says 1.0
+              audibly degrades the diction of a reworded cover — so it belongs
+              next to steps and guidance, not in a hidden JSON box. Offered
+              only where the family advertises it. */}
+          {aceShift && (
+            <div className="space-y-2">
+              <div className="flex items-baseline justify-between">
+                <Label htmlFor="ace-shift">时间步弯曲（shift）</Label>
+                <span className="text-muted-foreground font-(family-name:--font-log) text-xs tabular-nums">
+                  {aceShiftValue.toFixed(1)}
+                </span>
+              </div>
+              <Slider
+                id="ace-shift"
+                min={Number(aceShift.minimum ?? 1)}
+                max={Number(aceShift.maximum ?? 5)}
+                step={Number(aceShift.step ?? 0.5)}
+                value={[aceShiftValue]}
+                onValueChange={([v]) =>
+                  patch({ requestOptions: { ...settings.requestOptions, shift: String(v) } })
+                }
+              />
+              <p className="text-muted-foreground text-xs leading-relaxed">
+                越低越灵活、越高越稳。1.0 会让换掉歌词后的咬字明显变差，默认 3.0。
+              </p>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between gap-3">
+            <Label htmlFor="seed">Seed</Label>
+            <div className="flex items-center gap-1.5">
+              <Input
+                id="seed"
+                inputMode="numeric"
+                value={settings.seed ?? ""}
+                placeholder="Random"
+                onChange={(e) => {
+                  const raw = e.target.value.trim();
+                  const n = Number(raw);
+                  patch({ seed: raw === "" || Number.isNaN(n) ? null : n });
+                }}
+                className="h-8 w-32 font-mono text-xs"
+              />
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-pressed={settings.seedLocked}
+                aria-label={settings.seedLocked ? "Unlock the seed" : "Lock the seed"}
+                onClick={() => patch({ seedLocked: !settings.seedLocked })}
+              >
+                {settings.seedLocked ? <LockIcon /> : <LockOpenIcon />}
+              </Button>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="tags">Tags</Label>
+            <Input
+              id="tags"
+              value={settings.tags.join(", ")}
+              placeholder="Comma separated"
+              onChange={(e) =>
+                patch({
+                  tags: e.target.value
+                    .split(",")
+                    .map((t) => t.trim())
+                    .filter(Boolean),
+                })
+              }
+              className="h-8 text-xs"
+            />
+          </div>
+
+          {projects && onChangeProject && (
+            <div className="space-y-1.5">
+              <Label htmlFor="project">Project</Label>
+              <Select
+                value={projectId ?? NO_PROJECT}
+                onValueChange={(v) => onChangeProject(v === NO_PROJECT ? null : v)}
+              >
+                <SelectTrigger id="project" className="w-full">
+                  <SelectValue placeholder="No project" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_PROJECT}>No project</SelectItem>
+                  {projects.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+        </CollapsibleContent>
+      </Collapsible>
+
+      {/* ---------------------------------------------------------- create */}
+      {/* Sticky to the bottom of the studio's scrolling form column, so Create
+          stays in reach however far the style and lyric fields run. The
+          page-coloured band and the fade above it let the fields scroll under
+          it without a hard edge. */}
+      <div className="bg-background before:from-background sticky bottom-0 z-10 flex items-center gap-2 pt-2 pb-3 before:pointer-events-none before:absolute before:inset-x-0 before:-top-4 before:h-4 before:bg-gradient-to-t before:to-transparent">
+        <div className="border-border/60 flex shrink-0 items-center gap-1 rounded-md border px-2 py-1">
+          <span className="text-muted-foreground text-xs">Quantity:</span>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="One fewer take"
+            disabled={settings.variations <= 1}
+            onClick={() => patch({ variations: settings.variations - 1 })}
+          >
+            <MinusIcon />
+          </Button>
+          <span className="w-4 text-center text-sm tabular-nums">{settings.variations}</span>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="One more take"
+            disabled={settings.variations >= 4}
+            onClick={() => patch({ variations: settings.variations + 1 })}
+          >
+            <PlusIcon />
+          </Button>
+        </div>
+
+        {/* Generate stays live while something is rendering: the server has
+            always queued (see `JobManager`), and replacing the button with a
+            disabled spinner was the only reason a second take had to wait for
+            the first. Stop is its own control beside it rather than a state
+            the primary button transposes into — one button that becomes its
+            own opposite is how you cancel a render you meant to add to. */}
+        <Button className="flex-1" disabled={!canSubmit} onClick={submit}>
+          {running ? (
+            <>
+              <PlusIcon />
+              Queue another
+            </>
+          ) : edit && submitLabel === "Create" ? (
+            EDIT_VERB[edit]
+          ) : (
+            submitLabel
+          )}
+        </Button>
+        {running && (
+          <Button
+            variant="outline"
+            size="icon"
+            className="rounded-full"
+            aria-label="Cancel this render"
+            onClick={cancelCurrent}
+          >
+            <SquareIcon />
+          </Button>
+        )}
+      </div>
+
+      {estimateS != null && !running && !settings.autoDuration && (
+        <p className="text-muted-foreground text-center text-xs" title={estimateNote ?? undefined}>
+          About {Math.round(estimateS)}s on this machine
+        </p>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,189 @@
+/**
+ * What `ModelManager` and `service.ts` require of a model, whatever runs it.
+ *
+ * Only the part the service actually uses, which is smaller than
+ * `AudioCppModel` itself:
+ *
+ *   describe() / status()      what the Models page and pickers show
+ *   loaded / load() / unload() readiness, and the residency dance
+ *   generate() and friends     the four task methods, one per surface
+ *
+ * All four task methods are required even though no model does more than one
+ * of them. Making them optional would push a `?.` or a cast onto every call
+ * site in `service.ts`, to guard against a case that cannot happen: the
+ * service has already refused on `info.task` by then. An implementation whose
+ * task this isn't throws a sentence saying so, which is a better failure than
+ * "generate is not a function" either way.
+ *
+ * `EditSpec` and `ProgressFn` are imported from the audio.cpp adapter rather
+ * than redeclared here. They were defined there first and every caller already
+ * names them from there; a type-only import is erased at build time, so this
+ * costs no cycle, and one definition means the two adapters cannot drift into
+ * subtly different progress contracts.
+ */
+
+import type { Audio } from "../audio/dsp.js";
+import type { ModelInfo, ModelProvider } from "../schemas.js";
+import type { EditSpec, ProgressFn } from "./audiocpp.js";
+
+/** What every task method returns: samples plus the rate they are at. */
+export interface RenderedAudio {
+  audio: Audio;
+  sampleRate: number;
+  /** The ABC score the model composed, when its engine reports one (the
+   *  native yue2.cpp engine does; audio.cpp's loader does not). */
+  score?: string | null;
+  /** The render's semantic stream — the codec codes the song was sung from,
+   *  25 a second. Only the native yue2.cpp engine reports one, and it is what
+   *  makes the take continuable (`GenerateOptions.continueFrom`) without the
+   *  audio ever being tokenised again. */
+  tokens?: string | null;
+}
+
+export interface GenerateOptions {
+  negativePrompt?: string | null;
+  seed?: number | null;
+  steps?: number | null;
+  cfg?: number | null;
+  lyrics?: string | null;
+  trackName?: string | null;
+  edit?: EditSpec | null;
+  /** Which engine to run this model on, when the entry offers more than one
+   *  (`<data>/models/custom.json` → `native_engine`). Null/absent means the
+   *  model's own default: its dedicated engine where one is installed, else
+   *  audio.cpp. */
+  engine?: string | null;
+  /** An ABC score to sing, for an engine that accepts one. Empty means the
+   *  model writes the score itself. */
+  score?: string | null;
+  /** Adapters stacked on the engine for this render, by the name the engine
+   *  knows them under (its adapters folder). Only the native YuE2 engine takes
+   *  them; audio.cpp's families use `requestOptions` instead. */
+  lora?: { name: string; scale: number }[] | null;
+  /** ACE-Step's adapter: one folder (a PEFT directory or the file) that the
+   *  decoder merges while its weights load, and the strength to merge at. A
+   *  session option rather than a request one, so a render that carries it
+   *  cannot ride the resident server — the CLI path creates the session. */
+  aceLora?: { path: string; scale: number } | null;
+  /** How the score stage is asked to work: melody + chords, melody only, or
+   *  no score at all. Only the native YuE2 engine reads it. */
+  cot?: "full" | "melody" | "off" | null;
+  /** Let the model decide how long the piece is, instead of rendering
+   *  `durationS` seconds of it. The native YuE2 engine sings the score it
+   *  wrote, whole; an audio.cpp family that plans its own length (`auto_duration`
+   *  "engine" in the catalog) is sent no length field at all. A family whose
+   *  length must be positive never sees this flag: the service turns it into a
+   *  number from the lyrics first (models/autoDuration.ts). */
+  autoDuration?: boolean;
+  /** Composition temperature (native YuE2's `abc_sampling.temperature`): how
+   *  adventurous the planned melody is. */
+  abcTemperature?: number | null;
+  /** Seed for the composition stage, separate from `seed` (the performance):
+   *  the same melody can be sung by a different take. */
+  melodySeed?: number | null;
+  /**
+   * Keep singing from an earlier take's own audio instead of starting from the
+   * words: `tokens` is that take's semantic stream, and the section
+   * [`startS`, `endS`) of it opens the render, with the model writing on from
+   * the end of that section.
+   *
+   * The render contains the section again — it is the context the model
+   * continues from, not a prefix it skips — so a caller that wants only the new
+   * material trims `endS` off the front and appends what is left. Native yue2
+   * only; audio.cpp has no way to hand a stream back in.
+   */
+  continueFrom?: { tokens: string; startS: number; endS: number } | null;
+  /** Extra per-request model options (`--request-option k=v` on the CLI path,
+   *  the request body's `options` on the resident one). The workbench sends
+   *  family-specific knobs through here — ACE-Step's `shift`, for one. A
+   *  family that does not list a key ignores it. */
+  requestOptions?: Record<string, string> | null;
+  progress?: ProgressFn;
+}
+
+export interface SpeakOptions {
+  voiceRefPath?: string | null;
+  voiceId?: string | null;
+  seed?: number | null;
+  steps?: number | null;
+  cfg?: number | null;
+  loadOptions?: Record<string, string>;
+  requestOptions?: Record<string, string>;
+  progress?: ProgressFn;
+}
+
+/** One item of a streamed read: a chunk of audio, then the end. */
+export type StreamChunk =
+  | { kind: "audio"; audio: import("../audio/dsp.js").Audio; sampleRate: number }
+  | { kind: "done"; ttftMs: number | null };
+
+/** Re-exported: `ModelProvider` lives in `schemas.ts` because `ModelInfo`
+ *  carries it and that is the wire type. Named here too, since this is the
+ *  module a model implementation already imports. */
+export type { ModelProvider } from "../schemas.js";
+
+export interface GenerationModel {
+  readonly id: string;
+  readonly provider: ModelProvider;
+  /** Set when a load or a generation failed, and surfaced as `status: "error"`
+   *  with this text. Writable — the manager clears it before a retry. */
+  error: string | null;
+  /** pip extras / native runtimes this model needs. Empty for both of today's
+   *  implementations, and shown by the UI when a runtime is missing. */
+  readonly extras: string[];
+  readonly autoInstallable: boolean;
+
+  /** Ready to run *right now* — weights resolved, or an API key present.
+   *  Neither implementation holds anything in VRAM between calls. */
+  readonly loaded: boolean;
+
+  describe(): ModelInfo;
+  status(): Promise<ModelInfo>;
+  depsInstalled(): Promise<boolean>;
+  /** Throw a message the user can act on if this model cannot run yet. */
+  requireDeps(): Promise<void>;
+  isDownloaded(): Promise<boolean>;
+  /** `signal` aborts a transfer in flight — a download is the one lifecycle
+   *  step slow enough that cancelling has to reach the socket, not just the
+   *  job record. */
+  download(progress?: ProgressFn, signal?: AbortSignal): Promise<void>;
+  load(progress?: ProgressFn): Promise<void>;
+  unload(): void;
+
+  generate(prompt: string, durationS: number, options?: GenerateOptions): Promise<RenderedAudio>;
+  speak(text: string, options?: SpeakOptions): Promise<RenderedAudio>;
+  /** Design a voice from a written description (`--task vdes --instruct`) and
+   *  read `text` in it. Only models whose weights are a design checkpoint
+   *  declare `supports.voice_design`; the service checks that flag first, so
+   *  an implementation without this method only fails if the flag lies. */
+  design?(
+    text: string,
+    options: {
+      instruct: string;
+      seed?: number | null;
+      steps?: number | null;
+      cfg?: number | null;
+      requestOptions?: Record<string, string>;
+      progress?: ProgressFn;
+    },
+  ): Promise<RenderedAudio>;
+  /** Speak one line as it is generated. Absent on models that can't stream. */
+  speakStream?(
+    text: string,
+    options: SpeakOptions & { signal: AbortSignal },
+  ): AsyncGenerator<StreamChunk>;
+  convert(
+    sourceWavPath: string,
+    voiceRefPath: string,
+    options?: { seed?: number | null; progress?: ProgressFn },
+  ): Promise<RenderedAudio>;
+  separate(
+    sourceWavPath: string,
+    options?: { progress?: ProgressFn },
+  ): Promise<{ stemName: string; audio: RenderedAudio }[]>;
+  /** Speech to text. Only on "asr"-task models. */
+  transcribe?(
+    wavPath: string,
+    options?: { language?: string | null; progress?: ProgressFn },
+  ): Promise<{ text: string; language: string | null }>;
+}

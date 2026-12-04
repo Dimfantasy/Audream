@@ -1,0 +1,8 @@
+Score preview piano
+
+Samples: Salamander Grand Piano V3 by Alexander Holm (vf.hof@gmail.com),
+CC BY 3.0 — https://creativecommons.org/licenses/by/3.0/
+Source: https://github.com/sfzinstruments/SalamanderGrandPiano (v8 layer)
+
+This sprite is a derivative: 30 notes, trimmed to 3 s, mono 44.1 kHz
+16-bit, level-matched. Built by scripts/make-score-piano.mjs.

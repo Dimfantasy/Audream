@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea
+    url: https://github.com/HamSanders/soundbox/discussions
+    about: Ask how to do something, show what you made, or float a feature in Discussions.
+  - name: Documentation
+    url: https://mirli.app/docs/
+    about: Installing, the desktop app, models, the HTTP API and the MCP server.
+  - name: Report a security vulnerability
+    url: https://github.com/HamSanders/soundbox/security/advisories/new
+    about: Please report security issues privately here, not as a public issue.

@@ -1,0 +1,22 @@
+# NVIDIA GPU override for docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.cuda.yml up -d
+#
+# Pulls the prebuilt CUDA image. To build it from this checkout instead, add
+# docker-compose.build.yml and docker-compose.build-cuda.yml (header there).
+#
+# Needs an NVIDIA driver and the NVIDIA Container Toolkit on the host
+# (`docker run --rm --gpus all ubuntu nvidia-smi` should list your GPU).
+# full-cuda12 needs a driver new enough for CUDA 12.9 (575+ on GeForce); with
+# a CUDA 13 driver, full-cuda13 works too.
+
+services:
+  soundbox:
+    image: ghcr.io/hamsanders/soundbox:cuda
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

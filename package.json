@@ -1,0 +1,58 @@
+{
+  "name": "audream-monorepo",
+  "version": "0.6.6",
+  "private": true,
+  "description": "Open-source AI sound effects, music and text-to-speech that run on your own machine, with an MCP server for coding agents",
+  "license": "MIT",
+  "homepage": "https://github.com/Dimfantasy/Audream#readme",
+  "bugs": {
+    "url": "https://github.com/Dimfantasy/Audream/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Dimfantasy/Audream.git"
+  },
+  "keywords": [
+    "text-to-audio",
+    "sound-effects",
+    "text-to-speech",
+    "voice-cloning",
+    "music-generation",
+    "stable-audio",
+    "ace-step",
+    "audio.cpp",
+    "mcp",
+    "mcp-server",
+    "local-ai",
+    "open-weights"
+  ],
+  "type": "module",
+  "packageManager": "npm@11.6.2",
+  "workspaces": [
+    "app",
+    "server"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/dev.mjs",
+    "dev:ui": "npm --prefix app run dev",
+    "dev:mock": "npm --prefix app run dev:mock",
+    "typecheck": "turbo run typecheck",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "desktop": "npm run build && cargo run --manifest-path src-tauri/Cargo.toml",
+    "desktop:build": "tauri build --config src-tauri/tauri.bundle.conf.json",
+    "desktop:sign": "node scripts/sign-windows.mjs",
+    "tauri": "tauri",
+    "capture:media": "node scripts/capture-media.mjs"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.4",
+    "playwright": "^1.65.1",
+    "react-router-dom": "^6.30.6",
+    "turbo": "^2.11.11"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "splash",
+  "description": "The launch window. It is transparent and has no frame (see src/lib.rs), so it draws nothing but the mark and one line of text: it needs to hear the startup events and to be dragged, and — when startup fails and there is no app window to close — to be quit from its own button.",
+  "windows": ["splash"],
+  "permissions": [
+    "core:default",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "core:window:allow-close",
+    "allow-app-commands"
+  ]
+}

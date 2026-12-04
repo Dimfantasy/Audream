@@ -1,0 +1,1941 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+/* Inter with its optical-size axis for everything read at length; JetBrains
+   Mono for code. */
+@import "@fontsource-variable/inter/opsz.css";
+@import "@fontsource-variable/jetbrains-mono";
+/* Courier Prime: the log face. Labels, seeds, times and sizes are typed up
+   like a field recordist's notebook entry. */
+@import "@fontsource/courier-prime/400.css";
+@import "@fontsource/courier-prime/700.css";
+/* Big Shoulders Display: a condensed, film-poster face for the wordmark, the
+   M mark and page titles only. Everything you read at length stays in Inter. */
+@import "@fontsource-variable/big-shoulders-display";
+
+@custom-variant dark (&:is(.dark *));
+/* No hover at all (phones, tablets): anything that only appears on hover has
+   to be shown outright, or a finger never finds it. Tailwind's own `hover:`
+   already stays off on these devices; this is the other half. */
+@custom-variant no-hover (@media (hover: none));
+
+/* Window size classes, after Android's width classes (docs/device-nav):
+   compact under 600px gets the bottom tab bar, medium 600 to 839px the
+   labelled rail, expanded from 840px the sidebar. `md` (768px) stays for
+   page content; the shell switches on these. */
+@theme {
+  --breakpoint-medium: 37.5rem;
+  --breakpoint-expanded: 52.5rem;
+}
+
+@theme inline {
+    --font-heading: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+    --font-display: 'Big Shoulders Display Variable', 'Arial Narrow', 'Roboto Condensed', sans-serif;
+    --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono Variable', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+    --font-log: 'Courier Prime', 'Courier New', ui-monospace, monospace;
+    /* One step under text-xs: meter readouts, rack labels, the sidebar's
+       section heads. Tailwind's scale stops at 12px and the app was reaching
+       for text-[10px]/text-[11px] by hand in a hundred places. */
+    --text-2xs: 0.6875rem;
+    --text-2xs--line-height: 1rem;
+    --color-sidebar-ring: var(--sidebar-ring);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar: var(--sidebar);
+    --color-chart-5: var(--chart-5);
+    --color-chart-4: var(--chart-4);
+    --color-chart-3: var(--chart-3);
+    --color-chart-2: var(--chart-2);
+    --color-chart-1: var(--chart-1);
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-foreground: var(--foreground);
+    --color-background: var(--background);
+    /* Brand additions. `field` is the recessed well an input sits in; `wave`
+       is an unplayed waveform bar; the three signal colours are status, and
+       the licence badges are their loudest user. */
+    --color-field: var(--field);
+    --color-wave: var(--wave);
+    --color-signal: var(--signal);
+    --color-ok: var(--ok);
+    --color-warn: var(--warn);
+    --color-danger: var(--danger);
+    --color-border-strong: var(--border-strong);
+    /* The dusk ground as a fixed colour, for what stays dark in both
+       themes: a video's letterbox, the scrim under text on a picture. */
+    --color-dusk: #181817;
+    --radius-sm: calc(var(--radius) * 0.6);
+    --radius-md: calc(var(--radius) * 0.8);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) * 1.4);
+    --radius-2xl: calc(var(--radius) * 1.8);
+    --radius-3xl: calc(var(--radius) * 2.2);
+    --radius-4xl: calc(var(--radius) * 2.6);
+    /* Motion. One curve for things arriving, one for things leaving, and
+       three durations. Anything slower than `slow` is decoration and has to
+       justify itself (see the drift/eq/ring textures further down). */
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-in: cubic-bezier(0.55, 0, 1, 0.45);
+    --duration-fast: 120ms;
+    --duration-base: 200ms;
+    --duration-slow: 360ms;
+}
+
+/*
+ * Palette: "dusk log". The blackbird sings at dusk, so the two themes are
+ * the two ends of that hour: warm paper and pen ink by day, a warm dark
+ * grey by night: neutral, like a code editor, and never pure black.
+ *
+ * One colour is the brand's: `signal`, the yellow of the bird's beak. It
+ * means "sound is happening here" (the playhead, a model that is running,
+ * a row that just arrived) and it is only ever a flat dot, an underline or
+ * a thin line. On paper it is 2:1, so it is never text and never a fill
+ * behind text. Buttons are ink.
+ *
+ * Surfaces step by luminance and are separated by hairlines, not shadows.
+ * Status keeps its colours; `warn` is a rust so it cannot be mistaken for
+ * the beak. Text pairings clear WCAG AA (4.5:1) on the surfaces they land
+ * on; `wave` and `border-strong` clear 3:1 as graphics.
+ */
+:root {
+    --background: #f1ece0;
+    --foreground: #14130f;
+    /* Track colours are one hue per lane (lib/lanes.ts) at this lightness
+       and chroma. */
+    --lane-l: 0.55;
+    --lane-c: 0.14;
+    --card: #faf6ec;
+    --card-foreground: #14130f;
+    --popover: #faf6ec;
+    --popover-foreground: #14130f;
+    --primary: #14130f;
+    --primary-foreground: #f1ece0;
+    /* The beak. The same yellow in both themes. */
+    --signal: #f2a40c;
+    --secondary: #e7e0d0;
+    --secondary-foreground: #14130f;
+    --muted: #e7e0d0;
+    --muted-foreground: #5c5850;
+    --accent: #e0d8c6;
+    --accent-foreground: #14130f;
+    --destructive: #b3261e;
+    --ok: #1f6b4a;
+    --warn: #a8501b;
+    --danger: #b3261e;
+    --border: #d9d2c0;
+    --border-strong: #7d7768;
+    --input: color-mix(in oklab, var(--border-strong) 45%, var(--field));
+    --field: #faf6ec;
+    --wave: #7d7768;
+    --ring: #14130f;
+    --chart-1: #14130f;
+    --chart-2: #5c5850;
+    --chart-3: #7d7768;
+    --chart-4: #a8a08c;
+    --chart-5: #cbc3af;
+    /* 6px: a notebook card, not a cut plate. Buttons are pills. */
+    --radius: 0.375rem;
+    --sidebar: #e9e3d4;
+    --sidebar-foreground: #14130f;
+    --sidebar-primary: #14130f;
+    --sidebar-primary-foreground: #f1ece0;
+    --sidebar-accent: #dcd4c1;
+    --sidebar-accent-foreground: #14130f;
+    --sidebar-border: #d9d2c0;
+    --sidebar-ring: #14130f;
+    /* The moving ground behind the panels (components/ambient-background).
+       `ground` matches --sidebar so a browser without WebGL sees no change.
+       Each style (Settings → Interface → Background) has three tones, 1 the
+       brightest (the beak), and a strength: keep them faint. */
+    --ambient-ground: #e9e3d4;
+    --nav-glass-hover: rgb(255 255 255 / 0.2);
+    --nav-glass-active: linear-gradient(180deg, rgb(255 255 255 / 0.4), rgb(255 255 255 / 0.18));
+    --nav-glass-edge: rgb(255 255 255 / 0.55);
+    --nav-glass-rim: rgb(20 19 15 / 0.06);
+    --nav-glass-shadow: 0 6px 18px -8px rgb(60 40 10 / 0.25);
+    --ambient-smoke-1: #e8a23a;
+    --ambient-smoke-2: #b39a84;
+    --ambient-smoke-3: #8c877e;
+    --ambient-smoke-strength: 0.2;
+    --ambient-liquid-1: #f5b23a;
+    --ambient-liquid-2: #e2a184;
+    --ambient-liquid-3: #b8c3c6;
+    --ambient-liquid-strength: 0.24;
+    --ambient-pixel-1: #e8961a;
+    --ambient-pixel-2: #a89c86;
+    --ambient-pixel-3: #c9bfa9;
+    --ambient-pixel-strength: 0.35;
+    /* Gradient is the accent only. */
+    --ambient-gradient-1: #f2a40c;
+    --ambient-gradient-strength: 0.22;
+}
+
+.dark {
+    --background: #181817;
+    --foreground: #f1ece0;
+    /* Lighter lanes at dusk: at 0.55 a lane disappears into the grey. */
+    --lane-l: 0.75;
+    --lane-c: 0.13;
+    --card: #20201e;
+    --card-foreground: #f1ece0;
+    --popover: #262624;
+    --popover-foreground: #f1ece0;
+    /* Paper ink on dark grey. Its label is the ground, ~14:1. */
+    --primary: #f1ece0;
+    --primary-foreground: #181817;
+    --signal: #f2a40c;
+    --secondary: #272725;
+    --secondary-foreground: #f1ece0;
+    --muted: #272725;
+    --muted-foreground: #a9a797;
+    --accent: #30302d;
+    --accent-foreground: #f1ece0;
+    --destructive: #f08a80;
+    --ok: #6fcf9f;
+    --warn: #e08a52;
+    --danger: #f08a80;
+    --border: #33332f;
+    --border-strong: #7c7b74;
+    --input: color-mix(in oklab, var(--border-strong) 45%, var(--field));
+    /* Inputs sit below the panel, a recessed well. */
+    --field: #121211;
+    --wave: #7c7b74;
+    --ring: #f1ece0;
+    --chart-1: #f1ece0;
+    --chart-2: #a9a797;
+    --chart-3: #7c7b74;
+    --chart-4: #4a4a45;
+    --chart-5: #33332f;
+    --sidebar: #141413;
+    --sidebar-foreground: #f1ece0;
+    --sidebar-primary: #f1ece0;
+    --sidebar-primary-foreground: #181817;
+    --sidebar-accent: #242422;
+    --sidebar-accent-foreground: #f1ece0;
+    --sidebar-border: #2b2b28;
+    --sidebar-ring: #f1ece0;
+    --ambient-ground: #141413;
+    --nav-glass-hover: rgb(255 255 255 / 0.03);
+    --nav-glass-active: linear-gradient(180deg, rgb(255 255 255 / 0.065), rgb(255 255 255 / 0.015));
+    --nav-glass-edge: rgb(255 255 255 / 0.1);
+    --nav-glass-rim: rgb(255 255 255 / 0.05);
+    --nav-glass-shadow: 0 8px 22px -10px rgb(0 0 0 / 0.6);
+    --ambient-smoke-1: #f39a1a;
+    --ambient-smoke-2: #8a6a55;
+    --ambient-smoke-3: #a4a7aa;
+    --ambient-smoke-strength: 0.24;
+    --ambient-liquid-1: #f39a1a;
+    --ambient-liquid-2: #8a3f16;
+    --ambient-liquid-3: #24323f;
+    --ambient-liquid-strength: 0.22;
+    --ambient-pixel-1: #f39a1a;
+    --ambient-pixel-2: #8a6a55;
+    --ambient-pixel-3: #4a4a45;
+    --ambient-pixel-strength: 0.3;
+    --ambient-gradient-1: #f2a40c;
+    --ambient-gradient-strength: 0.14;
+}
+
+/* ------------------------------------------------------------------------
+ * Colour themes (鐠佸墽鐤?閳?婢舵牞顫?閳?闁板秷澹?.
+ *
+ * Every theme has two sets 閳?one for the light mode and one for the dark 閳? * because a theme that vanished the moment you picked 濞ｈ精澹?was the thing to
+ * fix: Chrome colours its dark window too, only dimmer. The relationship is
+ * the one :root already keeps: surfaces step by luminance, hairlines rather
+ * than shadows, and the ink stays the same near-black/near-white so contrast
+ * does not depend on which theme is picked.
+ *
+ * 姒涙顓?is written out rather than generated: plain white by day, plain black
+ * by night, no tint at all. Every other theme is a hue and a chroma (闂堟帒鍝?and
+ * 鐎癸絿鐒?add a lightness and an accent, because their character is not in the
+ * ground alone), and `custom` reads its hue off `--custom-h`.
+ * --------------------------------------------------------------------- */
+:root:not(.dark)[data-palette="default"] {
+    --background: #ffffff;
+    --foreground: #14130f;
+    --accent-ink: #d98b06;
+    --accent-soft: #e9b44c;
+    --accent-strong: #a86100;
+    --accent-on: #ffffff;
+    --accent-wash: color-mix(in oklab, #a86100 10%, transparent);
+    --card: #ffffff;
+    --card-foreground: #14130f;
+    --popover: #ffffff;
+    --popover-foreground: #14130f;
+    --primary: #14130f;
+    --primary-foreground: #ffffff;
+    --signal: #f2a40c;
+    --secondary: #f4f4f4;
+    --secondary-foreground: #14130f;
+    --muted: #f4f4f4;
+    --muted-foreground: #5c5c5c;
+    --accent: #ececec;
+    --accent-foreground: #14130f;
+    --border: #e2e2e2;
+    --border-strong: #787878;
+    --field: #ffffff;
+    --wave: #787878;
+    --ring: #14130f;
+    --chart-1: #14130f;
+    --chart-2: #5c5c5c;
+    --chart-3: #787878;
+    --chart-4: #b0b0b0;
+    --chart-5: #d8d8d8;
+    --sidebar: #fafafa;
+    --sidebar-foreground: #14130f;
+    --sidebar-primary: #14130f;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #ededed;
+    --sidebar-accent-foreground: #14130f;
+    --sidebar-border: #e2e2e2;
+    --sidebar-ring: #14130f;
+    --ambient-ground: #fafafa;
+    --ambient-smoke-1: #e8a23a;
+    --ambient-smoke-2: #b8b8b8;
+    --ambient-smoke-3: #969696;
+    --ambient-liquid-1: #f5b23a;
+    --ambient-liquid-2: #e2a184;
+    --ambient-liquid-3: #c3cdd4;
+    --ambient-pixel-1: #e8961a;
+    --ambient-pixel-2: #b4b4b4;
+    --ambient-pixel-3: #dcdcdc;
+    --ambient-gradient-1: #f2a40c;
+}
+
+.dark[data-palette="default"] {
+    --background: #000000;
+    --foreground: #f1ece0;
+    --accent-ink: #f2a40c;
+    --accent-soft: #9a6a12;
+    --accent-strong: #f2a40c;
+    --accent-on: #14130f;
+    --accent-wash: color-mix(in oklab, #f2a40c 22%, transparent);
+    --card: #0c0c0c;
+    --card-foreground: #f1ece0;
+    --popover: #121212;
+    --popover-foreground: #f1ece0;
+    --primary: #f1ece0;
+    --primary-foreground: #000000;
+    --signal: #f2a40c;
+    --secondary: #161616;
+    --secondary-foreground: #f1ece0;
+    --muted: #161616;
+    --muted-foreground: #a6a6a6;
+    --accent: #1d1d1d;
+    --accent-foreground: #f1ece0;
+    --border: #242424;
+    --border-strong: #7a7a7a;
+    --field: #0f0f0f;
+    --wave: #7a7a7a;
+    --ring: #f1ece0;
+    --chart-1: #f1ece0;
+    --chart-2: #a6a6a6;
+    --chart-3: #7a7a7a;
+    --chart-4: #4a4a4a;
+    --chart-5: #2e2e2e;
+    --sidebar: #050505;
+    --sidebar-foreground: #f1ece0;
+    --sidebar-primary: #f1ece0;
+    --sidebar-primary-foreground: #000000;
+    --sidebar-accent: #181818;
+    --sidebar-accent-foreground: #f1ece0;
+    --sidebar-border: #222222;
+    --sidebar-ring: #f1ece0;
+    --ambient-ground: #050505;
+    --ambient-smoke-1: #f39a1a;
+    --ambient-smoke-2: #5a5a5a;
+    --ambient-smoke-3: #8a8a8a;
+    --ambient-liquid-1: #f39a1a;
+    --ambient-liquid-2: #7a3f16;
+    --ambient-liquid-3: #1c2630;
+    --ambient-pixel-1: #f39a1a;
+    --ambient-pixel-2: #5a5a5a;
+    --ambient-pixel-3: #3a3a3a;
+    --ambient-gradient-1: #f2a40c;
+}
+
+:root:not(.dark)[data-palette="warm"] {
+    --background: hsl(36 5% 90%);
+    --foreground: #14130f;
+    --accent-ink: hsl(36 62% 45%);
+    --accent-strong: hsl(36 62% 36%);
+    --accent-on: #ffffff;
+    --accent-wash: color-mix(in oklab, hsl(36 62% 36%) 10%, transparent);
+    --accent-soft: hsl(36 55% 72%);
+    --card: hsl(36 7% 95%);
+    --card-foreground: #14130f;
+    --popover: hsl(36 7% 95%);
+    --popover-foreground: #14130f;
+    --primary: #14130f;
+    --primary-foreground: hsl(36 5% 96%);
+    --signal: #f2a40c;
+    --secondary: hsl(36 5.5% 85%);
+    --secondary-foreground: #14130f;
+    --muted: hsl(36 5.5% 85%);
+    --muted-foreground: hsl(36 8% 36%);
+    --accent: hsl(36 5.8% 82%);
+    --accent-foreground: #14130f;
+    --border: hsl(36 4% 78%);
+    --border-strong: hsl(36 9% 47%);
+    --field: hsl(36 7.5% 96%);
+    --wave: hsl(36 9% 47%);
+    --ring: #14130f;
+    --chart-1: #14130f;
+    --chart-2: hsl(36 8% 36%);
+    --chart-3: hsl(36 9% 47%);
+    --chart-4: hsl(36 3% 68%);
+    --chart-5: hsl(36 3.5% 82%);
+    --sidebar: hsl(36 4.8% 86%);
+    --sidebar-foreground: #14130f;
+    --sidebar-primary: #14130f;
+    --sidebar-primary-foreground: hsl(36 5% 96%);
+    --sidebar-accent: hsl(36 5.3% 80%);
+    --sidebar-accent-foreground: #14130f;
+    --sidebar-border: hsl(36 4% 78%);
+    --sidebar-ring: #14130f;
+    --ambient-ground: hsl(36 4.8% 86%);
+    --ambient-smoke-1: hsl(36 70% 55%);
+    --ambient-smoke-2: hsl(36 26% 62%);
+    --ambient-smoke-3: hsl(36 12% 55%);
+    --ambient-liquid-1: hsl(36 75% 62%);
+    --ambient-liquid-2: hsl(36 55% 66%);
+    --ambient-liquid-3: hsl(36 22% 72%);
+    --ambient-pixel-1: hsl(36 70% 55%);
+    --ambient-pixel-2: hsl(36 22% 60%);
+    --ambient-pixel-3: hsl(36 16% 74%);
+    --ambient-gradient-1: hsl(36 70% 55%);
+}
+
+.dark[data-palette="warm"] {
+    --background: hsl(36 2.5% 9%);
+    --foreground: #f1ece0;
+    --accent-ink: hsl(36 58% 62%);
+    --accent-strong: hsl(36 60% 56%);
+    --accent-on: #0b0b0b;
+    --accent-wash: color-mix(in oklab, hsl(36 60% 56%) 22%, transparent);
+    --accent-soft: hsl(36 35% 38%);
+    --card: hsl(36 2.3% 12%);
+    --card-foreground: #f1ece0;
+    --popover: hsl(36 2.3% 15%);
+    --popover-foreground: #f1ece0;
+    --primary: #f1ece0;
+    --primary-foreground: hsl(36 5% 10%);
+    --signal: #f2a40c;
+    --secondary: hsl(36 2% 16%);
+    --secondary-foreground: #f1ece0;
+    --muted: hsl(36 2% 16%);
+    --muted-foreground: hsl(36 8% 66%);
+    --accent: hsl(36 2% 19%);
+    --accent-foreground: #f1ece0;
+    --border: hsl(36 1.8% 20%);
+    --border-strong: hsl(36 9% 58%);
+    --field: hsl(36 2.3% 13%);
+    --wave: hsl(36 9% 58%);
+    --ring: #f1ece0;
+    --chart-1: #f1ece0;
+    --chart-2: hsl(36 8% 66%);
+    --chart-3: hsl(36 9% 58%);
+    --chart-4: hsl(36 1.8% 34%);
+    --chart-5: hsl(36 1.8% 24%);
+    --sidebar: hsl(36 2.8% 8%);
+    --sidebar-foreground: #f1ece0;
+    --sidebar-primary: #f1ece0;
+    --sidebar-primary-foreground: hsl(36 5% 10%);
+    --sidebar-accent: hsl(36 2% 15%);
+    --sidebar-accent-foreground: #f1ece0;
+    --sidebar-border: hsl(36 1.8% 18%);
+    --sidebar-ring: #f1ece0;
+    --ambient-ground: hsl(36 2.8% 8%);
+    --ambient-smoke-1: hsl(36 65% 55%);
+    --ambient-smoke-2: hsl(36 24% 36%);
+    --ambient-smoke-3: hsl(36 10% 42%);
+    --ambient-liquid-1: hsl(36 70% 55%);
+    --ambient-liquid-2: hsl(36 55% 30%);
+    --ambient-liquid-3: hsl(36 25% 22%);
+    --ambient-pixel-1: hsl(36 70% 55%);
+    --ambient-pixel-2: hsl(36 24% 36%);
+    --ambient-pixel-3: hsl(36 12% 28%);
+    --ambient-gradient-1: hsl(36 70% 55%);
+}
+
+:root:not(.dark)[data-palette="sea"] {
+    --background: hsl(158 34% 91%);
+    --foreground: #14130f;
+    --accent-ink: hsl(158 62% 45%);
+    --accent-strong: hsl(158 62% 36%);
+    --accent-on: #ffffff;
+    --accent-wash: color-mix(in oklab, hsl(158 62% 36%) 10%, transparent);
+    --accent-soft: hsl(158 55% 72%);
+    --card: hsl(158 47.6% 95%);
+    --card-foreground: #14130f;
+    --popover: hsl(158 47.6% 95%);
+    --popover-foreground: #14130f;
+    --primary: #14130f;
+    --primary-foreground: hsl(158 34% 96%);
+    --signal: #f2a40c;
+    --secondary: hsl(158 37.4% 86%);
+    --secondary-foreground: #14130f;
+    --muted: hsl(158 37.4% 86%);
+    --muted-foreground: hsl(158 8% 36%);
+    --accent: hsl(158 39.1% 83%);
+    --accent-foreground: #14130f;
+    --border: hsl(158 27.2% 79%);
+    --border-strong: hsl(158 9% 47%);
+    --field: hsl(158 51% 96%);
+    --wave: hsl(158 9% 47%);
+    --ring: #14130f;
+    --chart-1: #14130f;
+    --chart-2: hsl(158 8% 36%);
+    --chart-3: hsl(158 9% 47%);
+    --chart-4: hsl(158 20.4% 68%);
+    --chart-5: hsl(158 23.8% 82%);
+    --sidebar: hsl(158 32.3% 87%);
+    --sidebar-foreground: #14130f;
+    --sidebar-primary: #14130f;
+    --sidebar-primary-foreground: hsl(158 34% 96%);
+    --sidebar-accent: hsl(158 35.7% 81%);
+    --sidebar-accent-foreground: #14130f;
+    --sidebar-border: hsl(158 27.2% 79%);
+    --sidebar-ring: #14130f;
+    --ambient-ground: hsl(158 32.3% 87%);
+    --ambient-smoke-1: hsl(158 70% 55%);
+    --ambient-smoke-2: hsl(158 26% 62%);
+    --ambient-smoke-3: hsl(158 12% 55%);
+    --ambient-liquid-1: hsl(158 75% 62%);
+    --ambient-liquid-2: hsl(158 55% 66%);
+    --ambient-liquid-3: hsl(158 22% 72%);
+    --ambient-pixel-1: hsl(158 70% 55%);
+    --ambient-pixel-2: hsl(158 22% 60%);
+    --ambient-pixel-3: hsl(158 16% 74%);
+    --ambient-gradient-1: hsl(158 70% 55%);
+}
+
+.dark[data-palette="sea"] {
+    --background: hsl(158 17% 9%);
+    --foreground: #f1ece0;
+    --accent-ink: hsl(158 58% 62%);
+    --accent-strong: hsl(158 60% 56%);
+    --accent-on: #0b0b0b;
+    --accent-wash: color-mix(in oklab, hsl(158 60% 56%) 22%, transparent);
+    --accent-soft: hsl(158 35% 38%);
+    --card: hsl(158 15.3% 12%);
+    --card-foreground: #f1ece0;
+    --popover: hsl(158 15.3% 15%);
+    --popover-foreground: #f1ece0;
+    --primary: #f1ece0;
+    --primary-foreground: hsl(158 34% 10%);
+    --signal: #f2a40c;
+    --secondary: hsl(158 13.6% 16%);
+    --secondary-foreground: #f1ece0;
+    --muted: hsl(158 13.6% 16%);
+    --muted-foreground: hsl(158 8% 66%);
+    --accent: hsl(158 13.6% 19%);
+    --accent-foreground: #f1ece0;
+    --border: hsl(158 11.9% 20%);
+    --border-strong: hsl(158 9% 58%);
+    --field: hsl(158 15.3% 13%);
+    --wave: hsl(158 9% 58%);
+    --ring: #f1ece0;
+    --chart-1: #f1ece0;
+    --chart-2: hsl(158 8% 66%);
+    --chart-3: hsl(158 9% 58%);
+    --chart-4: hsl(158 11.9% 34%);
+    --chart-5: hsl(158 11.9% 24%);
+    --sidebar: hsl(158 18.7% 8%);
+    --sidebar-foreground: #f1ece0;
+    --sidebar-primary: #f1ece0;
+    --sidebar-primary-foreground: hsl(158 34% 10%);
+    --sidebar-accent: hsl(158 13.6% 15%);
+    --sidebar-accent-foreground: #f1ece0;
+    --sidebar-border: hsl(158 11.9% 18%);
+    --sidebar-ring: #f1ece0;
+    --ambient-ground: hsl(158 18.7% 8%);
+    --ambient-smoke-1: hsl(158 65% 55%);
+    --ambient-smoke-2: hsl(158 24% 36%);
+    --ambient-smoke-3: hsl(158 10% 42%);
+    --ambient-liquid-1: hsl(158 70% 55%);
+    --ambient-liquid-2: hsl(158 55% 30%);
+    --ambient-liquid-3: hsl(158 25% 22%);
+    --ambient-pixel-1: hsl(158 70% 55%);
+    --ambient-pixel-2: hsl(158 24% 36%);
+    --ambient-pixel-3: hsl(158 12% 28%);
+    --ambient-gradient-1: hsl(158 70% 55%);
+}
+
+:root:not(.dark)[data-palette="green"] {
+    --background: hsl(142 30% 91%);
+    --foreground: #14130f;
+    --accent-ink: hsl(142 62% 45%);
+    --accent-strong: hsl(142 62% 36%);
+    --accent-on: #ffffff;
+    --accent-wash: color-mix(in oklab, hsl(142 62% 36%) 10%, transparent);
+    --accent-soft: hsl(142 55% 72%);
+    --card: hsl(142 42% 95%);
+    --card-foreground: #14130f;
+    --popover: hsl(142 42% 95%);
+    --popover-foreground: #14130f;
+    --primary: #14130f;
+    --primary-foreground: hsl(142 30% 96%);
+    --signal: #f2a40c;
+    --secondary: hsl(142 33% 86%);
+    --secondary-foreground: #14130f;
+    --muted: hsl(142 33% 86%);
+    --muted-foreground: hsl(142 8% 36%);
+    --accent: hsl(142 34.5% 83%);
+    --accent-foreground: #14130f;
+    --border: hsl(142 24% 79%);
+    --border-strong: hsl(142 9% 47%);
+    --field: hsl(142 45% 96%);
+    --wave: hsl(142 9% 47%);
+    --ring: #14130f;
+    --chart-1: #14130f;
+    --chart-2: hsl(142 8% 36%);
+    --chart-3: hsl(142 9% 47%);
+    --chart-4: hsl(142 18% 68%);
+    --chart-5: hsl(142 21% 82%);
+    --sidebar: hsl(142 28.5% 87%);
+    --sidebar-foreground: #14130f;
+    --sidebar-primary: #14130f;
+    --sidebar-primary-foreground: hsl(142 30% 96%);
+    --sidebar-accent: hsl(142 31.5% 81%);
+    --sidebar-accent-foreground: #14130f;
+    --sidebar-border: hsl(142 24% 79%);
+    --sidebar-ring: #14130f;
+    --ambient-ground: hsl(142 28.5% 87%);
+    --ambient-smoke-1: hsl(142 70% 55%);
+    --ambient-smoke-2: hsl(142 26% 62%);
+    --ambient-smoke-3: hsl(142 12% 55%);
+    --ambient-liquid-1: hsl(142 75% 62%);
+    --ambient-liquid-2: hsl(142 55% 66%);
+    --ambient-liquid-3: hsl(142 22% 72%);
+    --ambient-pixel-1: hsl(142 70% 55%);
+    --ambient-pixel-2: hsl(142 22% 60%);
+    --ambient-pixel-3: hsl(142 16% 74%);
+    --ambient-gradient-1: hsl(142 70% 55%);
+}
+
+.dark[data-palette="green"] {
+    --background: hsl(142 15% 9%);
+    --foreground: #f1ece0;
+    --accent-ink: hsl(142 58% 62%);
+    --accent-strong: hsl(142 60% 56%);
+    --accent-on: #0b0b0b;
+    --accent-wash: color-mix(in oklab, hsl(142 60% 56%) 22%, transparent);
+    --accent-soft: hsl(142 35% 38%);
+    --card: hsl(142 13.5% 12%);
+    --card-foreground: #f1ece0;
+    --popover: hsl(142 13.5% 15%);
+    --popover-foreground: #f1ece0;
+    --primary: #f1ece0;
+    --primary-foreground: hsl(142 30% 10%);
+    --signal: #f2a40c;
+    --secondary: hsl(142 12% 16%);
+    --secondary-foreground: #f1ece0;
+    --muted: hsl(142 12% 16%);
+    --muted-foreground: hsl(142 8% 66%);
+    --accent: hsl(142 12% 19%);
+    --accent-foreground: #f1ece0;
+    --border: hsl(142 10.5% 20%);
+    --border-strong: hsl(142 9% 58%);
+    --field: hsl(142 13.5% 13%);
+    --wave: hsl(142 9% 58%);
+    --ring: #f1ece0;
+    --chart-1: #f1ece0;
+    --chart-2: hsl(142 8% 66%);
+    --chart-3: hsl(142 9% 58%);
+    --chart-4: hsl(142 10.5% 34%);
+    --chart-5: hsl(142 10.5% 24%);
+    --sidebar: hsl(142 16.5% 8%);
+    --sidebar-foreground: #f1ece0;
+    --sidebar-primary: #f1ece0;
+    --sidebar-primary-foreground: hsl(142 30% 10%);
+    --sidebar-accent: hsl(142 12% 15%);
+    --sidebar-accent-foreground: #f1ece0;
+    --sidebar-border: hsl(142 10.5% 18%);
+    --sidebar-ring: #f1ece0;
+    --ambient-ground: hsl(142 16.5% 8%);
+    --ambient-smoke-1: hsl(142 65% 55%);
+    --ambient-smoke-2: hsl(142 24% 36%);
+    --ambient-smoke-3: hsl(142 10% 42%);
+    --ambient-liquid-1: hsl(142 70% 55%);
+    --ambient-liquid-2: hsl(142 55% 30%);
+    --ambient-liquid-3: hsl(142 25% 22%);
+    --ambient-pixel-1: hsl(142 70% 55%);
+    --ambient-pixel-2: hsl(142 24% 36%);
+    --ambient-pixel-3: hsl(142 12% 28%);
+    --ambient-gradient-1: hsl(142 70% 55%);
+}
+
+:root:not(.dark)[data-palette="coast"] {
+    --background: hsl(178 24% 95%);
+    --foreground: #14130f;
+    --accent-ink: #0f8f86;
+    --accent-strong: #0f8f86;
+    --accent-on: #ffffff;
+    --accent-wash: color-mix(in oklab, #0f8f86 10%, transparent);
+    --accent-soft: color-mix(in oklab, #0f8f86 55%, hsl(178 24% 95%));
+    --card: hsl(178 33.6% 98%);
+    --card-foreground: #14130f;
+    --popover: hsl(178 33.6% 98%);
+    --popover-foreground: #14130f;
+    --primary: #14130f;
+    --primary-foreground: hsl(178 24% 96%);
+    --signal: #0f8f86;
+    --secondary: hsl(178 26.4% 90%);
+    --secondary-foreground: #14130f;
+    --muted: hsl(178 26.4% 90%);
+    --muted-foreground: hsl(178 8% 36%);
+    --accent: hsl(178 27.6% 87%);
+    --accent-foreground: #14130f;
+    --border: hsl(178 19.2% 83%);
+    --border-strong: hsl(178 9% 47%);
+    --field: hsl(178 36% 99%);
+    --wave: hsl(178 9% 47%);
+    --ring: #14130f;
+    --chart-1: #14130f;
+    --chart-2: hsl(178 8% 36%);
+    --chart-3: hsl(178 9% 47%);
+    --chart-4: hsl(178 14.4% 68%);
+    --chart-5: hsl(178 16.8% 82%);
+    --sidebar: hsl(178 22.8% 91%);
+    --sidebar-foreground: #14130f;
+    --sidebar-primary: #14130f;
+    --sidebar-primary-foreground: hsl(178 24% 96%);
+    --sidebar-accent: hsl(178 25.2% 85%);
+    --sidebar-accent-foreground: #14130f;
+    --sidebar-border: hsl(178 19.2% 83%);
+    --sidebar-ring: #14130f;
+    --ambient-ground: hsl(178 22.8% 91%);
+    --ambient-smoke-1: hsl(178 70% 55%);
+    --ambient-smoke-2: hsl(178 26% 62%);
+    --ambient-smoke-3: hsl(178 12% 55%);
+    --ambient-liquid-1: hsl(178 75% 62%);
+    --ambient-liquid-2: hsl(178 55% 66%);
+    --ambient-liquid-3: hsl(178 22% 72%);
+    --ambient-pixel-1: hsl(178 70% 55%);
+    --ambient-pixel-2: hsl(178 22% 60%);
+    --ambient-pixel-3: hsl(178 16% 74%);
+    --ambient-gradient-1: hsl(178 70% 55%);
+}
+
+.dark[data-palette="coast"] {
+    --background: hsl(178 12% 9%);
+    --foreground: #f1ece0;
+    --accent-ink: #4fd1c5;
+    --accent-strong: #4fd1c5;
+    --accent-on: #0b0b0b;
+    --accent-wash: color-mix(in oklab, #4fd1c5 22%, transparent);
+    --accent-soft: hsl(178 35% 38%);
+    --card: hsl(178 10.8% 12%);
+    --card-foreground: #f1ece0;
+    --popover: hsl(178 10.8% 15%);
+    --popover-foreground: #f1ece0;
+    --primary: #f1ece0;
+    --primary-foreground: hsl(178 24% 10%);
+    --signal: #4fd1c5;
+    --secondary: hsl(178 9.6% 16%);
+    --secondary-foreground: #f1ece0;
+    --muted: hsl(178 9.6% 16%);
+    --muted-foreground: hsl(178 8% 66%);
+    --accent: hsl(178 9.6% 19%);
+    --accent-foreground: #f1ece0;
+    --border: hsl(178 8.4% 20%);
+    --border-strong: hsl(178 9% 58%);
+    --field: hsl(178 10.8% 13%);
+    --wave: hsl(178 9% 58%);
+    --ring: #f1ece0;
+    --chart-1: #f1ece0;
+    --chart-2: hsl(178 8% 66%);
+    --chart-3: hsl(178 9% 58%);
+    --chart-4: hsl(178 8.4% 34%);
+    --chart-5: hsl(178 8.4% 24%);
+    --sidebar: hsl(178 13.2% 8%);
+    --sidebar-foreground: #f1ece0;
+    --sidebar-primary: #f1ece0;
+    --sidebar-primary-foreground: hsl(178 24% 10%);
+    --sidebar-accent: hsl(178 9.6% 15%);
+    --sidebar-accent-foreground: #f1ece0;
+    --sidebar-border: hsl(178 8.4% 18%);
+    --sidebar-ring: #f1ece0;
+    --ambient-ground: hsl(178 13.2% 8%);
+    --ambient-smoke-1: hsl(178 65% 55%);
+    --ambient-smoke-2: hsl(178 24% 36%);
+    --ambient-smoke-3: hsl(178 10% 42%);
+    --ambient-liquid-1: hsl(178 70% 55%);
+    --ambient-liquid-2: hsl(178 55% 30%);
+    --ambient-liquid-3: hsl(178 25% 22%);
+    --ambient-pixel-1: hsl(178 70% 55%);
+    --ambient-pixel-2: hsl(178 24% 36%);
+    --ambient-pixel-3: hsl(178 12% 28%);
+    --ambient-gradient-1: hsl(178 70% 55%);
+}
+
+:root:not(.dark)[data-palette="xuan"] {
+    --background: hsl(38 20% 92%);
+    --foreground: #14130f;
+    --accent-ink: #b4531a;
+    --accent-strong: #b4531a;
+    --accent-on: #ffffff;
+    --accent-wash: color-mix(in oklab, #b4531a 10%, transparent);
+    --accent-soft: color-mix(in oklab, #b4531a 55%, hsl(38 20% 92%));
+    --card: hsl(38 28% 95%);
+    --card-foreground: #14130f;
+    --popover: hsl(38 28% 95%);
+    --popover-foreground: #14130f;
+    --primary: #14130f;
+    --primary-foreground: hsl(38 20% 96%);
+    --signal: #b4531a;
+    --secondary: hsl(38 22% 87%);
+    --secondary-foreground: #14130f;
+    --muted: hsl(38 22% 87%);
+    --muted-foreground: hsl(38 8% 36%);
+    --accent: hsl(38 23% 84%);
+    --accent-foreground: #14130f;
+    --border: hsl(38 16% 80%);
+    --border-strong: hsl(38 9% 47%);
+    --field: hsl(38 30% 96%);
+    --wave: hsl(38 9% 47%);
+    --ring: #14130f;
+    --chart-1: #14130f;
+    --chart-2: hsl(38 8% 36%);
+    --chart-3: hsl(38 9% 47%);
+    --chart-4: hsl(38 12% 68%);
+    --chart-5: hsl(38 14% 82%);
+    --sidebar: hsl(38 19% 88%);
+    --sidebar-foreground: #14130f;
+    --sidebar-primary: #14130f;
+    --sidebar-primary-foreground: hsl(38 20% 96%);
+    --sidebar-accent: hsl(38 21% 82%);
+    --sidebar-accent-foreground: #14130f;
+    --sidebar-border: hsl(38 16% 80%);
+    --sidebar-ring: #14130f;
+    --ambient-ground: hsl(38 19% 88%);
+    --ambient-smoke-1: hsl(38 70% 55%);
+    --ambient-smoke-2: hsl(38 26% 62%);
+    --ambient-smoke-3: hsl(38 12% 55%);
+    --ambient-liquid-1: hsl(38 75% 62%);
+    --ambient-liquid-2: hsl(38 55% 66%);
+    --ambient-liquid-3: hsl(38 22% 72%);
+    --ambient-pixel-1: hsl(38 70% 55%);
+    --ambient-pixel-2: hsl(38 22% 60%);
+    --ambient-pixel-3: hsl(38 16% 74%);
+    --ambient-gradient-1: hsl(38 70% 55%);
+}
+
+.dark[data-palette="xuan"] {
+    --background: hsl(38 10% 9%);
+    --foreground: #f1ece0;
+    --accent-ink: #f0a86a;
+    --accent-strong: #f0a86a;
+    --accent-on: #0b0b0b;
+    --accent-wash: color-mix(in oklab, #f0a86a 22%, transparent);
+    --accent-soft: hsl(38 35% 38%);
+    --card: hsl(38 9% 12%);
+    --card-foreground: #f1ece0;
+    --popover: hsl(38 9% 15%);
+    --popover-foreground: #f1ece0;
+    --primary: #f1ece0;
+    --primary-foreground: hsl(38 20% 10%);
+    --signal: #f0a86a;
+    --secondary: hsl(38 8% 16%);
+    --secondary-foreground: #f1ece0;
+    --muted: hsl(38 8% 16%);
+    --muted-foreground: hsl(38 8% 66%);
+    --accent: hsl(38 8% 19%);
+    --accent-foreground: #f1ece0;
+    --border: hsl(38 7% 20%);
+    --border-strong: hsl(38 9% 58%);
+    --field: hsl(38 9% 13%);
+    --wave: hsl(38 9% 58%);
+    --ring: #f1ece0;
+    --chart-1: #f1ece0;
+    --chart-2: hsl(38 8% 66%);
+    --chart-3: hsl(38 9% 58%);
+    --chart-4: hsl(38 7% 34%);
+    --chart-5: hsl(38 7% 24%);
+    --sidebar: hsl(38 11% 8%);
+    --sidebar-foreground: #f1ece0;
+    --sidebar-primary: #f1ece0;
+    --sidebar-primary-foreground: hsl(38 20% 10%);
+    --sidebar-accent: hsl(38 8% 15%);
+    --sidebar-accent-foreground: #f1ece0;
+    --sidebar-border: hsl(38 7% 18%);
+    --sidebar-ring: #f1ece0;
+    --ambient-ground: hsl(38 11% 8%);
+    --ambient-smoke-1: hsl(38 65% 55%);
+    --ambient-smoke-2: hsl(38 24% 36%);
+    --ambient-smoke-3: hsl(38 10% 42%);
+    --ambient-liquid-1: hsl(38 70% 55%);
+    --ambient-liquid-2: hsl(38 55% 30%);
+    --ambient-liquid-3: hsl(38 25% 22%);
+    --ambient-pixel-1: hsl(38 70% 55%);
+    --ambient-pixel-2: hsl(38 24% 36%);
+    --ambient-pixel-3: hsl(38 12% 28%);
+    --ambient-gradient-1: hsl(38 70% 55%);
+}
+
+:root:not(.dark)[data-palette="cyan"] {
+    --background: hsl(186 45% 91%);
+    --foreground: #14130f;
+    --accent-ink: hsl(186 62% 45%);
+    --accent-strong: hsl(186 62% 36%);
+    --accent-on: #ffffff;
+    --accent-wash: color-mix(in oklab, hsl(186 62% 36%) 10%, transparent);
+    --accent-soft: hsl(186 55% 72%);
+    --card: hsl(186 63% 95%);
+    --card-foreground: #14130f;
+    --popover: hsl(186 63% 95%);
+    --popover-foreground: #14130f;
+    --primary: #14130f;
+    --primary-foreground: hsl(186 45% 96%);
+    --signal: #f2a40c;
+    --secondary: hsl(186 49.5% 86%);
+    --secondary-foreground: #14130f;
+    --muted: hsl(186 49.5% 86%);
+    --muted-foreground: hsl(186 8% 36%);
+    --accent: hsl(186 51.7% 83%);
+    --accent-foreground: #14130f;
+    --border: hsl(186 36% 79%);
+    --border-strong: hsl(186 9% 47%);
+    --field: hsl(186 67.5% 96%);
+    --wave: hsl(186 9% 47%);
+    --ring: #14130f;
+    --chart-1: #14130f;
+    --chart-2: hsl(186 8% 36%);
+    --chart-3: hsl(186 9% 47%);
+    --chart-4: hsl(186 27% 68%);
+    --chart-5: hsl(186 31.5% 82%);
+    --sidebar: hsl(186 42.8% 87%);
+    --sidebar-foreground: #14130f;
+    --sidebar-primary: #14130f;
+    --sidebar-primary-foreground: hsl(186 45% 96%);
+    --sidebar-accent: hsl(186 47.3% 81%);
+    --sidebar-accent-foreground: #14130f;
+    --sidebar-border: hsl(186 36% 79%);
+    --sidebar-ring: #14130f;
+    --ambient-ground: hsl(186 42.8% 87%);
+    --ambient-smoke-1: hsl(186 70% 55%);
+    --ambient-smoke-2: hsl(186 26% 62%);
+    --ambient-smoke-3: hsl(186 12% 55%);
+    --ambient-liquid-1: hsl(186 75% 62%);
+    --ambient-liquid-2: hsl(186 55% 66%);
+    --ambient-liquid-3: hsl(186 22% 72%);
+    --ambient-pixel-1: hsl(186 70% 55%);
+    --ambient-pixel-2: hsl(186 22% 60%);
+    --ambient-pixel-3: hsl(186 16% 74%);
+    --ambient-gradient-1: hsl(186 70% 55%);
+}
+
+.dark[data-palette="cyan"] {
+    --background: hsl(186 22.5% 9%);
+    --foreground: #f1ece0;
+    --accent-ink: hsl(186 58% 62%);
+    --accent-strong: hsl(186 60% 56%);
+    --accent-on: #0b0b0b;
+    --accent-wash: color-mix(in oklab, hsl(186 60% 56%) 22%, transparent);
+    --accent-soft: hsl(186 35% 38%);
+    --card: hsl(186 20.3% 12%);
+    --card-foreground: #f1ece0;
+    --popover: hsl(186 20.3% 15%);
+    --popover-foreground: #f1ece0;
+    --primary: #f1ece0;
+    --primary-foreground: hsl(186 45% 10%);
+    --signal: #f2a40c;
+    --secondary: hsl(186 18% 16%);
+    --secondary-foreground: #f1ece0;
+    --muted: hsl(186 18% 16%);
+    --muted-foreground: hsl(186 8% 66%);
+    --accent: hsl(186 18% 19%);
+    --accent-foreground: #f1ece0;
+    --border: hsl(186 15.7% 20%);
+    --border-strong: hsl(186 9% 58%);
+    --field: hsl(186 20.3% 13%);
+    --wave: hsl(186 9% 58%);
+    --ring: #f1ece0;
+    --chart-1: #f1ece0;
+    --chart-2: hsl(186 8% 66%);
+    --chart-3: hsl(186 9% 58%);
+    --chart-4: hsl(186 15.7% 34%);
+    --chart-5: hsl(186 15.7% 24%);
+    --sidebar: hsl(186 24.8% 8%);
+    --sidebar-foreground: #f1ece0;
+    --sidebar-primary: #f1ece0;
+    --sidebar-primary-foreground: hsl(186 45% 10%);
+    --sidebar-accent: hsl(186 18% 15%);
+    --sidebar-accent-foreground: #f1ece0;
+    --sidebar-border: hsl(186 15.7% 18%);
+    --sidebar-ring: #f1ece0;
+    --ambient-ground: hsl(186 24.8% 8%);
+    --ambient-smoke-1: hsl(186 65% 55%);
+    --ambient-smoke-2: hsl(186 24% 36%);
+    --ambient-smoke-3: hsl(186 10% 42%);
+    --ambient-liquid-1: hsl(186 70% 55%);
+    --ambient-liquid-2: hsl(186 55% 30%);
+    --ambient-liquid-3: hsl(186 25% 22%);
+    --ambient-pixel-1: hsl(186 70% 55%);
+    --ambient-pixel-2: hsl(186 24% 36%);
+    --ambient-pixel-3: hsl(186 12% 28%);
+    --ambient-gradient-1: hsl(186 70% 55%);
+}
+
+:root:not(.dark)[data-palette="orange"] {
+    --background: hsl(28 45% 91%);
+    --foreground: #14130f;
+    --accent-ink: hsl(28 62% 45%);
+    --accent-strong: hsl(28 62% 36%);
+    --accent-on: #ffffff;
+    --accent-wash: color-mix(in oklab, hsl(28 62% 36%) 10%, transparent);
+    --accent-soft: hsl(28 55% 72%);
+    --card: hsl(28 63% 95%);
+    --card-foreground: #14130f;
+    --popover: hsl(28 63% 95%);
+    --popover-foreground: #14130f;
+    --primary: #14130f;
+    --primary-foreground: hsl(28 45% 96%);
+    --signal: #f2a40c;
+    --secondary: hsl(28 49.5% 86%);
+    --secondary-foreground: #14130f;
+    --muted: hsl(28 49.5% 86%);
+    --muted-foreground: hsl(28 8% 36%);
+    --accent: hsl(28 51.7% 83%);
+    --accent-foreground: #14130f;
+    --border: hsl(28 36% 79%);
+    --border-strong: hsl(28 9% 47%);
+    --field: hsl(28 67.5% 96%);
+    --wave: hsl(28 9% 47%);
+    --ring: #14130f;
+    --chart-1: #14130f;
+    --chart-2: hsl(28 8% 36%);
+    --chart-3: hsl(28 9% 47%);
+    --chart-4: hsl(28 27% 68%);
+    --chart-5: hsl(28 31.5% 82%);
+    --sidebar: hsl(28 42.8% 87%);
+    --sidebar-foreground: #14130f;
+    --sidebar-primary: #14130f;
+    --sidebar-primary-foreground: hsl(28 45% 96%);
+    --sidebar-accent: hsl(28 47.3% 81%);
+    --sidebar-accent-foreground: #14130f;
+    --sidebar-border: hsl(28 36% 79%);
+    --sidebar-ring: #14130f;
+    --ambient-ground: hsl(28 42.8% 87%);
+    --ambient-smoke-1: hsl(28 70% 55%);
+    --ambient-smoke-2: hsl(28 26% 62%);
+    --ambient-smoke-3: hsl(28 12% 55%);
+    --ambient-liquid-1: hsl(28 75% 62%);
+    --ambient-liquid-2: hsl(28 55% 66%);
+    --ambient-liquid-3: hsl(28 22% 72%);
+    --ambient-pixel-1: hsl(28 70% 55%);
+    --ambient-pixel-2: hsl(28 22% 60%);
+    --ambient-pixel-3: hsl(28 16% 74%);
+    --ambient-gradient-1: hsl(28 70% 55%);
+}
+
+.dark[data-palette="orange"] {
+    --background: hsl(28 22.5% 9%);
+    --foreground: #f1ece0;
+    --accent-ink: hsl(28 58% 62%);
+    --accent-strong: hsl(28 60% 56%);
+    --accent-on: #0b0b0b;
+    --accent-wash: color-mix(in oklab, hsl(28 60% 56%) 22%, transparent);
+    --accent-soft: hsl(28 35% 38%);
+    --card: hsl(28 20.3% 12%);
+    --card-foreground: #f1ece0;
+    --popover: hsl(28 20.3% 15%);
+    --popover-foreground: #f1ece0;
+    --primary: #f1ece0;
+    --primary-foreground: hsl(28 45% 10%);
+    --signal: #f2a40c;
+    --secondary: hsl(28 18% 16%);
+    --secondary-foreground: #f1ece0;
+    --muted: hsl(28 18% 16%);
+    --muted-foreground: hsl(28 8% 66%);
+    --accent: hsl(28 18% 19%);
+    --accent-foreground: #f1ece0;
+    --border: hsl(28 15.7% 20%);
+    --border-strong: hsl(28 9% 58%);
+    --field: hsl(28 20.3% 13%);
+    --wave: hsl(28 9% 58%);
+    --ring: #f1ece0;
+    --chart-1: #f1ece0;
+    --chart-2: hsl(28 8% 66%);
+    --chart-3: hsl(28 9% 58%);
+    --chart-4: hsl(28 15.7% 34%);
+    --chart-5: hsl(28 15.7% 24%);
+    --sidebar: hsl(28 24.8% 8%);
+    --sidebar-foreground: #f1ece0;
+    --sidebar-primary: #f1ece0;
+    --sidebar-primary-foreground: hsl(28 45% 10%);
+    --sidebar-accent: hsl(28 18% 15%);
+    --sidebar-accent-foreground: #f1ece0;
+    --sidebar-border: hsl(28 15.7% 18%);
+    --sidebar-ring: #f1ece0;
+    --ambient-ground: hsl(28 24.8% 8%);
+    --ambient-smoke-1: hsl(28 65% 55%);
+    --ambient-smoke-2: hsl(28 24% 36%);
+    --ambient-smoke-3: hsl(28 10% 42%);
+    --ambient-liquid-1: hsl(28 70% 55%);
+    --ambient-liquid-2: hsl(28 55% 30%);
+    --ambient-liquid-3: hsl(28 25% 22%);
+    --ambient-pixel-1: hsl(28 70% 55%);
+    --ambient-pixel-2: hsl(28 24% 36%);
+    --ambient-pixel-3: hsl(28 12% 28%);
+    --ambient-gradient-1: hsl(28 70% 55%);
+}
+
+:root:not(.dark)[data-palette="rose"] {
+    --background: hsl(342 40% 91%);
+    --foreground: #14130f;
+    --accent-ink: hsl(342 62% 45%);
+    --accent-strong: hsl(342 62% 36%);
+    --accent-on: #ffffff;
+    --accent-wash: color-mix(in oklab, hsl(342 62% 36%) 10%, transparent);
+    --accent-soft: hsl(342 55% 72%);
+    --card: hsl(342 56% 95%);
+    --card-foreground: #14130f;
+    --popover: hsl(342 56% 95%);
+    --popover-foreground: #14130f;
+    --primary: #14130f;
+    --primary-foreground: hsl(342 40% 96%);
+    --signal: #f2a40c;
+    --secondary: hsl(342 44% 86%);
+    --secondary-foreground: #14130f;
+    --muted: hsl(342 44% 86%);
+    --muted-foreground: hsl(342 8% 36%);
+    --accent: hsl(342 46% 83%);
+    --accent-foreground: #14130f;
+    --border: hsl(342 32% 79%);
+    --border-strong: hsl(342 9% 47%);
+    --field: hsl(342 60% 96%);
+    --wave: hsl(342 9% 47%);
+    --ring: #14130f;
+    --chart-1: #14130f;
+    --chart-2: hsl(342 8% 36%);
+    --chart-3: hsl(342 9% 47%);
+    --chart-4: hsl(342 24% 68%);
+    --chart-5: hsl(342 28% 82%);
+    --sidebar: hsl(342 38% 87%);
+    --sidebar-foreground: #14130f;
+    --sidebar-primary: #14130f;
+    --sidebar-primary-foreground: hsl(342 40% 96%);
+    --sidebar-accent: hsl(342 42% 81%);
+    --sidebar-accent-foreground: #14130f;
+    --sidebar-border: hsl(342 32% 79%);
+    --sidebar-ring: #14130f;
+    --ambient-ground: hsl(342 38% 87%);
+    --ambient-smoke-1: hsl(342 70% 55%);
+    --ambient-smoke-2: hsl(342 26% 62%);
+    --ambient-smoke-3: hsl(342 12% 55%);
+    --ambient-liquid-1: hsl(342 75% 62%);
+    --ambient-liquid-2: hsl(342 55% 66%);
+    --ambient-liquid-3: hsl(342 22% 72%);
+    --ambient-pixel-1: hsl(342 70% 55%);
+    --ambient-pixel-2: hsl(342 22% 60%);
+    --ambient-pixel-3: hsl(342 16% 74%);
+    --ambient-gradient-1: hsl(342 70% 55%);
+}
+
+.dark[data-palette="rose"] {
+    --background: hsl(342 20% 9%);
+    --foreground: #f1ece0;
+    --accent-ink: hsl(342 58% 62%);
+    --accent-strong: hsl(342 60% 56%);
+    --accent-on: #0b0b0b;
+    --accent-wash: color-mix(in oklab, hsl(342 60% 56%) 22%, transparent);
+    --accent-soft: hsl(342 35% 38%);
+    --card: hsl(342 18% 12%);
+    --card-foreground: #f1ece0;
+    --popover: hsl(342 18% 15%);
+    --popover-foreground: #f1ece0;
+    --primary: #f1ece0;
+    --primary-foreground: hsl(342 40% 10%);
+    --signal: #f2a40c;
+    --secondary: hsl(342 16% 16%);
+    --secondary-foreground: #f1ece0;
+    --muted: hsl(342 16% 16%);
+    --muted-foreground: hsl(342 8% 66%);
+    --accent: hsl(342 16% 19%);
+    --accent-foreground: #f1ece0;
+    --border: hsl(342 14% 20%);
+    --border-strong: hsl(342 9% 58%);
+    --field: hsl(342 18% 13%);
+    --wave: hsl(342 9% 58%);
+    --ring: #f1ece0;
+    --chart-1: #f1ece0;
+    --chart-2: hsl(342 8% 66%);
+    --chart-3: hsl(342 9% 58%);
+    --chart-4: hsl(342 14% 34%);
+    --chart-5: hsl(342 14% 24%);
+    --sidebar: hsl(342 22% 8%);
+    --sidebar-foreground: #f1ece0;
+    --sidebar-primary: #f1ece0;
+    --sidebar-primary-foreground: hsl(342 40% 10%);
+    --sidebar-accent: hsl(342 16% 15%);
+    --sidebar-accent-foreground: #f1ece0;
+    --sidebar-border: hsl(342 14% 18%);
+    --sidebar-ring: #f1ece0;
+    --ambient-ground: hsl(342 22% 8%);
+    --ambient-smoke-1: hsl(342 65% 55%);
+    --ambient-smoke-2: hsl(342 24% 36%);
+    --ambient-smoke-3: hsl(342 10% 42%);
+    --ambient-liquid-1: hsl(342 70% 55%);
+    --ambient-liquid-2: hsl(342 55% 30%);
+    --ambient-liquid-3: hsl(342 25% 22%);
+    --ambient-pixel-1: hsl(342 70% 55%);
+    --ambient-pixel-2: hsl(342 24% 36%);
+    --ambient-pixel-3: hsl(342 12% 28%);
+    --ambient-gradient-1: hsl(342 70% 55%);
+}
+
+:root:not(.dark)[data-palette="custom"] {
+    --background: hsl(var(--custom-h) 55% 91%);
+    --foreground: #14130f;
+    --accent-ink: hsl(var(--custom-h) 68% 42%);
+    --accent-strong: hsl(var(--custom-h) 68% 42%);
+    --accent-on: #ffffff;
+    --accent-wash: color-mix(in oklab, hsl(var(--custom-h) 68% 42%) 10%, transparent);
+    --accent-soft: color-mix(in oklab, hsl(var(--custom-h) 68% 42%) 55%, hsl(var(--custom-h) 55% 91%));
+    --card: hsl(var(--custom-h) 77% 95%);
+    --card-foreground: #14130f;
+    --popover: hsl(var(--custom-h) 77% 95%);
+    --popover-foreground: #14130f;
+    --primary: #14130f;
+    --primary-foreground: hsl(var(--custom-h) 55% 96%);
+    --signal: hsl(var(--custom-h) 68% 42%);
+    --secondary: hsl(var(--custom-h) 60.5% 86%);
+    --secondary-foreground: #14130f;
+    --muted: hsl(var(--custom-h) 60.5% 86%);
+    --muted-foreground: hsl(var(--custom-h) 8% 36%);
+    --accent: hsl(var(--custom-h) 63.2% 83%);
+    --accent-foreground: #14130f;
+    --border: hsl(var(--custom-h) 44% 79%);
+    --border-strong: hsl(var(--custom-h) 9% 47%);
+    --field: hsl(var(--custom-h) 82.5% 96%);
+    --wave: hsl(var(--custom-h) 9% 47%);
+    --ring: #14130f;
+    --chart-1: #14130f;
+    --chart-2: hsl(var(--custom-h) 8% 36%);
+    --chart-3: hsl(var(--custom-h) 9% 47%);
+    --chart-4: hsl(var(--custom-h) 33% 68%);
+    --chart-5: hsl(var(--custom-h) 38.5% 82%);
+    --sidebar: hsl(var(--custom-h) 52.3% 87%);
+    --sidebar-foreground: #14130f;
+    --sidebar-primary: #14130f;
+    --sidebar-primary-foreground: hsl(var(--custom-h) 55% 96%);
+    --sidebar-accent: hsl(var(--custom-h) 57.8% 81%);
+    --sidebar-accent-foreground: #14130f;
+    --sidebar-border: hsl(var(--custom-h) 44% 79%);
+    --sidebar-ring: #14130f;
+    --ambient-ground: hsl(var(--custom-h) 52.3% 87%);
+    --ambient-smoke-1: hsl(var(--custom-h) 70% 55%);
+    --ambient-smoke-2: hsl(var(--custom-h) 26% 62%);
+    --ambient-smoke-3: hsl(var(--custom-h) 12% 55%);
+    --ambient-liquid-1: hsl(var(--custom-h) 75% 62%);
+    --ambient-liquid-2: hsl(var(--custom-h) 55% 66%);
+    --ambient-liquid-3: hsl(var(--custom-h) 22% 72%);
+    --ambient-pixel-1: hsl(var(--custom-h) 70% 55%);
+    --ambient-pixel-2: hsl(var(--custom-h) 22% 60%);
+    --ambient-pixel-3: hsl(var(--custom-h) 16% 74%);
+    --ambient-gradient-1: hsl(var(--custom-h) 70% 55%);
+}
+
+.dark[data-palette="custom"] {
+    --background: hsl(var(--custom-h) 27.5% 9%);
+    --foreground: #f1ece0;
+    --accent-ink: hsl(var(--custom-h) 62% 62%);
+    --accent-strong: hsl(var(--custom-h) 62% 62%);
+    --accent-on: #0b0b0b;
+    --accent-wash: color-mix(in oklab, hsl(var(--custom-h) 62% 62%) 22%, transparent);
+    --accent-soft: hsl(var(--custom-h) 35% 38%);
+    --card: hsl(var(--custom-h) 24.8% 12%);
+    --card-foreground: #f1ece0;
+    --popover: hsl(var(--custom-h) 24.8% 15%);
+    --popover-foreground: #f1ece0;
+    --primary: #f1ece0;
+    --primary-foreground: hsl(var(--custom-h) 55% 10%);
+    --signal: hsl(var(--custom-h) 62% 62%);
+    --secondary: hsl(var(--custom-h) 22% 16%);
+    --secondary-foreground: #f1ece0;
+    --muted: hsl(var(--custom-h) 22% 16%);
+    --muted-foreground: hsl(var(--custom-h) 8% 66%);
+    --accent: hsl(var(--custom-h) 22% 19%);
+    --accent-foreground: #f1ece0;
+    --border: hsl(var(--custom-h) 19.3% 20%);
+    --border-strong: hsl(var(--custom-h) 9% 58%);
+    --field: hsl(var(--custom-h) 24.8% 13%);
+    --wave: hsl(var(--custom-h) 9% 58%);
+    --ring: #f1ece0;
+    --chart-1: #f1ece0;
+    --chart-2: hsl(var(--custom-h) 8% 66%);
+    --chart-3: hsl(var(--custom-h) 9% 58%);
+    --chart-4: hsl(var(--custom-h) 19.3% 34%);
+    --chart-5: hsl(var(--custom-h) 19.3% 24%);
+    --sidebar: hsl(var(--custom-h) 30.3% 8%);
+    --sidebar-foreground: #f1ece0;
+    --sidebar-primary: #f1ece0;
+    --sidebar-primary-foreground: hsl(var(--custom-h) 55% 10%);
+    --sidebar-accent: hsl(var(--custom-h) 22% 15%);
+    --sidebar-accent-foreground: #f1ece0;
+    --sidebar-border: hsl(var(--custom-h) 19.3% 18%);
+    --sidebar-ring: #f1ece0;
+    --ambient-ground: hsl(var(--custom-h) 30.3% 8%);
+    --ambient-smoke-1: hsl(var(--custom-h) 65% 55%);
+    --ambient-smoke-2: hsl(var(--custom-h) 24% 36%);
+    --ambient-smoke-3: hsl(var(--custom-h) 10% 42%);
+    --ambient-liquid-1: hsl(var(--custom-h) 70% 55%);
+    --ambient-liquid-2: hsl(var(--custom-h) 55% 30%);
+    --ambient-liquid-3: hsl(var(--custom-h) 25% 22%);
+    --ambient-pixel-1: hsl(var(--custom-h) 70% 55%);
+    --ambient-pixel-2: hsl(var(--custom-h) 24% 36%);
+    --ambient-pixel-3: hsl(var(--custom-h) 12% 28%);
+    --ambient-gradient-1: hsl(var(--custom-h) 70% 55%);
+}
+
+
+/* ------------------------------------------------------------------------
+ * 强调色 (data-accent) — the colour the ink carries, as opposed to the ground:
+ * the sidebar's current row, primary buttons, the dock's progress, the bar
+ * beside a settings heading, and every waveform.
+ *
+ * A choice of its own, because a palette answers "which paper is this" and is
+ * tuned for surfaces, while the ink on top of it wants a different colour —
+ * 默认's accent is the beak, which is cheerful on a button and loud across a
+ * waveform. So the two are separated: pick a palette for the page, then pick
+ * what is written on it here.
+ *
+ * `mono` is plain ink — black by day, white by night — and is what a browser
+ * that has never touched this setting gets. `theme` has no block at all and
+ * falls through to the palette's own accent, which is how every theme behaved
+ * before this switch existed. `custom` is one hue and one chroma, set in
+ * Settings and carried on the element as `--accent-h` / `--accent-s`; its
+ * lightness is not offered, because a waveform at 95 % lightness on white is
+ * a setting nobody wants to be able to reach.
+ *
+ * These blocks come after every palette block and match their specificity, so
+ * they win by source order rather than by !important.
+ * --------------------------------------------------------------------- */
+/* The ink pair is the same in every palette (#14130f / #f1ece0), so mono can
+   be written once and still follow the mode. 35 % for the unplayed half of a
+   waveform: at 50 % it was close enough to the played half that a black
+   waveform read as one block, and a mono waveform's whole point is the
+   played/unplayed edge. */
+:root:not(.dark)[data-accent="mono"],
+.dark[data-accent="mono"] {
+    --accent-ink: var(--foreground);
+    --accent-strong: var(--foreground);
+    --accent-on: var(--background);
+    --accent-soft: color-mix(in oklab, var(--foreground) 35%, transparent);
+    --accent-wash: color-mix(in oklab, var(--foreground) 8%, transparent);
+}
+
+:root:not(.dark)[data-accent="custom"] {
+    --accent-ink: hsl(var(--accent-h) var(--accent-s) 40%);
+    --accent-strong: hsl(var(--accent-h) var(--accent-s) 40%);
+    --accent-on: #ffffff;
+    --accent-soft: hsl(var(--accent-h) calc(var(--accent-s) * 0.72) 72%);
+    --accent-wash: color-mix(in oklab, hsl(var(--accent-h) var(--accent-s) 40%) 10%, transparent);
+}
+
+.dark[data-accent="custom"] {
+    --accent-ink: hsl(var(--accent-h) var(--accent-s) 64%);
+    --accent-strong: hsl(var(--accent-h) var(--accent-s) 64%);
+    --accent-on: #0b0b0b;
+    --accent-soft: hsl(var(--accent-h) calc(var(--accent-s) * 0.6) 38%);
+    --accent-wash: color-mix(in oklab, hsl(var(--accent-h) var(--accent-s) 64%) 22%, transparent);
+}
+
+/* 宣纸's tooth. A fixed layer over the whole window, multiplied in at a low
+   opacity so it touches panels and ground alike 閳?a texture that stopped at
+   panel edges would read as a pattern, not as paper. Ignored by anything that
+   asks for reduced transparency. */
+[data-palette="xuan"]::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)' opacity='0.55'/%3E%3C/svg%3E");
+    background-size: 180px 180px;
+    mix-blend-mode: multiply;
+    opacity: 0.2;
+}
+.dark[data-palette="xuan"]::after {
+    mix-blend-mode: screen;
+    opacity: 0.05;
+}
+
+/* Touch sizing, by input rather than by width: a 1024 px iPad gets it and a
+   narrow desktop window does not. Apple asks for 44 pt and WCAG 2.5.5 for
+   44 px; see docs/device-nav/DESIGN.md. Buttons keep the size they are drawn
+   at and grow an invisible hit area instead, so dense toolbars keep their
+   layout; menu rows and sidebar rows simply get taller. */
+@media (pointer: coarse) {
+  [data-slot="button"] {
+    touch-action: manipulation;
+  }
+  [data-slot="button"]:not(.absolute, .fixed, .sticky) {
+    position: relative;
+  }
+  /* inset's percentages are of the button's own box (top/bottom of its
+     height, left/right of its width), so this always totals 44 px and never
+     shrinks a button that is already bigger. */
+  [data-slot="button"]::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+  }
+  [data-slot="dropdown-menu-item"],
+  [data-slot="dropdown-menu-checkbox-item"],
+  [data-slot="dropdown-menu-radio-item"],
+  [data-slot="dropdown-menu-sub-trigger"],
+  [data-slot="select-item"] {
+    min-height: 44px;
+  }
+  [data-sidebar="menu-button"]:not([data-size="sm"]) {
+    min-height: 44px;
+  }
+  /* The folded icon rail keeps its square buttons; it is wide enough to tap. */
+  [data-collapsible="icon"] [data-sidebar="menu-button"] {
+    min-height: 0;
+  }
+}
+
+/* The phone tab bar's height and the tablet rail's width, or nothing where
+   neither is shown. The shell's padding, the player and anything else pinned
+   to an edge read them so they stop short of the bar or the rail. The
+   breakpoints match `useSizeClass` (hooks/use-size-class.ts). */
+:root {
+  --tabbar-h: 0px;
+  --rail-w: 0px;
+}
+@media (max-width: 599.98px) {
+  :root {
+    --tabbar-h: calc(3.5rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+@media (min-width: 600px) and (max-width: 839.98px) {
+  :root {
+    --rail-w: calc(5rem + env(safe-area-inset-left, 0px));
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring;
+    }
+  body {
+    @apply bg-background text-foreground;
+    /* Inter's single-storey a and open digits: two small departures from the
+       default cut that stop it reading as every other Inter UI. */
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    }
+  html {
+    @apply font-sans;
+    color-scheme: light;
+    }
+  html.dark {
+    color-scheme: dark;
+  }
+  /* Display headings: Inter's optical size does most of the work; this just
+     pulls the big ones tighter, the way a printed title is set. */
+  h1, h2, h3 {
+    font-optical-sizing: auto;
+    text-wrap: balance;
+  }
+  code, kbd, samp, pre, .font-mono {
+    font-feature-settings: "zero", "calt" 0;
+  }
+  /* The fallback focus mark for anything without its own ring — links,
+     plain buttons, tiles. In the base layer, so a component's `outline-none`
+     plus ring still wins. */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--primary) 30%, transparent);
+  }
+  /* Thin, tinted scrollbars: a dozen panels scroll independently in the
+     studio, and the OS default bars were the brightest thing on screen. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--border-strong) 60%, transparent) transparent;
+  }
+}
+
+/* Page titles are the one place the display face speaks. Outside any layer
+   on purpose: most titles also carry `font-heading`, and a layered rule would
+   lose to that utility. */
+h1 {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+
+/*
+ * Focus. Every shared component asks for `ring-ring/50` on focus, which is a
+ * half-strength ink: fine on dark grey, faint on paper. Rather than chase the
+ * class through every file, the colour is pinned here at full strength for
+ * anything that is actually showing keyboard focus — so a ring, whatever
+ * width or tint a component asked for, always clears 3:1 in both themes.
+ */
+:focus-visible {
+  --tw-ring-color: var(--ring) !important;
+}
+
+/*
+ * Reduced motion, globally. Individual effects below already stop
+ * themselves; this catches every transition and tw-animate entrance the
+ * components use without each one having to remember. Spinners are exempt:
+ * a frozen spinner reads as a hang, and that one movement *is* the status.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.animate-spin),
+  *:not(.animate-spin)::before,
+  *:not(.animate-spin)::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* A log label: small, typewritten, sentence case. The section heads in the
+   sidebar, table headings, and the licence badges all speak in it. (The
+   name is from the noir pass, when these were capitals.) */
+@utility label-caps {
+  font-family: var(--font-log);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* A log readout: times, seeds, sizes, VRAM. Typewritten; Courier is
+   fixed-pitch, so columns of digits line up on their own. */
+@utility readout {
+  font-family: var(--font-log);
+  font-size: 0.75rem;
+  letter-spacing: 0;
+}
+
+/* ---------------------------------------------------------------------------
+ * Signature moments (see docs/design-direction.md).
+ * ------------------------------------------------------------------------ */
+
+/* 0. The window before it has a shell. A local server answers in tens of
+   milliseconds, so the boot card is held back briefly and then faded in: fast
+   starts show no splash at all, a quiet backend gets a visible "starting"
+   instead of a white page. The bar underneath is an indeterminate sweep — it
+   must not pretend to know a percentage. */
+@keyframes sb-boot-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.sb-boot-in {
+  animation: sb-boot-in 260ms var(--ease-out) 240ms both;
+}
+
+@keyframes sb-boot-sweep {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(420%);
+  }
+}
+
+.sb-boot-sweep {
+  animation: sb-boot-sweep 1.4s ease-in-out infinite;
+}
+
+/* 1. A fresh generation lands. The row comes in with a beak-yellow edge that
+   fades — a channel lighting as signal arrives — and its waveform draws
+   itself left to right, the way a recording head writes. */
+@keyframes sb-arrive-edge {
+  from {
+    box-shadow: inset 3px 0 0 0 var(--signal), 0 0 0 1px color-mix(in oklab, var(--signal) 45%, transparent);
+  }
+  to {
+    box-shadow: inset 0 0 0 0 var(--signal), 0 0 0 1px transparent;
+  }
+}
+
+@keyframes sb-wave-write {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+/* On a pseudo-element rather than the row itself: the row's own ring is a
+   box-shadow too, and animating that would leave it at the last keyframe. */
+.sb-arrive {
+  position: relative;
+}
+
+.sb-arrive::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  animation: sb-arrive-edge 1600ms var(--ease-out) both;
+}
+
+.sb-arrive [data-wave] {
+  animation: sb-wave-write 700ms var(--ease-out) 120ms both;
+}
+
+/* 2. An LED. Steady when on; `data-live` breathes, for an agent that is
+   connected right now. Off is an unlit lens, not an absence. */
+@keyframes sb-led-breathe {
+  0%, 100% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, currentColor 55%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in oklab, currentColor 0%, transparent);
+  }
+}
+
+/* In the components layer so a size utility on the element can override it. */
+@layer components {
+  .sb-led {
+    display: inline-block;
+    width: 0.5rem;
+    height: 0.5rem;
+    flex-shrink: 0;
+    border-radius: 9999px;
+    background: currentColor;
+  }
+
+  .sb-led[data-off] {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--muted-foreground) 70%, transparent);
+  }
+
+  .sb-led[data-live] {
+    animation: sb-led-breathe 2.4s var(--ease-out) infinite;
+  }
+}
+
+/* A new line in a live feed: a brief wash of signal that settles. */
+@keyframes sb-feed-in {
+  from {
+    background-color: color-mix(in oklab, var(--signal) 14%, transparent);
+    transform: translateY(-2px);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+.sb-feed-in {
+  animation: sb-feed-in 1400ms var(--ease-out) both;
+}
+
+/* Toasts: the same panel material as everything else, with a 2px status
+   edge instead of a coloured fill. */
+[data-sonner-toast][data-styled="true"] {
+  font-family: var(--font-sans);
+  border-radius: var(--radius-lg) !important;
+  box-shadow: 0 8px 24px -12px rgb(0 0 0 / 0.45) !important;
+}
+
+[data-sonner-toast][data-styled="true"][data-type="success"] {
+  box-shadow: inset 2px 0 0 0 var(--ok), 0 8px 24px -12px rgb(0 0 0 / 0.45) !important;
+}
+
+[data-sonner-toast][data-styled="true"][data-type="error"] {
+  box-shadow: inset 2px 0 0 0 var(--danger), 0 8px 24px -12px rgb(0 0 0 / 0.45) !important;
+}
+
+[data-sonner-toast][data-styled="true"][data-type="warning"] {
+  box-shadow: inset 2px 0 0 0 var(--warn), 0 8px 24px -12px rgb(0 0 0 / 0.45) !important;
+}
+
+[data-sonner-toast][data-styled="true"][data-type="success"] [data-icon] {
+  color: var(--ok);
+}
+
+[data-sonner-toast][data-styled="true"][data-type="error"] [data-icon] {
+  color: var(--danger);
+}
+
+[data-sonner-toast][data-styled="true"][data-type="warning"] [data-icon] {
+  color: var(--warn);
+}
+
+/* A clip that is being read: the outline crawls, so a line the machine is
+   working on is obvious without reading any text. Paired with an SVG
+   turbulence filter that makes the stroke hand-drawn rather than straight —
+   the wobble says "in progress" the way a tidy dashed border does not. */
+@keyframes soundbox-crawl {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+.soundbox-crawl {
+  animation: soundbox-crawl 0.9s linear infinite;
+}
+
+/* Motion is the whole point here, so when it is unwelcome the outline stays —
+   it just stops moving. Removing it entirely would take the status with it. */
+@media (prefers-reduced-motion: reduce) {
+  .soundbox-crawl {
+    animation: none;
+  }
+}
+
+/* The waveform texture behind the landing page's sections drifts sideways.
+   The element holds two copies of a seamlessly tiling wave (see
+   `ambientPeaks`), so translating exactly half its width and starting over is
+   a continuous scroll with no seam to catch — which is why this is -50% and
+   not some hand-tuned pixel value.
+
+   `translate3d` rather than `translateX`: this promotes the layer, so the
+   hundreds of little <rect>s inside are rasterised once and then only
+   composited. A repaint per frame of that many nodes, on a page that is
+   already doing scroll maths, is the difference between free and janky. */
+@keyframes soundbox-wave-drift {
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.soundbox-wave-drift {
+  animation: soundbox-wave-drift var(--wave-duration, 90s) linear infinite;
+  will-change: transform;
+}
+
+/* One column of the `eq` backdrop variant breathing in place.
+
+   `scaleY` on a plain <div> rather than animating an SVG rect's height: a
+   height animation relayouts and repaints the whole SVG every frame, while a
+   transform on a promoted element is a compositor job. That is also why the
+   columns are DOM nodes at all in a component that is otherwise SVG.
+
+   Under `alternate` this runs low → full → low, so one visible period is twice
+   `--eq-duration`. The floor is a variable because a column's resting level is
+   seeded per column (see `eqColumns`). */
+@keyframes soundbox-eq-pulse {
+  from {
+    transform: scaleY(var(--eq-low, 0.35));
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+.soundbox-eq-pulse {
+  animation: soundbox-eq-pulse var(--eq-duration, 7s) ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+/* A slow ring opening out of the middle of a section. Scale and fade together
+   so it dissolves rather than reaching an edge and vanishing; there is no
+   tiling to preserve because the loop is the fade itself. */
+@keyframes soundbox-ring-pulse {
+  from {
+    transform: scale(0.25);
+    opacity: 0;
+  }
+  35% {
+    opacity: 1;
+  }
+  to {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+.soundbox-ring-pulse {
+  animation: soundbox-ring-pulse var(--ring-duration, 18s) ease-out infinite;
+  will-change: transform, opacity;
+}
+
+/* Unlike the crawl above, these are pure decoration — so when motion is
+   unwelcome they simply stop, and the texture stays as a still background.
+   The rings need a resting opacity spelled out: their keyframes start and end
+   fully transparent, so a bare `animation: none` would leave nothing at all
+   on screen, which is the one outcome this convention exists to avoid. */
+@media (prefers-reduced-motion: reduce) {
+  .soundbox-wave-drift,
+  .soundbox-eq-pulse,
+  .soundbox-ring-pulse {
+    animation: none;
+  }
+
+  .soundbox-ring-pulse {
+    opacity: 1;
+    transform: scale(0.72);
+  }
+}
+
+/* The product panel in a `ScrollStage` (see components/scroll-stage.tsx),
+   settling in whenever the scroll position crosses into a new step.
+   Without this the panel's own internals swap state instantly while the copy
+   beside it cross-fades over 500ms, so the two halves of the section move on
+   different clocks — which is what read as jarring rather than paced. Giving
+   the whole panel one eased entrance on every step keyed remount ties it to
+   the same beat as the text, whatever that step's content actually is.
+
+   A snappier, more pronounced curve than the text's plain fade on purpose:
+   this is the "something moved" signal, and the text is the "read this now"
+   signal. If they used the same easing the two would blur into one movement
+   instead of reading as call and response. */
+@keyframes soundbox-panel-settle {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.soundbox-panel-settle {
+  animation: soundbox-panel-settle 450ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Pure decoration on top of content that is already there — reduced motion
+   drops the entrance and shows the settled state immediately, same bargain as
+   the textures above. */
+@media (prefers-reduced-motion: reduce) {
+  .soundbox-panel-settle {
+    animation: none;
+  }
+}
+
+/* Film grain: a fixed layer of fractal noise over the page, the tooth of
+   notebook paper. Decoration only, so it ignores the pointer and goes quiet when
+   the viewer prefers less. Applied by the site's layout, not the app, where a
+   noisy surface would sit under every waveform. */
+@utility film-grain {
+  position: fixed;
+  inset: -50%;
+  z-index: 60;
+  pointer-events: none;
+  opacity: 0.07;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 1.2 -0.1'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+}
+
+/* Sidebar navigation: hover and the current page are panes of frosted glass
+   over the moving ground, not solid fills. A soft top edge catches the light,
+   a faint rim holds the shape, and the blur keeps the label readable over
+   whatever the background is doing. */
+@layer components {
+  [data-sidebar="menu-button"] {
+    transition: background 160ms ease, box-shadow 160ms ease, color 160ms ease;
+  }
+  [data-sidebar="menu-button"]:hover:not([data-active="true"]) {
+    background: var(--nav-glass-hover);
+    box-shadow: inset 0 0 0 1px var(--nav-glass-rim);
+    -webkit-backdrop-filter: blur(6px) saturate(1.2);
+    backdrop-filter: blur(6px) saturate(1.2);
+  }
+  [data-sidebar="menu-button"][data-active="true"] {
+    /* The theme's colour sits *on top of* the glass, not under it: the glass
+       gradient is near-opaque, so a wash underneath would never be seen. Two
+       translucent stops of the accent over the pane keep the frosted look and
+       still say "you are here" in this theme's colour. */
+    background:
+      linear-gradient(
+        180deg,
+        color-mix(in oklab, var(--accent-ink) 26%, transparent),
+        color-mix(in oklab, var(--accent-ink) 12%, transparent)
+      ),
+      var(--nav-glass-active);
+    box-shadow:
+      inset 0 1px 0 var(--nav-glass-edge),
+      inset 0 0 0 1px var(--nav-glass-rim),
+      var(--nav-glass-shadow);
+    -webkit-backdrop-filter: blur(8px) saturate(1.4);
+    backdrop-filter: blur(8px) saturate(1.4);
+  }
+}
+
+/*
+ * 图片背景 (Settings → 外观 → 背景 → 图片): the shell's two panels become
+ * sheets of frosted glass so the picture is seen *through* them, not just in
+ * the gaps around them. Everything else keeps its solid fill — cards, inputs,
+ * dialogs, the studio's own panels — so this is a change of ground, not a
+ * change of every surface, and text still lands on a surface the palette
+ * guaranteed.
+ *
+ * The tint is the palette's own `--background` / `--sidebar` at the opacity
+ * the row's slider sets, which is why this works under every colour theme and
+ * in both modes without another set of tokens. At 100% the mix is the solid
+ * surface the app has always had.
+ *
+ * `!important` is not needed on the panel: its `bg-background` utility is a
+ * single class, and the attribute selectors below are more specific. Full-bleed
+ * studio pages opt out on purpose (`expanded:bg-transparent!`) because their
+ * panels are the studio's own.
+ *
+ * ⚠️ `backdrop-filter` makes the element a containing block for `position:
+ * fixed` descendants, exactly like `filter` and `transform` do. Anything
+ * `fixed` must therefore live OUTSIDE these two, not inside them — the bottom
+ * player used to be a child of `sidebar-inset`, and the day this glass landed
+ * it began laying itself out against the panel instead of the window (80px up
+ * from the panel's bottom edge, over a list row, and it scrolled with the
+ * page). It is a sibling now; see `App.tsx`. Do not put a fixed element
+ * back inside these two.
+ */
+html[data-wallpaper="on"] [data-slot="sidebar-inset"] {
+  background-color: color-mix(
+    in oklab,
+    var(--background) var(--wallpaper-panel-alpha, 80%),
+    transparent
+  );
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  backdrop-filter: blur(16px) saturate(1.15);
+}
+
+html[data-wallpaper="on"] [data-slot="sidebar-inner"] {
+  background-color: color-mix(
+    in oklab,
+    var(--sidebar) var(--wallpaper-panel-alpha, 80%),
+    transparent
+  );
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  backdrop-filter: blur(16px) saturate(1.15);
+}

@@ -1,0 +1,58 @@
+{
+  "name": "@audream/server",
+  "version": "0.6.6",
+  "private": true,
+  "type": "module",
+  "description": "Audream backend: HTTP API + MCP server driving audio.cpp",
+  "license": "MIT",
+  "homepage": "https://github.com/HamSanders/soundbox#readme",
+  "bugs": {
+    "url": "https://github.com/HamSanders/soundbox/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/HamSanders/soundbox.git",
+    "directory": "server"
+  },
+  "bin": {
+    "audream": "./dist/cli.js",
+    "audream-mcp": "./dist/mcp/stdio.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/copy-assets.mjs",
+    "dev": "tsx watch src/cli.ts",
+    "start": "node dist/cli.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.4.3",
+    "@fastify/rate-limit": "^11.2.2",
+    "@fastify/static": "^10.1.11",
+    "@huggingface/hub": "^2.17.11",
+    "@modelcontextprotocol/sdk": "^1.13.0",
+    "@opentelemetry/api": "~1.9.1",
+    "@opentelemetry/exporter-metrics-otlp-http": "^0.221.0",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.221.0",
+    "@opentelemetry/resources": "^3.0.0",
+    "@opentelemetry/sdk-metrics": "^3.1.1",
+    "@opentelemetry/sdk-trace-node": "^2.12.0",
+    "@opentelemetry/semantic-conventions": "^1.43.0",
+    "better-sqlite3": "^12.11.1",
+    "fastify": "^5.12.8",
+    "wavefile": "^11.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.12",
+    "@types/node": "^25.9.9",
+    "@vitest/ui": "^5.1.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.7.3",
+    "vitest": "^5.0.5"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

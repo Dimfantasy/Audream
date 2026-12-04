@@ -1,0 +1,633 @@
+/** Library — everything Audream has generated, searchable and filterable.
+ *
+ *  Rendered twice under two different nav items (SFX and Text to Speech — see
+ *  routes/sfx-library.tsx and speech-library.tsx; Music has a studio of its
+ *  own, routes/music-studio.tsx, which carries its own shelf of takes)
+ *  rather than once as a flat catch-all: each `category` keeps its own sounds
+ *  out of the others' lists entirely, not just out of the model dropdown, so
+ *  a music generation never shows up while browsing SFX. */
+
+import { useEffect, useMemo, useState } from "react";
+import { useLocation, useSearchParams } from "react-router-dom";
+import { BotIcon, SearchIcon, StarIcon } from "@/lib/icons";
+
+import { EmptyState } from "@/components/empty-state";
+import { Button } from "@/components/ui/button";
+import { FilterMenu, TogglePill } from "@/components/filter-pills";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+
+import { GenerateComposer } from "@/components/generate-composer";
+import { FailureCard } from "@/components/failure-card";
+import { PendingSoundRow } from "@/components/pending-sound-row";
+import { PLAYER_DOCK_HEIGHT_PX } from "@/components/player-dock";
+import { SoundCard } from "@/components/sound-card";
+import {
+  CollectionHeader,
+  LibraryKindChips,
+  type KindFilter,
+} from "@/components/library-shelves";
+import { useGenerateSession } from "@/hooks/use-generate-session";
+import { usePlayerStore } from "@/lib/player-store";
+import { useSizeClass } from "@/hooks/use-size-class";
+import { useDeleteProject, useModels, useProjects, useSounds, useTags } from "@/lib/queries";
+import { shortTakeName } from "@/lib/format";
+import { MergeSoundsDialog } from "@/components/merge-sounds-dialog";
+import { ImportSoundsDialog } from "@/components/import-sounds-dialog";
+import { clampDuration, preferredModel } from "@/lib/session-store";
+import type { Model, Project, SoundQuery } from "@/lib/api";
+
+const ALL = "__all__";
+
+/** Matches `Model.category` — "voice" covers both the "tts" and "vc" models
+ *  behind the Voice studio, which is why the nav label for it reads "Text to
+ *  Speech" rather than "Voice". "story" is the exception: it is not a model
+ *  category at all but the studio's own mixdown, saved with the model id
+ *  "story" (see `Service.exportStory`) — a shelf for what the studio produced,
+ *  not for a kind of model. */
+export type LibraryCategory = "sfx" | "music" | "voice" | "story";
+
+const CATEGORY_LABEL: Record<LibraryCategory, string> = {
+  sfx: "SFX",
+  music: "Music",
+  story: "故事",
+  voice: "Text to Speech",
+};
+
+const CATEGORY_EMPTY_HINT: Record<LibraryCategory, string> = {
+  sfx: "Generated sound effects are saved automatically — start one in the Music Builder.",
+  music: "Generated tracks are saved automatically — start one in the Music Builder.",
+  story: "工作室里导出的成片会落在这里：打开一个故事，走「导出 → 音频」。视频加音频的成片不进库。",
+  voice: "Spoken reads are saved automatically — write one in the Script Builder.",
+};
+
+export function LibraryPage({ category }: { category?: LibraryCategory }) {
+  const { pathname } = useLocation();
+  // The "now playing" dock pins to the same viewport-bottom spot the
+  // category composer does — see the matching hook in routes/generate.tsx.
+  const nowPlaying = usePlayerStore((s) => s.sound !== null);
+  const isDesktop = useSizeClass() === "expanded";
+  const [searchParams, setSearchParams] = useSearchParams();
+  const projectId = searchParams.get("project");
+  // The combined Library filters by kind in place; a kind page is one kind.
+  const [kindFilter, setKindFilter] = useState<KindFilter>(() => {
+    const k = searchParams.get("kind");
+    return k === "music" || k === "sfx" || k === "voice" || k === "story" ? k : "all";
+  });
+  const listCategory: LibraryCategory | undefined =
+    category ?? (kindFilter === "all" ? undefined : kindFilter);
+
+  const [q, setQ] = useState("");
+  const [tag, setTag] = useState<string>(() => searchParams.get("tag") ?? ALL);
+  const [modelId, setModelId] = useState<string>(ALL);
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [agentsOnly, setAgentsOnly] = useState(false);
+
+  const { data: models } = useModels();
+  const { data: tags } = useTags();
+  const { data: projects } = useProjects();
+  const deleteProject = useDeleteProject();
+  const [projectToDelete, setProjectToDelete] = useState<Project | null>(null);
+  const project = projectId ? projects?.find((p) => p.id === projectId) : undefined;
+
+  // The model dropdown only offers models in this category — there's no
+  // sense letting an SFX page filter down to a music model, since it would
+  // always come back empty.
+  const categoryModels = useMemo(
+    () => (listCategory ? (models ?? []).filter((m) => m.category === listCategory) : models ?? []),
+    [models, listCategory],
+  );
+  const categoryModelIds = useMemo(
+    () => categoryModels.map((m) => m.id),
+    [categoryModels],
+  );
+
+  const modelNames = useMemo(
+    () => new Map((models ?? []).map((e) => [e.id, e.name])),
+    [models],
+  );
+
+  const query: SoundQuery = useMemo(
+    () => ({
+      limit: 100,
+      offset: 0,
+      q: q.trim() || undefined,
+      tag: tag === ALL ? undefined : tag,
+      // `SoundQuery` has no category field of its own (a sound only carries
+      // its model id), so a category page asks the server to match any model
+      // in the category instead of filtering the page client-side — doing it
+      // client-side silently dropped a category's sounds once they fell past
+      // the first page of the *unfiltered* list.
+      model: modelId === ALL ? undefined : modelId,
+      models: modelId === ALL && listCategory ? categoryModelIds : undefined,
+      // Category pages also match the sound's own stated shelf, so an imported
+      // file (no model) still lands on the right page.
+      category: modelId === ALL ? listCategory : undefined,
+      favorite: favoritesOnly || undefined,
+      project_id: projectId ?? undefined,
+      source: agentsOnly ? "mcp" : undefined,
+    }),
+    [q, tag, modelId, favoritesOnly, agentsOnly, projectId, listCategory, categoryModelIds],
+  );
+
+  // While `models` (the catalogue) hasn't loaded yet, `categoryModelIds` is
+  // empty — querying with an empty `models` list would ask the server for
+  // nothing instead of everything, flashing an empty state before the real
+  // one loads. Wait for the catalogue on a category page.
+  const modelsReady = !listCategory || Boolean(models);
+  const { data, isLoading, isError, error } = useSounds(query, modelsReady);
+
+  const items = data?.items ?? [];
+  // Previous / next in the bottom player walk the list on screen.
+  const setQueue = usePlayerStore((s) => s.setQueue);
+  useEffect(() => {
+    if (data?.items) setQueue(data.items);
+  }, [data?.items, setQueue]);
+
+  // The composer that lets a category page create directly from the list
+  // view, instead of a trip to Generate — shares the same session Generate
+  // and Console already share, so anything made here shows up wherever a
+  // session is rendered next, exactly the way Console's did.
+  const {
+    models: sessionModels,
+    modelsLoading: sessionModelsLoading,
+    model: sessionModel,
+    settings,
+    patch,
+    running,
+    job,
+    turns,
+    jobs,
+    cancelTurn,
+    retryTurn,
+    dismissTurn,
+    blocker,
+    submit,
+    cancelCurrent,
+    estimateS,
+    estimateNote,
+    projects: sessionProjects,
+    projectId: sessionProjectId,
+    changeProject,
+    voices,
+    voiceId,
+    setVoiceId,
+    llmEnabled,
+    enhance,
+    enhancing,
+    enhanceError,
+    enhanceVariations,
+    applyVariation,
+    canUndoEnhance,
+    undoEnhance,
+    writeLyrics,
+    writingLyrics,
+    lyricsError,
+    startEdit,
+  } = useGenerateSession({
+    // On /create/* the shell mounts `CreatePanel`'s composer and only *this*
+    // one is the hidden fallback; both hooks were registering the Ctrl+Enter and
+    // palette listeners, so one keystroke queued the same render twice. The
+    // visible composer owns the shortcut on each route.
+    hotkey: !pathname.startsWith("/create"),
+  });
+
+  // The renders still in flight, as rows at the top of the list they are
+  // about to join — the same pattern the Music studio uses, for the same
+  // reason: the sound you just asked for is the one you are watching, and a
+  // list that shows nothing until it lands reads as a page that ignored you.
+  //
+  // Filtered by the *turn's own* model rather than by the composer's current
+  // one. The session is shared with Generate, the Console and the other
+  // category pages, so a music render can perfectly well be in flight while
+  // you are on the SFX page — and it belongs in the music list, not this one.
+  const modelCategories = useMemo(
+    () => new Map((models ?? []).map((m) => [m.id, m.category])),
+    [models],
+  );
+  const pending = useMemo(
+    () =>
+      category
+        ? turns.filter(
+            (t) =>
+              t.status === "pending" &&
+              modelCategories.get(t.request.model) === category,
+          )
+        : [],
+    [turns, modelCategories, category],
+  );
+  // A turn that failed used to vanish from this page with its pending row
+  // — the only trace was a status pill elsewhere. It stays here as a card
+  // until it is retried or dismissed.
+  const failed = useMemo(
+    () =>
+      category
+        ? turns.filter(
+            (t) =>
+              t.status === "error" &&
+              modelCategories.get(t.request.model) === category,
+          )
+        : [],
+    [turns, modelCategories, category],
+  );
+
+  // Scoped to this category alone — passing the full model list would let a
+  // Music page's picker offer an SFX model, which is the exact mixing this
+  // split was meant to end.
+  const composerModels = useMemo(
+    () => (category ? (sessionModels ?? []).filter((m) => m.category === category) : sessionModels),
+    [sessionModels, category],
+  );
+
+  // If the shared session's current model belongs to a different category
+  // (carried over from Generate, or from visiting another category page),
+  // jump it to this category's own remembered model — not blindly to the
+  // default, or a switch to another workbench and back would silently forget
+  // the model you picked. With nothing at all in this category there is
+  // nowhere to jump to, so the selection is cleared: keeping the other
+  // category's model would let this page submit a request that is perfectly
+  // valid — and renders the wrong kind of audio — rather than show the one
+  // thing that is actually true, that nothing of this kind is installed.
+  useEffect(() => {
+    if (!category || sessionModelsLoading) return;
+    const memory = settings.modelByKind ?? {};
+    if (!composerModels?.length) {
+      if (sessionModel) patch({ modelId: "" });
+      return;
+    }
+    if (sessionModel && sessionModel.category === category) {
+      // Remember an explicit choice made on this page too.
+      if (memory[category] !== sessionModel.id) {
+        patch({ modelByKind: { ...memory, [category]: sessionModel.id } });
+      }
+      return;
+    }
+    const kept = memory[category]
+      ? composerModels.find((m) => m.id === memory[category])
+      : undefined;
+    const preferred = kept ?? preferredModel(composerModels)!;
+    patch({
+      modelId: preferred.id,
+      modelByKind: { ...memory, [category]: preferred.id },
+      duration: clampDuration(preferred.defaults.duration_s, preferred),
+      steps: preferred.defaults.steps ?? null,
+      cfg: preferred.defaults.cfg ?? null,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only re-run when the category or its model list changes, not on every settings patch
+  }, [category, composerModels, sessionModel, sessionModelsLoading, settings.modelByKind]);
+
+  // The project is not counted as a filter: picking one is how you *enter* a
+  // project (it retitles the page and shows the project's own header), so
+  // "clear the filters" must not be a second, hidden way out of it — that read
+  // as the button throwing you out of the project you were working in. The way
+  // out is the project pill, which says "Project · Name" and offers "Any
+  // project".
+  const filtered = Boolean(q) || tag !== ALL || modelId !== ALL || favoritesOnly || agentsOnly;
+
+  const clear = () => {
+    setQ("");
+    setTag(ALL);
+    setModelId(ALL);
+    setFavoritesOnly(false);
+    setAgentsOnly(false);
+  };
+
+  const title = project ? project.name : category ? CATEGORY_LABEL[category] : "Library";
+
+  return (
+    /*
+     * At least a viewport tall, as a flex column, so the composer below is
+     * pinned to the bottom of the screen rather than to the bottom of the
+     * results.
+     *
+     * `sticky bottom-0` alone could not do that. Sticky only holds an element
+     * against the scrollport while it *would otherwise* have scrolled past —
+     * and the composer is the last child, so on a short page (one result, an
+     * empty search, a category you have not used yet) its natural position is
+     * already on screen and it simply sits there, floating in the middle with
+     * dead space under it. Giving the column a viewport-height floor puts that
+     * natural position at the bottom of the screen, and the sticky behaviour
+     * still does its job once the list is long enough to scroll.
+     *
+     * The subtraction is the shell's header (h-12) plus `main`'s own py-6.
+     */
+    <div className="flex min-h-[calc(100svh-6rem)] flex-col gap-5">
+      {project ? (
+        <CollectionHeader
+          project={project}
+          sounds={items}
+          onDelete={() => setProjectToDelete(project)}
+        />
+      ) : (
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="font-heading text-2xl font-semibold tracking-tight">{title}</h1>
+            <p className="text-muted-foreground text-sm">
+              {data ? `${items.length} sound${items.length === 1 ? "" : "s"}` : " "}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Kinds as tabs, the way a music app's library splits Songs from the
+          rest; the filter row below narrows within the tab. */}
+      {!category && !project && (
+        <LibraryKindChips
+          value={kindFilter}
+          onChange={(k) => {
+            setKindFilter(k);
+            setModelId(ALL);
+          }}
+        />
+      )}
+
+      {/* ------------------------------------------------------------ filters */}
+      {/* One row: search, then each filter as a small pill. A dropdown pill
+          names its choice once one is made ("Tag · door"); a toggle pill is
+          filled when on. No panel to open first. */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <div className="relative min-w-56 flex-1">
+          <SearchIcon
+            className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2"
+            aria-hidden="true"
+          />
+          <Label htmlFor="library-search" className="sr-only">
+            Search
+          </Label>
+          <Input
+            id="library-search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search names, prompts and tags"
+            className="h-9 pl-8"
+          />
+        </div>
+        <FilterMenu
+          label="Tag"
+          value={tag === ALL ? null : tag}
+          anyLabel="Any tag"
+          options={(tags ?? []).map((t) => ({ value: t.tag, label: t.tag, hint: String(t.count) }))}
+          onChange={(v) => setTag(v ?? ALL)}
+        />
+        <FilterMenu
+          label="Model"
+          value={modelId === ALL ? null : modelId}
+          valueLabel={categoryModels.find((m: Model) => m.id === modelId)?.name}
+          anyLabel="Any model"
+          options={categoryModels.map((m: Model) => ({ value: m.id, label: m.name }))}
+          onChange={(v) => setModelId(v ?? ALL)}
+        />
+        {/* Projects are a filter here rather than a page of their own: the
+            point of a project is the sounds inside it, and this is where the
+            sounds are. Deleting one lives on the project header, past the
+            "are you sure" the dialog asks. */}
+        {(projects?.length ?? 0) > 0 && (
+          <FilterMenu
+            label="Project"
+            value={projectId}
+            valueLabel={project?.name}
+            anyLabel="Any project"
+            options={(projects ?? []).map((p) => ({
+              value: p.id,
+              label: p.name,
+              hint: String(p.sound_count),
+            }))}
+            onChange={(v) =>
+              setSearchParams(v ? { project: v } : {}, { replace: true })
+            }
+          />
+        )}
+        <TogglePill
+          pressed={favoritesOnly}
+          onToggle={() => setFavoritesOnly((f) => !f)}
+          icon={<StarIcon className={favoritesOnly ? "fill-current" : ""} />}
+          label="Favourites"
+        />
+        <TogglePill
+          pressed={agentsOnly}
+          onToggle={() => setAgentsOnly((a) => !a)}
+          icon={<BotIcon />}
+          label="By agents"
+        />
+        {/* No import button on 故事: an imported file is filed onto a shelf it
+            states, and "the studio's mixdowns" is not one a file can claim. */}
+        {listCategory !== "story" && <ImportSoundsDialog category={listCategory ?? "music"} />}
+        <MergeSoundsDialog projectId={projectId} projectName={project?.name} />
+        {/* The project pill two rows up already says which project you are in
+            and can switch to "Any project", so a chip repeating it was a third
+            control for the same thing. */}
+        {filtered && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={clear}
+            aria-label="Clear all filters"
+            title="Clear the search, tag, model and favourite filters. The project stays."
+            className="h-8"
+          >
+            Clear filters
+          </Button>
+        )}
+      </div>
+
+      {/* -------------------------------------------------------------- list */}
+      {isLoading || !modelsReady ? (
+        <div className="grid gap-3">
+          {[0, 1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-28 w-full" />
+          ))}
+        </div>
+      ) : isError ? (
+        <EmptyState tone="error" title="Could not load the library">
+          {error instanceof Error ? error.message : "Unknown error"}
+        </EmptyState>
+      ) : !items.length && !pending.length ? (
+        <EmptyState>
+          {filtered ? (
+            <p className="text-sm">
+              No sounds match these filters.{" "}
+              <button
+                type="button"
+                onClick={clear}
+                className="text-foreground underline underline-offset-4"
+              >
+                Clear them
+              </button>
+              .
+            </p>
+          ) : (
+            <>
+              <p className="text-foreground text-sm font-medium">Nothing here yet</p>
+              <p className="max-w-xs text-sm">
+                {category
+                  ? CATEGORY_EMPTY_HINT[category]
+                  : "Generated sounds are saved automatically — head to Generate and describe something."}
+              </p>
+            </>
+          )}
+        </EmptyState>
+      ) : (
+        <div className="grid gap-2">
+          {failed.map((turn) => (
+            <FailureCard
+              key={turn.id}
+              failure={turn.failure}
+              error={turn.error}
+              context={`${turn.request.prompt.trim() || "New sound"} · ${modelNames.get(turn.request.model) ?? turn.request.model}`}
+              onRetry={turn.request.edit ? undefined : () => retryTurn(turn)}
+              onDismiss={() => dismissTurn(turn.id)}
+            />
+          ))}
+          {pending.map((turn) => (
+            <PendingSoundRow
+              key={turn.id}
+              // The name it will keep, not the prompt it was asked with: a row
+              // that changes its own name the moment the render lands reads as
+              // a different take arriving.
+              label={turn.request.track_name?.trim() || shortTakeName(turn.request.prompt)}
+              sublabel={modelNames.get(turn.request.model) ?? turn.request.model}
+              job={turn.jobId ? (jobs[turn.jobId] ?? null) : null}
+              onCancel={() => cancelTurn(turn)}
+            />
+          ))}
+          {items.length > 0 && (
+            <ul aria-label="Sounds" className="@container grid gap-1.5">
+          {items.map((sound, i) => (
+            <SoundCard
+              key={sound.id}
+              track
+              // Music keeps Extend / Cover in the row's menu, as the old
+              // Music studio list had them.
+              onEdit={listCategory === "music" ? startEdit : undefined}
+              sound={sound}
+              modelName={modelNames.get(sound.model)}
+              className="animate-in fade-in-0 slide-in-from-bottom-1 duration-300 fill-mode-both"
+              style={{ animationDelay: `${Math.min(i, 8) * 30}ms` }}
+            />
+          ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* ---------------------------------------------------------- composer */}
+      {/* Only on a category page — the unfiltered library (a project's view
+          across every category) has no one category to default the model
+          picker to, so it stays a browse-only page. See the sticky/clip
+          comment on this same composer in routes/generate.tsx; it applies
+          unchanged here. 故事 has no composer either: nothing generates one
+          from this page — a story is made in the studio and exported. */}
+      {category && category !== "story" && (
+        <div
+          // `mt-auto` is what actually pushes it down in the column above:
+          // whichever branch rendered the results (a grid, an empty state, a
+          // skeleton) does not have to remember to grow.
+          // `-mb-6 pb-6` is the vertical twin of the `-mx-3 px-3` bleed
+          // beside it: `main` has 24px of bottom padding, and without pulling
+          // through it the composer would rest 24px above the window edge on a
+          // short page while sitting flush against it on a long one.
+          className="from-background via-background sticky z-20 mt-auto expanded:hidden -mx-3 -mb-6 overflow-x-clip [overflow-clip-margin:12px] bg-gradient-to-t via-75% to-transparent px-3 pt-6 pb-6 transition-[bottom]"
+          // Desktop scrolls inside the panel, which already ends above the
+          // player; only the narrow, window-scrolled layout needs the offset.
+          // On a phone it also clears the tab bar, which sits under the player.
+          style={{
+            bottom: isDesktop
+              ? 0
+              : `calc(${nowPlaying ? PLAYER_DOCK_HEIGHT_PX : 0}px + var(--tabbar-h, 0px))`,
+          }}
+        >
+          {/* Capped and centred: a prompt box the full width of the list is
+              a long line to read and a long way to the Generate button. */}
+          <div className="mx-auto w-full max-w-3xl">
+          <GenerateComposer
+            settings={settings}
+            onChange={patch}
+            models={composerModels}
+            modelsLoading={sessionModelsLoading}
+            model={sessionModel}
+            running={running}
+            job={job}
+            blocker={blocker}
+            onSubmit={submit}
+            onCancel={cancelCurrent}
+            estimateS={estimateS}
+            estimateNote={estimateNote}
+            projects={sessionProjects}
+            projectId={sessionProjectId}
+            onChangeProject={changeProject}
+            voices={voices}
+            voiceId={voiceId}
+            onChangeVoice={setVoiceId}
+            enhance={{
+              enabled: llmEnabled,
+              pending: enhancing,
+              error: enhanceError,
+              variations: enhanceVariations,
+              canUndo: canUndoEnhance,
+              run: enhance,
+              apply: applyVariation,
+              undo: undoEnhance,
+            }}
+            lyricsAssist={{
+              enabled: llmEnabled,
+              pending: writingLyrics,
+              error: lyricsError,
+              write: writeLyrics,
+            }}
+          />
+          </div>
+        </div>
+      )}
+
+      {/* Deleting a project only unfiles its sounds — the same promise the
+          project page used to make before it moved in here. */}
+      <Dialog
+        open={projectToDelete !== null}
+        onOpenChange={(open) => !open && setProjectToDelete(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete this project?</DialogTitle>
+            <DialogDescription>
+              {projectToDelete && (
+                <>
+                  &ldquo;{projectToDelete.name}&rdquo; will be removed. Its sounds stay in the
+                  library, just unfiled.
+                </>
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setProjectToDelete(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={deleteProject.isPending}
+              onClick={() => {
+                if (!projectToDelete) return;
+                deleteProject.mutate(projectToDelete.id, {
+                  onSuccess: () => {
+                    setProjectToDelete(null);
+                    setSearchParams({}, { replace: true });
+                  },
+                });
+              }}
+            >
+              Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

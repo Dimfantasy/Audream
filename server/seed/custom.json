@@ -1,0 +1,2290 @@
+{
+  "_comment": "Model list a fresh desktop install starts with: the curated catalogue (patches/models/custom.json in the project, one entry per model we recommend) plus the hidden entries that suppress the shipped rows they supersede. server/src/config.ts copies this to <data>/models/custom.json on first start; after that it is the user's own file.",
+  "models": [
+    {
+      "id": "ms-stable-audio-3-sfx",
+      "name": "Stable Audio 3 Small SFX",
+      "vendor": "Stability AI",
+      "description": "The same Stable Audio 3.0 Small SFX weights as the native model, run through audio.cpp's C++/ggml runtime from a quantised GGUF. Lower VRAM and no Python stack, at the cost of reloading the model on every generation.",
+      "use_cases": [
+        "sfx"
+      ],
+      "family": "stable_audio",
+      "audiocpp_target_dir": "Stable-Audio-3-Small-SFX-GGUF",
+      "audiocpp_strip_prefix": "Stable-Audio-3-Small-SFX-GGUF",
+      "category": "sfx",
+      "hf_repo": "HereIsMark/audio.cpp-gguf",
+      "weights_glob": "Stable-Audio-3-Small-SFX-GGUF/stable-audio-3-small-sfx-q8_0.gguf",
+      "license": {
+        "name": "Stability AI Community License",
+        "commercial": "conditional",
+        "url": "https://stability.ai/license",
+        "note": "Free for commercial use below USD $1M annual revenue; above that an Enterprise licence is required. The GGUF conversion does not change the weights' licence."
+      },
+      "max_duration_s": 120,
+      "sample_rate": 44100,
+      "channels": 2,
+      "vram_estimate_mb": 2500,
+      "defaults": {
+        "duration_s": 10,
+        "steps": 8,
+        "cfg": 1
+      },
+      "request_options": {
+        "negative_prompt": "negative_prompt"
+      },
+      "supports": {
+        "negative_prompt": true,
+        "seed": true,
+        "steps": true,
+        "cfg": true,
+        "sampler_control": true
+      },
+      "max_cfg": 3,
+      "gated": false,
+      "weights_source": "modelscope",
+      "weights_mirror": {
+        "source": "hf",
+        "repo": "audio-cpp/audio.cpp-gguf"
+      },
+      "audiocpp_package_id": "stable_audio_3_small_sfx_q8_0",
+      "variants": [
+        {
+          "id": "q8",
+          "label": "Q8",
+          "glob": "Stable-Audio-3-Small-SFX-GGUF/stable-audio-3-small-sfx-q8_0.gguf",
+          "size_bytes": 1683576512
+        },
+        {
+          "id": "f16",
+          "label": "F16",
+          "glob": "Stable-Audio-3-Small-SFX-GGUF/stable-audio-3-small-sfx-f16.gguf",
+          "size_bytes": 2358472992
+        }
+      ]
+    },
+    {
+      "id": "ms-omnivoice",
+      "name": "OmniVoice",
+      "vendor": "k2-fsa",
+      "description": "Text-to-speech via the omnivoice loader family. Untested end-to-end; licence needs confirming against the model card before real use.",
+      "use_cases": [
+        "tts"
+      ],
+      "family": "omnivoice",
+      "audiocpp_target_dir": "OmniVoice-GGUF",
+      "audiocpp_strip_prefix": "OmniVoice-GGUF",
+      "category": "voice",
+      "hf_repo": "HereIsMark/audio.cpp-gguf",
+      "weights_glob": "OmniVoice-GGUF/omnivoice-q8_0.gguf",
+      "license": {
+        "name": "CC-BY-NC (weights) / Apache-2.0 (code)",
+        "commercial": "no",
+        "url": "https://huggingface.co/k2-fsa/OmniVoice",
+        "note": "The pre-trained weights are CC-BY-NC — non-commercial only — which the project attributes to constraints from its training data. The code is Apache-2.0. Forks inherit the weights restriction."
+      },
+      "max_duration_s": 60,
+      "sample_rate": 44100,
+      "channels": 1,
+      "vram_estimate_mb": 1800,
+      "defaults": {
+        "duration_s": 10,
+        "steps": 8,
+        "cfg": 1
+      },
+      "request_options": {},
+      "supports": {
+        "negative_prompt": false,
+        "seed": true,
+        "steps": true,
+        "cfg": true,
+        "text": true
+      },
+      "max_cfg": 3,
+      "task": "tts",
+      "gated": false,
+      "weights_source": "modelscope",
+      "weights_mirror": {
+        "source": "hf",
+        "repo": "audio-cpp/audio.cpp-gguf"
+      },
+      "audiocpp_package_id": "omnivoice_q8_0",
+      "variants": [
+        {
+          "id": "q8",
+          "label": "Q8",
+          "glob": "OmniVoice-GGUF/omnivoice-q8_0.gguf",
+          "size_bytes": 1350296096
+        },
+        {
+          "id": "f16",
+          "label": "F16",
+          "glob": "OmniVoice-GGUF/omnivoice-f16.gguf",
+          "size_bytes": 1639556448
+        },
+        {
+          "id": "bf16",
+          "label": "BF16",
+          "glob": "OmniVoice-GGUF/omnivoice-bf16.gguf",
+          "size_bytes": 1639556288
+        }
+      ]
+    },
+    {
+      "id": "ms-breeze-tts-2",
+      "name": "BreezeTTS 2",
+      "vendor": "BreezeBlue",
+      "description": "Chinese and English text-to-speech with instruction-styled delivery and reference-clip cloning (released 2026-08). Weights are non-commercial with no revenue exception. Needs audio.cpp 0.9.2 or newer: older binaries do not have this loader.",
+      "use_cases": [
+        "clone",
+        "instruct",
+        "bilingual"
+      ],
+      "family": "breeze_tts",
+      "audiocpp_target_dir": "Breeze-TTS-2-GGUF",
+      "audiocpp_strip_prefix": "Breeze-TTS-2-GGUF",
+      "hf_repo": "HereIsMark/audio.cpp-gguf",
+      "weights_glob": "Breeze-TTS-2-GGUF/breeze-tts-2-q8_0.gguf",
+      "category": "voice",
+      "license": {
+        "name": "BreezeBlue Research and Non-Commercial License v1.1",
+        "commercial": "no",
+        "url": "https://huggingface.co/BreezeBlue/Breeze-TTS-2/blob/main/LICENSE",
+        "note": "Research and non-commercial use only. The licence says plainly there is no small-business or revenue exception, and it extends to outputs and quantisations. Commercial use is offered only through their hosted API."
+      },
+      "max_duration_s": 120,
+      "sample_rate": 24000,
+      "channels": 1,
+      "vram_estimate_mb": 7000,
+      "defaults": {
+        "duration_s": 10,
+        "steps": 8,
+        "cfg": 1
+      },
+      "request_options": {},
+      "supports": {
+        "negative_prompt": false,
+        "seed": true,
+        "steps": false,
+        "cfg": false,
+        "text": true,
+        "voice_reference": true,
+        "style_control": true
+      },
+      "max_cfg": null,
+      "task": "tts",
+      "gated": false,
+      "weights_source": "modelscope",
+      "weights_mirror": {
+        "source": "hf",
+        "repo": "audio-cpp/audio.cpp-gguf"
+      },
+      "audiocpp_package_id": "breeze_tts_2_q8_0",
+      "variants": [
+        {
+          "id": "q8",
+          "label": "Q8",
+          "glob": "Breeze-TTS-2-GGUF/breeze-tts-2-q8_0.gguf",
+          "size_bytes": 5079670336
+        },
+        {
+          "id": "q4-k",
+          "label": "Q4_K",
+          "glob": "Breeze-TTS-2-GGUF/breeze-tts-2-q4_k.gguf",
+          "size_bytes": 4459531840
+        },
+        {
+          "id": "q4-0",
+          "label": "Q4_0",
+          "glob": "Breeze-TTS-2-GGUF/breeze-tts-2-q4_0.gguf",
+          "size_bytes": 3794800192
+        },
+        {
+          "id": "bf16",
+          "label": "BF16",
+          "glob": "Breeze-TTS-2-GGUF/breeze-tts-2-bf16.gguf",
+          "size_bytes": 7342918784
+        }
+      ]
+    },
+    {
+      "id": "ms-qwen3-tts-1-7b-customvoice",
+      "name": "Qwen3-TTS 1.7B CustomVoice",
+      "vendor": "Alibaba",
+      "description": "CustomVoice fine-tune of Qwen3 TTS (1.7B) - built around preset voices rather than reference-clip cloning; the loader registers no clon task. Untested end-to-end; licence needs confirming against the model card before real use.",
+      "use_cases": [
+        "preset",
+        "tts"
+      ],
+      "family": "qwen3_tts",
+      "audiocpp_target_dir": "Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF",
+      "audiocpp_strip_prefix": "Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF",
+      "category": "voice",
+      "hf_repo": "HereIsMark/audio.cpp-gguf",
+      "weights_glob": "Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF/qwen3-tts-12hz-1.7b-customvoice-q8_0.gguf",
+      "license": {
+        "name": "Apache License 2.0",
+        "commercial": "yes",
+        "url": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+        "note": "Apache-2.0. Commercial use is permitted outright, with no revenue cap and no research-only carve-out. You must keep the copyright and licence notices when you redistribute the weights themselves."
+      },
+      "max_duration_s": 60,
+      "sample_rate": 44100,
+      "channels": 1,
+      "vram_estimate_mb": 3400,
+      "defaults": {
+        "duration_s": 10,
+        "steps": 8,
+        "cfg": 1
+      },
+      "request_options": {},
+      "supports": {
+        "negative_prompt": false,
+        "seed": true,
+        "steps": true,
+        "cfg": true,
+        "text": true
+      },
+      "max_cfg": 3,
+      "task": "tts",
+      "gated": false,
+      "weights_source": "modelscope",
+      "weights_mirror": {
+        "source": "hf",
+        "repo": "audio-cpp/audio.cpp-gguf"
+      },
+      "audiocpp_package_id": "qwen3_tts_1_7b_customvoice_q8_0",
+      "variants": [
+        {
+          "id": "q8",
+          "label": "Q8",
+          "glob": "Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF/qwen3-tts-12hz-1.7b-customvoice-q8_0.gguf",
+          "size_bytes": 2817055200
+        },
+        {
+          "id": "bf16",
+          "label": "BF16",
+          "glob": "Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF/qwen3-tts-12hz-1.7b-customvoice-bf16.gguf",
+          "size_bytes": 4179155488
+        }
+      ]
+    },
+    {
+      "id": "ms-fish-audio-s2-pro",
+      "name": "Fish Audio S2 Pro",
+      "vendor": "Fish Audio",
+      "description": "Text-to-speech / voice cloning via the fish_audio loader family (Fish Audio S2 Pro). Takes a text prompt plus an optional reference clip to clone a voice. Untested end-to-end; licence needs confirming against the model card before real use.",
+      "use_cases": [
+        "clone",
+        "tts"
+      ],
+      "family": "fish_audio",
+      "audiocpp_target_dir": "Fish-Audio-S2-Pro-GGUF",
+      "audiocpp_strip_prefix": "Fish-Audio-S2-Pro-GGUF",
+      "category": "voice",
+      "hf_repo": "HereIsMark/audio.cpp-gguf",
+      "weights_glob": "Fish-Audio-S2-Pro-GGUF/fish-audio-s2-pro-q8_0.gguf",
+      "license": {
+        "name": "Fish Audio Research License Agreement",
+        "commercial": "no",
+        "url": "https://huggingface.co/fishaudio/s2-pro/blob/main/LICENSE.md",
+        "note": "Research and non-commercial use only. \"Any use of the Fish Audio Materials or Derivative Works for a Commercial Purpose requires a separate written license agreement from Fish Audio.\" Commercial Purpose is defined broadly — internal business operations and indirect revenue count."
+      },
+      "max_duration_s": 60,
+      "sample_rate": 44100,
+      "channels": 1,
+      "vram_estimate_mb": 3000,
+      "defaults": {
+        "duration_s": 10,
+        "steps": 8,
+        "cfg": 1
+      },
+      "request_options": {},
+      "supports": {
+        "negative_prompt": false,
+        "seed": true,
+        "steps": true,
+        "cfg": true,
+        "text": true,
+        "voice_reference": true
+      },
+      "max_cfg": 3,
+      "task": "tts",
+      "requires_voice_reference": true,
+      "gated": false,
+      "weights_source": "modelscope",
+      "weights_mirror": {
+        "source": "hf",
+        "repo": "audio-cpp/audio.cpp-gguf"
+      },
+      "audiocpp_package_id": "fish_audio_s2_pro_q8_0",
+      "variants": [
+        {
+          "id": "q8",
+          "label": "Q8",
+          "glob": "Fish-Audio-S2-Pro-GGUF/fish-audio-s2-pro-q8_0.gguf",
+          "size_bytes": 6317915552
+        },
+        {
+          "id": "bf16",
+          "label": "BF16",
+          "glob": "Fish-Audio-S2-Pro-GGUF/fish-audio-s2-pro-bf16.gguf",
+          "size_bytes": 10229282400
+        }
+      ]
+    },
+    {
+      "id": "ms-higgs-audio-tts",
+      "name": "Higgs Audio v3 TTS 4B",
+      "vendor": "Boson AI",
+      "description": "Text-to-speech via the higgs_audio_tts loader family (Higgs Audio v3, 4B). Untested end-to-end; licence needs confirming against the model card before real use.",
+      "use_cases": [
+        "tts"
+      ],
+      "family": "higgs_audio_tts",
+      "audiocpp_target_dir": "Higgs-Audio-v3-TTS-4B-GGUF",
+      "audiocpp_strip_prefix": "Higgs-Audio-v3-TTS-4B-GGUF",
+      "category": "voice",
+      "hf_repo": "HereIsMark/audio.cpp-gguf",
+      "weights_glob": "Higgs-Audio-v3-TTS-4B-GGUF/higgs-audio-v3-tts-4b-q8_0.gguf",
+      "license": {
+        "name": "Boson Higgs TTS 3 Research and Non-Commercial License",
+        "commercial": "conditional",
+        "url": "https://huggingface.co/bosonai/higgs-audio-v3-tts-4b/blob/main/LICENSE",
+        "note": "Research and non-commercial by default. A separate commercial licence from Boson AI is required to deploy it in production, offer it as a hosted API, embed it in a product, or resell it. The Creator Use Grant is the exception: monetised creative content is permitted for free with attribution."
+      },
+      "max_duration_s": 60,
+      "sample_rate": 44100,
+      "channels": 1,
+      "vram_estimate_mb": 3000,
+      "defaults": {
+        "duration_s": 10,
+        "steps": 8,
+        "cfg": 1
+      },
+      "request_options": {},
+      "supports": {
+        "negative_prompt": false,
+        "seed": true,
+        "steps": true,
+        "cfg": true,
+        "text": true
+      },
+      "max_cfg": 3,
+      "task": "tts",
+      "gated": false,
+      "weights_source": "modelscope",
+      "weights_mirror": {
+        "source": "hf",
+        "repo": "audio-cpp/audio.cpp-gguf"
+      },
+      "audiocpp_package_id": "higgs_audio_tts_4b_q8_0",
+      "variants": [
+        {
+          "id": "q8",
+          "label": "Q8",
+          "glob": "Higgs-Audio-v3-TTS-4B-GGUF/higgs-audio-v3-tts-4b-q8_0.gguf",
+          "size_bytes": 5095359136
+        },
+        {
+          "id": "bf16",
+          "label": "BF16",
+          "glob": "Higgs-Audio-v3-TTS-4B-GGUF/higgs-audio-v3-tts-4b-bf16.gguf",
+          "size_bytes": 8501592736
+        }
+      ]
+    },
+    {
+      "id": "ms-midashenglm-gen",
+      "name": "MiDashengLM-Gen",
+      "vendor": "Xiaomi (Dasheng team)",
+      "description": "General text-to-audio from Xiaomi's Dasheng team (released 2026-08): one model for sound effects, ambience, music and speech-like audio, prompted in plain descriptive English. Output is 16 kHz mono, so it is a sketching tool rather than a mastering-grade one; Stable Audio 3.0 SFX is the sharper choice for finished effects. The model ends a clip itself, so the length you ask for is a rough target: 6 s came back as 7.6 s and 5 s as 9.8 s. It has no step count, and takes its length as duration_sec rather than the generic field. Run end to end on audio.cpp 0.9.2 (RTX 5080, CUDA): 5.5 s cold, about 3.6 s warm, about 3.4 GB of VRAM. Needs audio.cpp 0.9.2 or newer: older binaries do not have this loader.",
+      "use_cases": [
+        "sfx",
+        "ambience"
+      ],
+      "family": "midashenglm_gen",
+      "duration_option": "duration_sec",
+      "audiocpp_target_dir": "MiDashengLM-Gen-GGUF",
+      "audiocpp_strip_prefix": "MiDashengLM-Gen-GGUF",
+      "hf_repo": "HereIsMark/audio.cpp-gguf",
+      "weights_glob": "MiDashengLM-Gen-GGUF/midashenglm-gen-q8_0.gguf",
+      "category": "sfx",
+      "license": {
+        "name": "Apache License 2.0",
+        "commercial": "yes",
+        "url": "https://huggingface.co/mispeech/midashenglm-gen",
+        "note": "Apache-2.0. The model card adds use restrictions (nothing unlawful, infringing or harassing, and no military use); they limit behaviour, not commercial use."
+      },
+      "max_duration_s": 30,
+      "sample_rate": 16000,
+      "channels": 1,
+      "vram_estimate_mb": 3500,
+      "defaults": {
+        "duration_s": 10,
+        "steps": 8,
+        "cfg": 2
+      },
+      "request_options": {},
+      "supports": {
+        "negative_prompt": false,
+        "seed": true,
+        "steps": false,
+        "cfg": true
+      },
+      "max_cfg": 5,
+      "gated": false,
+      "weights_source": "modelscope",
+      "weights_mirror": {
+        "source": "hf",
+        "repo": "audio-cpp/audio.cpp-gguf"
+      },
+      "audiocpp_package_id": "midashenglm_gen_q8_0",
+      "variants": [
+        {
+          "id": "q8",
+          "label": "Q8",
+          "glob": "MiDashengLM-Gen-GGUF/midashenglm-gen-q8_0.gguf",
+          "size_bytes": 3381370752
+        },
+        {
+          "id": "f32",
+          "label": "F32",
+          "glob": "MiDashengLM-Gen-GGUF/midashenglm-gen-f32.gguf",
+          "size_bytes": 11548333728
+        }
+      ]
+    },
+    {
+      "id": "hf-moss-soundeffect-v2",
+      "name": "MOSS-SoundEffect v2",
+      "vendor": "OpenMOSS",
+      "description": "MOSS 音效模型 v2（Apache-2.0，48 kHz 单声道，中英文），经 audio.cpp 的 moss_soundeffect 家族运行；权重来自 audio.cpp-gguf，魔搭与 HF 同名同文件。",
+      "use_cases": [
+        "sfx"
+      ],
+      "family": "moss_soundeffect",
+      "category": "sfx",
+      "task": "gen",
+      "hf_repo": "audio-cpp/audio.cpp-gguf",
+      "weights_source": "hf",
+      "weights_glob": "MOSS-SoundEffect-v2-GGUF/moss-soundeffect-v2-q8_0.gguf",
+      "max_duration_s": 30,
+      "sample_rate": 48000,
+      "channels": 1,
+      "vram_estimate_mb": 9000,
+      "defaults": {
+        "duration_s": 10,
+        "steps": 100,
+        "cfg": 4
+      },
+      "request_options": {
+        "negative_prompt": "negative_prompt"
+      },
+      "supports": {
+        "negative_prompt": true,
+        "seed": true,
+        "steps": true,
+        "cfg": true,
+        "text": true
+      },
+      "max_cfg": 10,
+      "gated": false,
+      "variants": [
+        {
+          "id": "q8",
+          "label": "Q8",
+          "glob": "MOSS-SoundEffect-v2-GGUF/moss-soundeffect-v2-q8_0.gguf",
+          "size_bytes": 4001175520
+        },
+        {
+          "id": "bf16",
+          "label": "BF16",
+          "glob": "MOSS-SoundEffect-v2-GGUF/moss-soundeffect-v2-bf16.gguf",
+          "size_bytes": 6627551200
+        }
+      ],
+      "license": {
+        "name": "Apache 2.0",
+        "commercial": "yes",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      },
+      "weights_mirror": {
+        "source": "modelscope",
+        "repo": "audio-cpp/audio.cpp-gguf",
+        "glob": null
+      },
+      "duration_option": "duration_sec",
+      "steps_option": "num_steps"
+    },
+    {
+      "id": "hf-drama3-q4k-s",
+      "name": "Drama-3 Q4_K_S（22.9 GiB）",
+      "vendor": "Fish Audio / JarodMica",
+      "description": "Drama 3（35B-A3B）社区转换版，经 audio.cpp 的 fish_drama3 家族运行；支持说话人标签与情绪标签，可克隆音色。权重来自 HF Jmica/Drama-3-GGUF，体积很大。",
+      "use_cases": [
+        "clone",
+        "speaker_tags",
+        "emotion_tags"
+      ],
+      "family": "fish_drama3",
+      "category": "voice",
+      "task": "tts",
+      "hf_repo": "Jmica/Drama-3-GGUF",
+      "weights_source": "hf",
+      "weights_host": "hf-mirror",
+      "weights_glob": "drama-3-backbone-8bit-experts-Q4_K_S.gguf",
+      "max_duration_s": 60,
+      "sample_rate": 44100,
+      "channels": 1,
+      "vram_estimate_mb": 12000,
+      "defaults": {
+        "duration_s": 10,
+        "steps": 8,
+        "cfg": 1
+      },
+      "request_options": {},
+      "supports": {
+        "negative_prompt": false,
+        "seed": true,
+        "steps": true,
+        "cfg": true,
+        "text": true,
+        "voice_reference": true
+      },
+      "max_cfg": 3,
+      "gated": false,
+      "license": {
+        "name": "Fish Audio Community License 1.0",
+        "commercial": "conditional",
+        "url": "https://huggingface.co/fishaudio/drama-3/blob/main/LICENSE"
+      },
+      "variants": [
+        {
+          "id": "q4-k-s",
+          "label": "Q4_K_S",
+          "glob": "drama-3-backbone-8bit-experts-Q4_K_S.gguf",
+          "size_bytes": 24603394560
+        },
+        {
+          "id": "q3-k-s",
+          "label": "Q3_K_S",
+          "glob": "drama-3-backbone-8bit-experts-Q3_K_S.gguf",
+          "size_bytes": 20325204480
+        },
+        {
+          "id": "q2-k",
+          "label": "Q2_K",
+          "glob": "drama-3-backbone-8bit-experts-Q2_K.gguf",
+          "size_bytes": 17053647360
+        }
+      ]
+    },
+    {
+      "id": "ms-index-tts2-5",
+      "name": "IndexTTS-2.5",
+      "vendor": "bilibili",
+      "description": "IndexTTS-2.5 的 q8_0 GGUF，经 audio.cpp 的 index_tts2 家族运行；权重来自魔塔 HereIsMark/audio.cpp-gguf。声音克隆需要参考音频。",
+      "preferred": true,
+      "use_cases": [
+        "clone",
+        "tts"
+      ],
+      "family": "index_tts2",
+      "category": "voice",
+      "task": "tts",
+      "hf_repo": "HereIsMark/audio.cpp-gguf",
+      "weights_source": "modelscope",
+      "weights_glob": "IndexTTS2.5-GGUF/index-tts2_5-q8_0.gguf",
+      "max_duration_s": 60,
+      "sample_rate": 44100,
+      "channels": 1,
+      "vram_estimate_mb": 4200,
+      "defaults": {
+        "duration_s": 10,
+        "steps": 8,
+        "cfg": 1
+      },
+      "request_options": {},
+      "supports": {
+        "negative_prompt": false,
+        "seed": true,
+        "steps": true,
+        "cfg": true,
+        "text": true,
+        "voice_reference": true,
+        "streaming": true,
+        "emotion_control": true
+      },
+      "max_cfg": 3,
+      "requires_voice_reference": true,
+      "gated": false,
+      "license": {
+        "name": "bilibili Model Use License Agreement",
+        "commercial": "conditional",
+        "url": "https://huggingface.co/IndexTeam/IndexTTS-2.5/blob/main/LICENSE"
+      },
+      "audiocpp_target_dir": "IndexTTS2.5-GGUF",
+      "audiocpp_strip_prefix": "IndexTTS2.5-GGUF",
+      "weights_mirror": {
+        "source": "hf",
+        "repo": "audio-cpp/audio.cpp-gguf"
+      },
+      "audiocpp_package_id": "index_tts2_5_q8_0",
+      "variants": [
+        {
+          "id": "q8",
+          "label": "Q8",
+          "glob": "IndexTTS2.5-GGUF/index-tts2_5-q8_0.gguf",
+          "size_bytes": 3502960096
+        },
+        {
+          "id": "f16",
+          "label": "F16",
+          "glob": "IndexTTS2.5-GGUF/index-tts2_5-f16.gguf",
+          "size_bytes": 4547359840
+        },
+        {
+          "id": "orig",
+          "label": "ORIG",
+          "glob": "IndexTTS2.5-GGUF/index-tts2_5-orig.gguf",
+          "size_bytes": 7885098208
+        }
+      ]
+    },
+    {
+      "id": "audiocpp-ming3-tts",
+      "name": "Ming 3.0 TTS 0.5B",
+      "vendor": "InclusionAI",
+      "description": "0.5B 的多语种朗读模型（中/英/日/韩/德/法/西七种），Qwen 骨干 + flow-matching 声学头，44.1 kHz 单声道，权重 MIT、可商用。这台机器上中文 23 字出 3.6 秒音频、热跑 1.2 秒（RTF 0.34），显存约 2.3 GB——目前最轻的一档克隆音色。参考片段克隆照走（`--task tts --voice-ref`，与 `--task clon` 输出逐字节相同）；`instruct` 写一句描述就能改音色与语气，中文指令同样生效（同一句台词加「愤怒地、提高音量地喊出来」时长 3.6→4.3 秒）。不传 language 时按文本自动识别语种，所以中日文混排也能直接读。方言只有川渝与粤语两种：不选音色时效果明显（川渝档 ASR 能听出「啷个」），但用参考音色克隆时，参考片段的口音会盖过方言——时长与语气仍会变，听感上基本没差别。",
+      "use_cases": [
+        "clone",
+        "tts"
+      ],
+      "family": "ming3_tts",
+      "cli_task": "tts",
+      "audiocpp_package_id": "ming_3_0_tts_0_5b_bf16",
+      "audiocpp_target_dir": "Ming-3.0-TTS-0.5B-GGUF",
+      "audiocpp_strip_prefix": null,
+      "category": "voice",
+      "task": "tts",
+      "hf_repo": "audio-cpp/Ming-3.0-TTS-0.5B-GGUF",
+      "weights_source": "modelscope",
+      "weights_glob": "ming-3.0-tts-0.5b-bf16.gguf",
+      "license": {
+        "name": "MIT License",
+        "commercial": "yes",
+        "url": "https://huggingface.co/inclusionAI/Ming-3.0-tts-0.5B",
+        "note": "MIT（inclusionAI）：可商用、无营收门槛、无研究限制。GGUF 量化不改变权重许可。"
+      },
+      "max_duration_s": 60,
+      "sample_rate": 44100,
+      "channels": 1,
+      "vram_estimate_mb": 2400,
+      "defaults": {
+        "duration_s": 10,
+        "steps": 8,
+        "cfg": 1
+      },
+      "request_options": {},
+      "supports": {
+        "negative_prompt": false,
+        "seed": true,
+        "steps": false,
+        "cfg": false,
+        "text": true,
+        "voice_reference": true,
+        "style_control": true,
+        "dialect_control": true
+      },
+      "max_cfg": null,
+      "requires_voice_reference": false,
+      "gated": false,
+      "variants": [
+        {
+          "id": "bf16",
+          "label": "BF16",
+          "glob": "ming-3.0-tts-0.5b-bf16.gguf",
+          "size_bytes": 2998284288
+        },
+        {
+          "id": "q8",
+          "label": "Q8",
+          "glob": "ming-3.0-tts-0.5b-q8_0.gguf",
+          "size_bytes": 1742280896
+        }
+      ]
+    },
+    {
+      "id": "audiocpp-ming3-audio-tiny",
+      "name": "Ming 3.0 Audio Tiny",
+      "vendor": "InclusionAI",
+      "description": "同代的「全模态」档：转录 + 音频理解 + 朗读 + 克隆 + 语音对话（中/英），权重 MIT、44.1 kHz 单声道。本应用目前只把它当朗读/克隆模型用——没有 ASR 工作台，转录与对话两条能力没接线。显存是硬限制：官方实测 Q4_K 常驻峰值约 11.6 GB（RTX 5090 上），而 bf16 的 20.2 GB 在这台 16 GB 卡上装不下，所以默认档给 Q4_K；它没有 instruct / 情绪 / 方言这些通道，选中后不会出现演绎卡或方言卡。未下载、能力未在本机实测。",
+      "use_cases": [
+        "clone",
+        "tts",
+        "preset"
+      ],
+      "family": "ming3_audio",
+      "cli_task": "tts",
+      "audiocpp_package_id": "ming3_audio_tiny_q4_k",
+      "audiocpp_target_dir": "Ming-3.0-Audio-Tiny-GGUF",
+      "audiocpp_strip_prefix": null,
+      "category": "voice",
+      "task": "tts",
+      "hf_repo": "audio-cpp/Ming-3.0-Audio-Tiny-GGUF",
+      "weights_source": "modelscope",
+      "weights_glob": "ming-3.0-audio-tiny-q4_k.gguf",
+      "license": {
+        "name": "MIT License",
+        "commercial": "yes",
+        "url": "https://huggingface.co/inclusionAI/Ming-3.0-audio-tiny",
+        "note": "MIT（inclusionAI）：可商用、无营收门槛。GGUF 量化不改变权重许可。"
+      },
+      "max_duration_s": 60,
+      "sample_rate": 44100,
+      "channels": 1,
+      "vram_estimate_mb": 12000,
+      "defaults": {
+        "duration_s": 10,
+        "steps": 8,
+        "cfg": 1
+      },
+      "request_options": {},
+      "supports": {
+        "negative_prompt": false,
+        "seed": true,
+        "steps": false,
+        "cfg": false,
+        "text": true,
+        "voice_reference": true
+      },
+      "max_cfg": null,
+      "requires_voice_reference": false,
+      "gated": false,
+      "variants": [
+        {
+          "id": "q4-k",
+          "label": "Q4_K",
+          "glob": "ming-3.0-audio-tiny-q4_k.gguf",
+          "size_bytes": 9966699744
+        },
+        {
+          "id": "q8",
+          "label": "Q8",
+          "glob": "ming-3.0-audio-tiny-q8_0.gguf",
+          "size_bytes": 13665928416
+        },
+        {
+          "id": "bf16",
+          "label": "BF16",
+          "glob": "ming-3.0-audio-tiny-bf16.gguf",
+          "size_bytes": 20177585376
+        }
+      ],
+      "builtin_voice_groups": [
+        {
+          "base": "灵信远",
+          "emotions": [
+            "生气",
+            "厌恶",
+            "惊讶",
+            "高兴",
+            "恐惧",
+            "中性",
+            "悲伤"
+          ]
+        },
+        {
+          "base": "灵思齐",
+          "emotions": [
+            "高兴",
+            "恐惧",
+            "生气",
+            "厌恶",
+            "中性",
+            "惊讶",
+            "悲伤"
+          ]
+        },
+        {
+          "base": "灵叙柔",
+          "emotions": [
+            "高兴",
+            "恐惧",
+            "惊讶",
+            "悲伤",
+            "生气",
+            "中性",
+            "厌恶"
+          ]
+        },
+        {
+          "base": "灵绮木",
+          "emotions": [
+            "悲伤",
+            "厌恶",
+            "中性",
+            "恐惧",
+            "惊讶",
+            "高兴",
+            "生气"
+          ]
+        },
+        {
+          "base": "灵书悦",
+          "emotions": [
+            "恐惧",
+            "厌恶",
+            "高兴",
+            "惊讶",
+            "悲伤",
+            "生气",
+            "中性"
+          ]
+        },
+        {
+          "base": "灵渊霆",
+          "emotions": [
+            "厌恶",
+            "中性",
+            "恐惧",
+            "惊讶",
+            "悲伤",
+            "生气",
+            "高兴"
+          ]
+        },
+        {
+          "base": "灵素心",
+          "emotions": [
+            "高兴",
+            "惊讶",
+            "恐惧",
+            "中性",
+            "生气",
+            "悲伤",
+            "厌恶"
+          ]
+        },
+        {
+          "base": "灵晓声",
+          "emotions": [
+            "惊讶",
+            "厌恶",
+            "高兴",
+            "生气",
+            "中性",
+            "悲伤"
+          ]
+        },
+        {
+          "base": "灵风信",
+          "emotions": [
+            "生气",
+            "中性",
+            "厌恶",
+            "高兴",
+            "惊讶",
+            "悲伤",
+            "恐惧"
+          ]
+        },
+        {
+          "base": "灵采薇",
+          "emotions": [
+            "惊讶",
+            "厌恶",
+            "恐惧",
+            "生气",
+            "悲伤",
+            "中性",
+            "高兴"
+          ]
+        },
+        {
+          "base": "灵卓然",
+          "emotions": [
+            "厌恶",
+            "中性",
+            "恐惧",
+            "惊讶",
+            "高兴",
+            "悲伤",
+            "生气"
+          ]
+        },
+        {
+          "base": "灵惜梦",
+          "emotions": [
+            "中性",
+            "厌恶",
+            "高兴",
+            "悲伤",
+            "恐惧",
+            "惊讶",
+            "生气"
+          ]
+        },
+        {
+          "base": "灵浅忧",
+          "emotions": [
+            "高兴",
+            "生气",
+            "厌恶",
+            "悲伤",
+            "惊讶",
+            "恐惧",
+            "中性"
+          ]
+        },
+        {
+          "base": "灵昭野",
+          "emotions": [
+            "生气",
+            "高兴",
+            "悲伤",
+            "中性",
+            "厌恶",
+            "恐惧",
+            "惊讶"
+          ]
+        },
+        {
+          "base": "灵心澜",
+          "emotions": [
+            "厌恶",
+            "惊讶",
+            "生气",
+            "中性",
+            "高兴",
+            "悲伤",
+            "恐惧"
+          ]
+        },
+        {
+          "base": "灵犀言",
+          "emotions": [
+            "悲伤",
+            "厌恶",
+            "恐惧",
+            "中性",
+            "惊讶",
+            "高兴",
+            "生气"
+          ]
+        },
+        {
+          "base": "灵语冰",
+          "emotions": [
+            "悲伤",
+            "厌恶",
+            "高兴",
+            "恐惧",
+            "惊讶",
+            "中性",
+            "生气"
+          ]
+        },
+        {
+          "base": "灵逸风",
+          "emotions": [
+            "生气",
+            "悲伤",
+            "惊讶",
+            "中性",
+            "恐惧",
+            "高兴",
+            "厌恶"
+          ]
+        },
+        {
+          "base": "灵悦澜",
+          "emotions": [
+            "中性",
+            "高兴",
+            "厌恶",
+            "恐惧",
+            "生气",
+            "悲伤",
+            "惊讶"
+          ]
+        },
+        {
+          "base": "灵惊鸿",
+          "emotions": [
+            "厌恶",
+            "高兴",
+            "中性",
+            "惊讶",
+            "恐惧",
+            "生气",
+            "悲伤"
+          ]
+        },
+        {
+          "base": "灵御心",
+          "emotions": [
+            "高兴",
+            "中性",
+            "生气",
+            "恐惧",
+            "厌恶",
+            "惊讶",
+            "悲伤"
+          ]
+        },
+        {
+          "base": "灵语恬",
+          "emotions": [
+            "厌恶",
+            "高兴",
+            "恐惧",
+            "悲伤",
+            "惊讶",
+            "生气",
+            "中性"
+          ]
+        },
+        {
+          "base": "灵心恬",
+          "emotions": [
+            "厌恶",
+            "惊讶",
+            "悲伤",
+            "中性",
+            "恐惧",
+            "高兴",
+            "生气"
+          ]
+        },
+        {
+          "base": "灵惜蕊",
+          "emotions": [
+            "惊讶",
+            "厌恶",
+            "恐惧",
+            "高兴",
+            "中性",
+            "悲伤",
+            "生气"
+          ]
+        },
+        {
+          "base": "灵语萱",
+          "emotions": [
+            "厌恶",
+            "高兴",
+            "惊讶",
+            "恐惧",
+            "生气",
+            "悲伤",
+            "中性"
+          ]
+        },
+        {
+          "base": "灵语烟",
+          "emotions": [
+            "生气",
+            "恐惧",
+            "中性",
+            "厌恶",
+            "惊讶",
+            "高兴",
+            "悲伤"
+          ]
+        },
+        {
+          "base": "灵律雅",
+          "emotions": [
+            "恐惧",
+            "生气",
+            "惊讶",
+            "高兴",
+            "厌恶",
+            "中性",
+            "悲伤"
+          ]
+        },
+        {
+          "base": "灵惊涛",
+          "emotions": [
+            "厌恶",
+            "恐惧",
+            "高兴",
+            "悲伤",
+            "中性",
+            "惊讶",
+            "生气"
+          ]
+        },
+        {
+          "base": "灵寒陌",
+          "emotions": [
+            "生气",
+            "厌恶",
+            "恐惧",
+            "高兴",
+            "中性",
+            "惊讶",
+            "悲伤"
+          ]
+        },
+        {
+          "base": "灵决冥",
+          "emotions": [
+            "悲伤",
+            "厌恶",
+            "生气",
+            "中性",
+            "惊讶",
+            "恐惧",
+            "高兴"
+          ]
+        },
+        {
+          "base": "灵亦尘",
+          "emotions": [
+            "中性",
+            "厌恶",
+            "高兴",
+            "恐惧",
+            "生气",
+            "悲伤",
+            "惊讶"
+          ]
+        },
+        {
+          "base": "灵语尘",
+          "emotions": [
+            "生气",
+            "高兴",
+            "厌恶",
+            "惊讶",
+            "中性",
+            "悲伤",
+            "恐惧"
+          ]
+        },
+        {
+          "base": "灵慈萱",
+          "emotions": [
+            "高兴",
+            "厌恶",
+            "惊讶",
+            "生气",
+            "中性",
+            "悲伤",
+            "恐惧"
+          ]
+        },
+        {
+          "base": "灵妙音",
+          "emotions": [
+            "中性",
+            "悲伤",
+            "惊讶",
+            "厌恶",
+            "生气",
+            "高兴",
+            "恐惧"
+          ]
+        },
+        {
+          "base": "灵断尘",
+          "emotions": [
+            "悲伤",
+            "高兴",
+            "惊讶",
+            "恐惧",
+            "中性",
+            "生气",
+            "厌恶"
+          ]
+        },
+        {
+          "base": "灵悦兮",
+          "emotions": [
+            "高兴",
+            "中性",
+            "生气",
+            "惊讶",
+            "厌恶",
+            "悲伤",
+            "恐惧"
+          ]
+        },
+        {
+          "base": "灵若虚",
+          "emotions": [
+            "恐惧",
+            "惊讶",
+            "中性",
+            "悲伤",
+            "高兴",
+            "厌恶",
+            "生气"
+          ]
+        },
+        {
+          "base": "灵熙婉",
+          "emotions": [
+            "厌恶",
+            "生气",
+            "惊讶",
+            "高兴",
+            "中性",
+            "恐惧",
+            "悲伤"
+          ]
+        },
+        {
+          "base": "灵旭扬",
+          "emotions": [
+            "中性",
+            "生气",
+            "恐惧",
+            "高兴",
+            "惊讶",
+            "悲伤",
+            "厌恶"
+          ]
+        },
+        {
+          "base": "灵阅川",
+          "emotions": [
+            "生气",
+            "悲伤",
+            "高兴",
+            "厌恶",
+            "惊讶",
+            "中性",
+            "恐惧"
+          ]
+        },
+        {
+          "base": "灵未央",
+          "emotions": [
+            "高兴",
+            "中性",
+            "惊讶",
+            "悲伤",
+            "厌恶",
+            "恐惧",
+            "生气"
+          ]
+        },
+        {
+          "base": "灵妩月",
+          "emotions": [
+            "厌恶",
+            "生气",
+            "中性",
+            "惊讶",
+            "恐惧",
+            "高兴",
+            "悲伤"
+          ]
+        },
+        {
+          "base": "灵梦瑶",
+          "emotions": [
+            "中性",
+            "恐惧",
+            "高兴",
+            "悲伤",
+            "惊讶",
+            "生气"
+          ]
+        },
+        {
+          "base": "灵妙声",
+          "emotions": [
+            "中性",
+            "恐惧",
+            "高兴",
+            "悲伤",
+            "惊讶",
+            "生气"
+          ]
+        },
+        {
+          "base": "灵烈瑶",
+          "emotions": [
+            "中性",
+            "厌恶",
+            "恐惧",
+            "悲伤",
+            "惊讶",
+            "生气",
+            "高兴"
+          ]
+        },
+        {
+          "base": "灵幽月",
+          "emotions": [
+            "中性",
+            "厌恶",
+            "恐惧",
+            "悲伤",
+            "惊讶",
+            "生气",
+            "高兴"
+          ]
+        },
+        {
+          "base": "灵悦心",
+          "emotions": [
+            "中性",
+            "厌恶",
+            "恐惧",
+            "悲伤",
+            "惊讶",
+            "生气",
+            "高兴"
+          ]
+        },
+        {
+          "base": "灵汐月",
+          "emotions": [
+            "中性",
+            "厌恶",
+            "恐惧",
+            "悲伤",
+            "惊讶",
+            "生气",
+            "高兴"
+          ]
+        },
+        {
+          "base": "灵书意",
+          "emotions": [
+            "中性",
+            "厌恶",
+            "恐惧",
+            "悲伤",
+            "惊讶",
+            "生气",
+            "高兴"
+          ]
+        },
+        {
+          "base": "灵知远",
+          "emotions": [
+            "中性",
+            "厌恶",
+            "恐惧",
+            "悲伤",
+            "惊讶",
+            "生气",
+            "高兴"
+          ]
+        },
+        {
+          "base": "灵温言",
+          "emotions": [
+            "中性",
+            "厌恶",
+            "恐惧",
+            "悲伤",
+            "惊讶",
+            "生气",
+            "高兴"
+          ]
+        },
+        {
+          "base": "灵傲尘",
+          "emotions": [
+            "中性",
+            "厌恶",
+            "恐惧",
+            "悲伤",
+            "生气",
+            "高兴"
+          ]
+        },
+        {
+          "base": "灵佑安",
+          "emotions": [
+            "中性",
+            "厌恶",
+            "恐惧",
+            "悲伤",
+            "惊讶",
+            "生气",
+            "高兴"
+          ]
+        },
+        {
+          "base": "灵惜晨",
+          "emotions": [
+            "中性",
+            "厌恶",
+            "恐惧",
+            "悲伤",
+            "惊讶",
+            "生气",
+            "高兴"
+          ]
+        },
+        {
+          "base": "灵宛溪",
+          "emotions": [
+            "中性",
+            "厌恶",
+            "恐惧",
+            "悲伤",
+            "惊讶",
+            "生气",
+            "高兴"
+          ]
+        },
+        {
+          "base": "灵言澈",
+          "emotions": [
+            "中性",
+            "厌恶",
+            "恐惧",
+            "悲伤",
+            "惊讶",
+            "生气",
+            "高兴"
+          ]
+        },
+        {
+          "base": "灵溯光",
+          "emotions": [
+            "中性",
+            "厌恶",
+            "恐惧",
+            "悲伤",
+            "惊讶",
+            "生气",
+            "高兴"
+          ]
+        },
+        {
+          "base": "灵惊弦",
+          "emotions": [
+            "中性",
+            "厌恶",
+            "恐惧",
+            "悲伤",
+            "惊讶",
+            "生气",
+            "高兴"
+          ]
+        },
+        {
+          "base": "灵嘉肴",
+          "emotions": [
+            "中性",
+            "厌恶",
+            "恐惧",
+            "悲伤",
+            "惊讶",
+            "生气",
+            "高兴"
+          ]
+        },
+        {
+          "base": "灵黛嗔",
+          "emotions": [
+            "中性",
+            "厌恶",
+            "恐惧",
+            "悲伤",
+            "惊讶",
+            "生气",
+            "高兴"
+          ]
+        },
+        {
+          "base": "灵孤影",
+          "emotions": [
+            "中性",
+            "厌恶",
+            "恐惧",
+            "悲伤",
+            "惊讶",
+            "生气",
+            "高兴"
+          ]
+        },
+        {
+          "base": "灵雨汐",
+          "emotions": [
+            "中性",
+            "恐惧",
+            "高兴",
+            "悲伤",
+            "惊讶",
+            "生气"
+          ]
+        }
+      ],
+      "builtin_voices": [
+        "US_James",
+        "US_Stella",
+        "灵小柔",
+        "灵楷",
+        "US_Emma",
+        "UK_George",
+        "UK_Charlotte",
+        "灵小安",
+        "灵语汐",
+        "灵小萌",
+        "灵小雅",
+        "花小呗",
+        "灵韵",
+        "妩媚妲己",
+        "灵婉",
+        "灵小月",
+        "灵朵儿",
+        "灵岩",
+        "灵小锋",
+        "灵小川",
+        "灵小甄",
+        "灵小知",
+        "灵小惠",
+        "灵小晴",
+        "灵小琪",
+        "灵梦",
+        "灵恬",
+        "灵小汐",
+        "灵小棠",
+        "灵小梨",
+        "灵舒",
+        "灵娇",
+        "灵小芸",
+        "灵锐",
+        "灵空",
+        "灵宇",
+        "灵朗",
+        "灵旭",
+        "灵骁",
+        "灵江",
+        "悲伤女声",
+        "皮六",
+        "说唱小哥",
+        "蜡笔小新",
+        "悟空",
+        "蜡笔小新_野原新之助 (小新)",
+        "蜡笔小新_野原美伢 (美伢)",
+        "小猪佩奇_佩奇",
+        "康熙王朝_康熙",
+        "西游记_唐僧",
+        "甄嬛传_四郎",
+        "潜伏_余则成",
+        "水浒传_武松",
+        "水浒传_潘金莲",
+        "雍正王朝_雍正"
+      ],
+      "voice_ids": [
+        "US_James",
+        "US_Stella",
+        "灵小柔",
+        "灵楷",
+        "US_Emma",
+        "UK_George",
+        "UK_Charlotte",
+        "灵小安",
+        "灵语汐",
+        "灵小萌",
+        "灵小雅",
+        "花小呗",
+        "灵韵",
+        "妩媚妲己",
+        "灵婉",
+        "灵小月",
+        "灵朵儿",
+        "灵岩",
+        "灵小锋",
+        "灵小川",
+        "灵小甄",
+        "灵小知",
+        "灵小惠",
+        "灵小晴",
+        "灵小琪",
+        "灵梦",
+        "灵恬",
+        "灵小汐",
+        "灵小棠",
+        "灵小梨",
+        "灵舒",
+        "灵娇",
+        "灵小芸",
+        "灵锐",
+        "灵空",
+        "灵宇",
+        "灵朗",
+        "灵旭",
+        "灵骁",
+        "灵江",
+        "悲伤女声",
+        "皮六",
+        "说唱小哥",
+        "蜡笔小新",
+        "悟空",
+        "蜡笔小新_野原新之助 (小新)",
+        "蜡笔小新_野原美伢 (美伢)",
+        "小猪佩奇_佩奇",
+        "康熙王朝_康熙",
+        "西游记_唐僧",
+        "甄嬛传_四郎",
+        "潜伏_余则成",
+        "水浒传_武松",
+        "水浒传_潘金莲",
+        "雍正王朝_雍正"
+      ]
+    },
+    {
+      "id": "ms-qwen3-tts-1-7b-base",
+      "name": "Qwen3-TTS 1.7B Base",
+      "vendor": "Alibaba",
+      "description": "Qwen3-TTS 1.7B base 的 q8_0_v2 GGUF，经 audio.cpp 的 qwen3_tts 家族运行；权重来自魔塔 HereIsMark/audio.cpp-gguf。",
+      "use_cases": [
+        "clone",
+        "tts"
+      ],
+      "family": "qwen3_tts",
+      "category": "voice",
+      "task": "tts",
+      "hf_repo": "HereIsMark/audio.cpp-gguf",
+      "weights_source": "modelscope",
+      "weights_glob": "Qwen3-TTS-12Hz-1.7B-Base-GGUF/qwen3-tts-12hz-1.7b-base-q8_0_v2.gguf",
+      "max_duration_s": 60,
+      "sample_rate": 24000,
+      "channels": 1,
+      "vram_estimate_mb": 3300,
+      "defaults": {
+        "duration_s": 10,
+        "steps": 8,
+        "cfg": 1
+      },
+      "request_options": {},
+      "supports": {
+        "negative_prompt": false,
+        "seed": true,
+        "steps": true,
+        "cfg": true,
+        "text": true,
+        "voice_reference": true
+      },
+      "requires_voice_reference": true,
+      "max_cfg": 3,
+      "gated": false,
+      "license": {
+        "name": "Apache License 2.0",
+        "commercial": "yes",
+        "url": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+      },
+      "audiocpp_target_dir": "Qwen3-TTS-12Hz-1.7B-Base-GGUF",
+      "audiocpp_strip_prefix": "Qwen3-TTS-12Hz-1.7B-Base-GGUF",
+      "weights_mirror": {
+        "source": "hf",
+        "repo": "audio-cpp/audio.cpp-gguf"
+      },
+      "audiocpp_package_id": "qwen3_tts_1_7b_base_q8_0",
+      "variants": [
+        {
+          "id": "q8",
+          "label": "Q8",
+          "glob": "Qwen3-TTS-12Hz-1.7B-Base-GGUF/qwen3-tts-12hz-1.7b-base-q8_0_v2.gguf",
+          "size_bytes": 2695186240
+        },
+        {
+          "id": "bf16",
+          "label": "BF16",
+          "glob": "Qwen3-TTS-12Hz-1.7B-Base-GGUF/qwen3-tts-12hz-1.7b-base-bf16.gguf",
+          "size_bytes": 4203169600
+        },
+        {
+          "id": "orig",
+          "label": "ORIG",
+          "glob": "Qwen3-TTS-12Hz-1.7B-Base-GGUF/qwen3-tts-12hz-1.7b-base-orig.gguf",
+          "size_bytes": 4544284416
+        }
+      ]
+    },
+    {
+      "id": "ms-qwen3-tts-1-7b-voicedesign",
+      "name": "Qwen3-TTS 1.7B VoiceDesign",
+      "vendor": "Alibaba",
+      "description": "Qwen3-TTS 1.7B VoiceDesign 的 q8_0 GGUF，经 audio.cpp 的 qwen3_tts 家族运行（--task vdes）；不给参考音频，只按一段文字描述设计音色。权重来自魔塔 HereIsMark/audio.cpp-gguf。",
+      "use_cases": [
+        "design"
+      ],
+      "family": "qwen3_tts",
+      "category": "voice",
+      "task": "tts",
+      "hf_repo": "HereIsMark/audio.cpp-gguf",
+      "weights_source": "modelscope",
+      "weights_glob": "Qwen3-TTS-12Hz-1.7B-VoiceDesign-GGUF/qwen3-tts-12hz-1.7b-voicedesign-q8_0.gguf",
+      "max_duration_s": 60,
+      "sample_rate": 24000,
+      "channels": 1,
+      "vram_estimate_mb": 3400,
+      "defaults": {
+        "duration_s": 10,
+        "steps": 8,
+        "cfg": 1
+      },
+      "request_options": {},
+      "supports": {
+        "negative_prompt": false,
+        "seed": true,
+        "steps": true,
+        "cfg": true,
+        "text": true,
+        "voice_reference": false,
+        "voice_design": true
+      },
+      "requires_voice_reference": false,
+      "max_cfg": 3,
+      "gated": false,
+      "license": {
+        "name": "Apache License 2.0",
+        "commercial": "yes",
+        "url": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
+      },
+      "audiocpp_target_dir": "Qwen3-TTS-12Hz-1.7B-VoiceDesign-GGUF",
+      "audiocpp_strip_prefix": "Qwen3-TTS-12Hz-1.7B-VoiceDesign-GGUF",
+      "weights_mirror": {
+        "source": "hf",
+        "repo": "audio-cpp/audio.cpp-gguf"
+      },
+      "audiocpp_package_id": "qwen3_tts_1_7b_voicedesign_q8_0",
+      "variants": [
+        {
+          "id": "q8",
+          "label": "Q8",
+          "glob": "Qwen3-TTS-12Hz-1.7B-VoiceDesign-GGUF/qwen3-tts-12hz-1.7b-voicedesign-q8_0.gguf",
+          "size_bytes": 2817000064
+        },
+        {
+          "id": "bf16",
+          "label": "BF16",
+          "glob": "Qwen3-TTS-12Hz-1.7B-VoiceDesign-GGUF/qwen3-tts-12hz-1.7b-voicedesign-bf16.gguf",
+          "size_bytes": 4179100352
+        }
+      ]
+    },
+    {
+      "id": "hf-yue2-3b",
+      "name": "YuE2 3B",
+      "vendor": "M·A·P (Multimodal Art Projection)",
+      "description": "用风格 + 歌词生成完整歌曲，跑在 yue2.cpp 专用引擎上：先生成一份可读可改的 ABC 乐谱，再按乐谱演唱，并把乐谱一起返回。权重来自 Serveurperso/YuE2-GGUF（BF16 / Q8_0 / Q6_K / Q5_K_M 主干 + F32 VAE），在模型行里下载。CC BY-NC 4.0：非商用；个人创作者可凭 YuE2 自己的豁免把作品变现，公司需向 M·A·P 取得授权。",
+      "use_cases": [
+        "song",
+        "score_first"
+      ],
+      "family": "yue2",
+      "category": "music",
+      "license": {
+        "name": "CC BY-NC 4.0",
+        "commercial": "no",
+        "url": "https://creativecommons.org/licenses/by-nc/4.0/",
+        "note": "YuE2 weights are CC BY-NC 4.0 (the inference code is Apache-2.0). Non-commercial use; YuE2's model licence separately allows individual creators to monetise songs they generate, but a company using the weights needs a licence from M·A·P."
+      },
+      "max_duration_s": 300,
+      "auto_duration": "engine",
+      "sample_rate": 48000,
+      "channels": 2,
+      "vram_estimate_mb": 8000,
+      "defaults": {
+        "duration_s": 60,
+        "steps": 32,
+        "cfg": 1
+      },
+      "prompt_option": "style",
+      "request_options": {},
+      "supports": {
+        "negative_prompt": false,
+        "seed": true,
+        "steps": true,
+        "cfg": true,
+        "lyrics": true,
+        "extend": true
+      },
+      "max_cfg": 3,
+      "gated": false,
+      "native_engine": "yue2"
+    },
+    {
+      "id": "audiocpp-minimax-music3",
+      "name": "MiniMax Music 3",
+      "vendor": "MiniMax",
+      "description": "Lyrics-conditioned text-to-music, and the only model here that loads a package instead of one GGUF: -model takes the weights directory, and audio.cpp resolves five components from it (condition encoder, language model, flow transformer, RVQ depth decoder, vocoder) plus the tokenizer and the per-component config JSON. The component filenames are compiled into the binary, so a precision has to land under those exact names - measured on 0.9.7, a missing language_model_q4_0.gguf is a hard error even when language_model_q8_0.gguf sits beside it, and neither --session-option nor --load-option redirects it. Audream therefore keeps each precision in its own folder and points -model at the chosen one: Q4_0 (8.4 GB of weights, ~10 GB VRAM), Q8_0 (13.5 GB, ~13 GB) and BF16 (28.5 GB, ~29 GB - wants a 32 GB card). Only the picked precision loads; the rest stay on disk. Needs lyrics - it will not plan them.",
+      "use_cases": [
+        "song"
+      ],
+      "family": "minimax_music3",
+      "audiocpp_package_id": "minimax_music3_q4_0",
+      "audiocpp_target_dir": "MiniMax-Music3-GGUF",
+      "audiocpp_strip_prefix": null,
+      "category": "music",
+      "hf_repo": "audio-cpp/MiniMax-Music3-GGUF",
+      "weights_source": "modelscope",
+      "weights_layout": "directory",
+      "weights_glob": [
+        "config.json",
+        "config/**",
+        "tokenizer/**",
+        "language_model_q4_0.gguf",
+        "transformer_q4_0.gguf",
+        "rvq_depth_decoder_q8_0.gguf",
+        "condition_encoder.gguf",
+        "vocoder.gguf"
+      ],
+      "weights_required": [
+        "config.json",
+        "config/language_model.json",
+        "config/rvq_depth_decoder.json",
+        "config/condition_encoder.json",
+        "config/transformer.json",
+        "config/vocoder.json",
+        "tokenizer/tokenizer.json",
+        "tokenizer/tokenizer_config.json",
+        "language_model_q4_0.gguf",
+        "transformer_q4_0.gguf",
+        "rvq_depth_decoder_q8_0.gguf",
+        "condition_encoder.gguf",
+        "vocoder.gguf"
+      ],
+      "variants": [
+        {
+          "id": "q4_0",
+          "label": "Q4_0",
+          "dir": "",
+          "size_bytes": 8434671968,
+          "files": [
+            { "src": "config.json" },
+            { "src": "config/language_model.json" },
+            { "src": "config/rvq_depth_decoder.json" },
+            { "src": "config/condition_encoder.json" },
+            { "src": "config/transformer.json" },
+            { "src": "config/vocoder.json" },
+            { "src": "tokenizer/tokenizer.json" },
+            { "src": "tokenizer/tokenizer_config.json" },
+            { "src": "language_model_q4_0.gguf" },
+            { "src": "transformer_q4_0.gguf" },
+            { "src": "rvq_depth_decoder_q8_0.gguf" },
+            { "src": "condition_encoder.gguf" },
+            { "src": "vocoder.gguf" }
+          ]
+        },
+        {
+          "id": "q8_0",
+          "label": "Q8_0",
+          "dir": "q8_0",
+          "size_bytes": 13527605600,
+          "files": [
+            { "src": "config.json" },
+            { "src": "config/language_model.json" },
+            { "src": "config/rvq_depth_decoder.json" },
+            { "src": "config/condition_encoder.json" },
+            { "src": "config/transformer.json" },
+            { "src": "config/vocoder.json" },
+            { "src": "tokenizer/tokenizer.json" },
+            { "src": "tokenizer/tokenizer_config.json" },
+            { "src": "language_model_q8_0.gguf", "dst": "language_model_q4_0.gguf" },
+            { "src": "transformer_q8_0.gguf", "dst": "transformer_q4_0.gguf" },
+            { "src": "rvq_depth_decoder_q8_0.gguf" },
+            { "src": "condition_encoder.gguf" },
+            { "src": "vocoder.gguf" }
+          ]
+        },
+        {
+          "id": "bf16",
+          "label": "BF16",
+          "dir": "bf16",
+          "size_bytes": 28506146336,
+          "files": [
+            { "src": "config.json" },
+            { "src": "config/language_model.json" },
+            { "src": "config/rvq_depth_decoder.json" },
+            { "src": "config/condition_encoder.json" },
+            { "src": "config/transformer.json" },
+            { "src": "config/vocoder.json" },
+            { "src": "tokenizer/tokenizer.json" },
+            { "src": "tokenizer/tokenizer_config.json" },
+            { "src": "language_model_bf16.gguf", "dst": "language_model_q4_0.gguf" },
+            { "src": "transformer_bf16.gguf", "dst": "transformer_q4_0.gguf" },
+            { "src": "rvq_depth_decoder_bf16.gguf", "dst": "rvq_depth_decoder_q8_0.gguf" },
+            { "src": "condition_encoder.gguf" },
+            { "src": "vocoder.gguf" }
+          ]
+        }
+      ],
+      "license": {
+        "name": "MiniMax-Music3 Community License",
+        "commercial": "conditional",
+        "url": "https://huggingface.co/MiniMaxAI/MiniMax-Music3/blob/main/LICENSE",
+        "note": "Commercial use is permitted but conditioned three ways: a revenue cap, a mandatory attribution notice in your product's UI, and safeguards if you offer it as a hosted service. Read it before shipping — the attribution duty is easy to miss and easy to comply with."
+      },
+      "max_duration_s": 200,
+      "auto_duration": "estimate",
+      "sample_rate": 44100,
+      "channels": 2,
+      "vram_estimate_mb": 10000,
+      "defaults": {
+        "duration_s": 20,
+        "steps": 30,
+        "cfg": 1.7
+      },
+      "request_options": {},
+      "supports": {
+        "negative_prompt": false,
+        "seed": true,
+        "steps": true,
+        "cfg": true,
+        "lyrics": true
+      },
+      "max_cfg": 3,
+      "gated": false,
+      "lyrics_required": true
+    },
+    {
+      "id": "audiocpp-ace-step-base",
+      "name": "ACE-Step 1.5 Base (4B)",
+      "vendor": "ACE Studio / StepFun",
+      "description": "The non-distilled 4B base that Turbo was distilled from: same ace_step loader and the same routes (text2music / cover / repaint / lego / complete / extract), but it wants real guidance and 3x the steps, and pays for it with the quality ceiling. Turbo's 8 steps are a speed trick: the vendor's own recipe for this checkpoint is 32-100 steps (64 for a finished track) and guidance 5-9 with 7 as the default, because the base is under-sampled and under-guided at the Turbo numbers - which is what an arrangement that wanders sounds like. 27 steps is the absolute floor, not the setting to work at. Editing runs at full quality, so this is also the checkpoint to repaint or add a layer with.",
+      "use_cases": [
+        "song",
+        "cover",
+        "repaint",
+        "extend"
+      ],
+      "family": "ace_step",
+      "audiocpp_package_id": "ace_step_base_q8_0",
+      "audiocpp_target_dir": "ACE-Step1.5-GGUF",
+      "audiocpp_strip_prefix": "ACE-Step1.5-GGUF",
+      "category": "music",
+      "hf_repo": "HereIsMark/audio.cpp-gguf",
+      "weights_source": "modelscope",
+      "weights_glob": "ACE-Step1.5-GGUF/base/ace-step-1.5-base-bf16.gguf",
+      "license": {
+        "name": "MIT License",
+        "commercial": "yes",
+        "url": "https://github.com/ace-step/ACE-Step-1.5/blob/main/LICENSE",
+        "note": "MIT, same as Turbo: commercial use permitted with no threshold, and the project states its training data was licensed, royalty-free, public-domain or synthetic (a claim on the model card, not a term of the licence)."
+      },
+      "max_duration_s": 300,
+      "auto_duration": "engine",
+      "sample_rate": 48000,
+      "channels": 2,
+      "vram_estimate_mb": 8000,
+      "defaults": {
+        "duration_s": 20,
+        "steps": 48,
+        "cfg": 7
+      },
+      "request_options": {},
+      "supports": {
+        "negative_prompt": false,
+        "seed": true,
+        "steps": true,
+        "cfg": true,
+        "lyrics": true,
+        "extend": true,
+        "cover": true,
+        "repaint": true
+      },
+      "edit_routes": {
+        "extend": "repaint",
+        "cover": "cover",
+        "repaint": "repaint"
+      },
+      "max_cfg": 12,
+      "gated": false,
+      "variants": [
+        {
+          "id": "bf16",
+          "label": "BF16",
+          "glob": "ACE-Step1.5-GGUF/base/ace-step-1.5-base-bf16.gguf",
+          "size_bytes": 10090405184
+        },
+        {
+          "id": "q8",
+          "label": "Q8",
+          "glob": "ACE-Step1.5-GGUF/base/ace-step-1.5-base-q8_0.gguf",
+          "size_bytes": 6185466944
+        }
+      ]
+    },
+    {
+      "id": "audiocpp-ace-step",
+      "hidden": true,
+      "name": "ACE-Step 1.5 Turbo（已移除）",
+      "vendor": "ACE Studio / StepFun",
+      "description": "隐藏占位：只用来挡住内置清单里的 Turbo 条目，不列出来。类目里留的是质量更好的 ACE-Step 1.5 Base (4B)。",
+      "family": "ace_step",
+      "category": "music",
+      "hf_repo": "HereIsMark/audio.cpp-gguf",
+      "weights_glob": "ACE-Step1.5-GGUF/turbo/ace-step-1.5-turbo-q8_0.gguf",
+      "max_duration_s": 300,
+      "sample_rate": 48000,
+      "channels": 2,
+      "vram_estimate_mb": 8000
+    },
+    {
+      "id": "audiocpp-stable-audio-3-medium",
+      "name": "Stable Audio 3.0 Medium",
+      "vendor": "Stability AI",
+      "description": "Stable Audio 3.0 Medium (1.5B DiT) through audio.cpp: instrumental music and sound design from a text prompt, 44.1 kHz stereo, up to two minutes. One step up from Small in density and detail; no vocals — that is what ACE-Step, MiniMax and YuE2 are for.",
+      "use_cases": [
+        "instrumental",
+        "soundtrack"
+      ],
+      "family": "stable_audio",
+      "audiocpp_package_id": "stable_audio_3_medium_f16",
+      "audiocpp_target_dir": "Stable-Audio-3-Medium-GGUF",
+      "audiocpp_strip_prefix": "Stable-Audio-3-Medium-GGUF",
+      "category": "music",
+      "hf_repo": "HereIsMark/audio.cpp-gguf",
+      "weights_source": "modelscope",
+      "weights_mirror": {
+        "source": "hf",
+        "repo": "audio-cpp/audio.cpp-gguf"
+      },
+      "weights_glob": "Stable-Audio-3-Medium-GGUF/stable-audio-3-medium-f16.gguf",
+      "license": {
+        "name": "Stability AI Community License",
+        "commercial": "conditional",
+        "url": "https://stability.ai/license",
+        "note": "Free for commercial use below USD  annual revenue; above that an Enterprise licence is required. The GGUF conversion does not change the weights licence."
+      },
+      "max_duration_s": 120,
+      "sample_rate": 44100,
+      "channels": 2,
+      "vram_estimate_mb": 8000,
+      "defaults": {
+        "duration_s": 10,
+        "steps": 8,
+        "cfg": 1
+      },
+      "request_options": {
+        "negative_prompt": "negative_prompt"
+      },
+      "supports": {
+        "negative_prompt": true,
+        "seed": true,
+        "steps": true,
+        "cfg": true,
+        "sampler_control": true
+      },
+      "max_cfg": 3,
+      "gated": false,
+      "variants": [
+        {
+          "id": "q8",
+          "label": "Q8",
+          "glob": "Stable-Audio-3-Medium-GGUF/stable-audio-3-medium-q8_0.gguf",
+          "size_bytes": 3582601408
+        },
+        {
+          "id": "f16",
+          "label": "F16",
+          "glob": "Stable-Audio-3-Medium-GGUF/stable-audio-3-medium-f16.gguf",
+          "size_bytes": 5834365856
+        }
+      ]
+    },
+    {
+      "id": "audiocpp-stable-audio-3-small-music",
+      "hidden": true,
+      "name": "Stable Audio 3.0 Small Music（已由 Medium 取代）",
+      "vendor": "Stability AI",
+      "description": "隐藏占位：只用来挡住内置清单里的 Small Music 条目，不列出来。音乐类目留的是质量更高的 Medium。",
+      "family": "stable_audio",
+      "category": "music",
+      "hf_repo": "audio-cpp/audio.cpp-gguf",
+      "weights_glob": "Stable-Audio-3-Small-Music-GGUF/stable-audio-3-small-music-q8_0.gguf",
+      "max_duration_s": 120,
+      "sample_rate": 44100,
+      "channels": 2,
+      "vram_estimate_mb": 2500,
+      "supports": {
+        "negative_prompt": true,
+        "sampler_control": true
+      },
+      "request_options": {
+        "negative_prompt": "negative_prompt"
+      }
+    },
+    {
+      "id": "audiocpp-rvc",
+      "name": "RVC voice conversion (audio.cpp)",
+      "vendor": "RVC Project",
+      "description": "把已有的一段录音（或一首歌）重新念/唱成参考音色的声音。rvc loader 家族，驱动方式是在音色库的「转换音色」面板里选一条克隆音色，不是提示词生成。只发布了 f16 GGUF，所以下载比同门重。",
+      "use_cases": [
+        "vc"
+      ],
+      "family": "rvc",
+      "audiocpp_package_id": "rvc_f16",
+      "audiocpp_target_dir": "RVC-GGUF",
+      "audiocpp_strip_prefix": "RVC-GGUF",
+      "category": "voice",
+      "hf_repo": "HereIsMark/audio.cpp-gguf",
+      "weights_glob": "RVC-GGUF/rvc-f16.gguf",
+      "weights_source": "modelscope",
+      "license": {
+        "name": "MIT License",
+        "commercial": "conditional",
+        "url": "https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI/blob/main/LICENSE",
+        "note": "代码与权重仓库都标 MIT；标成有条件是因为 RVC 打包了第三方组件（ContentVec/HuBERT、RMVPE），它们的上游许可未核实，MIT 的授权不覆盖它们。"
+      },
+      "max_duration_s": 60,
+      "sample_rate": 40000,
+      "channels": 1,
+      "vram_estimate_mb": 3200,
+      "defaults": {
+        "duration_s": 10,
+        "steps": 8,
+        "cfg": 1
+      },
+      "request_options": {},
+      "supports": {
+        "negative_prompt": false,
+        "seed": true,
+        "steps": false,
+        "cfg": false,
+        "voice_reference": true
+      },
+      "max_cfg": null,
+      "task": "vc",
+      "gated": false,
+      "verified": false
+    },
+    {
+      "vendor": "audio.cpp conversion",
+      "category": "utility",
+      "hf_repo": "HereIsMark/audio.cpp-gguf",
+      "weights_source": "modelscope",
+      "task": "sep",
+      "sample_rate": 44100,
+      "channels": 2,
+      "gated": false,
+      "verified": false,
+      "max_duration_s": 600,
+      "defaults": {
+        "duration_s": 10,
+        "steps": 8,
+        "cfg": 1
+      },
+      "request_options": {},
+      "supports": {
+        "negative_prompt": false,
+        "seed": false,
+        "steps": false,
+        "cfg": false,
+        "voice_reference": false
+      },
+      "max_cfg": null,
+      "id": "audiocpp-htdemucs-6s-sep",
+      "name": "HTDemucs 6-stem separation (audio.cpp)",
+      "description": "把声音拆成六条：人声、鼓、贝斯、其它，另外把吉他和钢琴单独分出来。驱动方式是声音的「分轨成 stems」，不是提示词生成。",
+      "use_cases": [
+        "stems"
+      ],
+      "family": "htdemucs_6stems",
+      "audiocpp_package_id": "htdemucs_6stems_q8_0",
+      "audiocpp_target_dir": "HTDemucs-6stems-GGUF",
+      "audiocpp_strip_prefix": "HTDemucs-6stems-GGUF",
+      "weights_glob": "HTDemucs-6stems-GGUF/htdemucs-6stems-q8_0.gguf",
+      "license": {
+        "name": "MIT (code) / research-only (weights)",
+        "commercial": "no",
+        "url": "https://github.com/facebookresearch/demucs/issues/327#issuecomment-1134828611",
+        "note": "Demucs 仓库是 MIT，但作者明确说过预训练权重只供科研用途；下载并运行的是权重，所以按非商用处理。"
+      }
+    },
+    {
+      "vendor": "audio.cpp conversion",
+      "category": "utility",
+      "hf_repo": "HereIsMark/audio.cpp-gguf",
+      "weights_source": "modelscope",
+      "task": "sep",
+      "sample_rate": 44100,
+      "channels": 2,
+      "gated": false,
+      "verified": false,
+      "max_duration_s": 600,
+      "defaults": {
+        "duration_s": 10,
+        "steps": 8,
+        "cfg": 1
+      },
+      "request_options": {},
+      "supports": {
+        "negative_prompt": false,
+        "seed": false,
+        "steps": false,
+        "cfg": false,
+        "voice_reference": false
+      },
+      "max_cfg": null,
+      "id": "audiocpp-bs-roformer-sep",
+      "name": "BS-RoFormer stem separation (audio.cpp)",
+      "description": "人声分离最强的档：BS-RoFormer ep368。比 HTDemucs 慢，但伴奏里剩下的人声残渣明显更少，适合做翻唱前的干声。",
+      "use_cases": [
+        "stems"
+      ],
+      "family": "bs_roformer",
+      "audiocpp_package_id": "bs_roformer_ep368_q8_0",
+      "audiocpp_target_dir": "BS-RoFormer-ep368-GGUF",
+      "audiocpp_strip_prefix": "BS-RoFormer-ep368-GGUF",
+      "weights_glob": "BS-RoFormer-ep368-GGUF/bs-roformer-ep368-q8_0.gguf",
+      "license": {
+        "name": "MIT License",
+        "commercial": "conditional",
+        "url": "https://github.com/ lucidrains/BS-RoFormer",
+        "note": "代码 MIT，权重来自社区训练（ep368）；商用前建议核对发布页说明。"
+      }
+    },
+    {
+      "vendor": "audio.cpp conversion",
+      "category": "utility",
+      "hf_repo": "HereIsMark/audio.cpp-gguf",
+      "weights_source": "modelscope",
+      "task": "sep",
+      "sample_rate": 44100,
+      "channels": 2,
+      "gated": false,
+      "verified": false,
+      "max_duration_s": 600,
+      "defaults": {
+        "duration_s": 10,
+        "steps": 8,
+        "cfg": 1
+      },
+      "request_options": {},
+      "supports": {
+        "negative_prompt": false,
+        "seed": false,
+        "steps": false,
+        "cfg": false,
+        "voice_reference": false
+      },
+      "max_cfg": null,
+      "id": "audiocpp-mel-band-roformer-sep",
+      "name": "Mel-Band RoFormer stem separation (audio.cpp)",
+      "description": "Mel-band 版本的 RoFormer：低频分离比 BS 版稳，人声细节略逊，两条都在时按素材试听挑。",
+      "use_cases": [
+        "stems"
+      ],
+      "family": "mel_band_roformer",
+      "audiocpp_package_id": "mel_band_roformer_q8_0",
+      "audiocpp_target_dir": "Mel-Band-RoFormer-GGUF",
+      "audiocpp_strip_prefix": "Mel-Band-RoFormer-GGUF",
+      "weights_glob": "Mel-Band-RoFormer-GGUF/mel-band-roformer-q8_0.gguf",
+      "license": {
+        "name": "MIT License",
+        "commercial": "conditional",
+        "url": "https://github.com/lucidrains/BS-RoFormer",
+        "note": "代码 MIT，权重来自社区训练；商用前建议核对发布页说明。"
+      }
+    }
+  ]
+}
