@@ -3,7 +3,12 @@
 # remote models. Much smaller than the main image, and no GPU needed.
 #
 #   docker build -f Dockerfile.slim -t mirli-slim .
-#   docker run -d -p 127.0.0.1:17494:17494 -v mirli-data:/data mirli-slim
+#   docker run -d -p 127.0.0.1:17494:17494 -v mirli-data:/data \
+#     -e AUDREAM_API_TOKEN=<16+ characters> mirli-slim
+#
+# The token is not optional in a container: reaching it through -p means
+# binding 0.0.0.0, which turns off the Host-header check, so the server refuses
+# to start without one. Send it as `Authorization: Bearer <token>`.
 #
 # Local models need audio.cpp, which this image leaves out, so it sets
 # MIRLI_DISABLE=local_models and the Models page doesn't offer them. Add

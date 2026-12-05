@@ -36,10 +36,13 @@ afterEach(async () => {
 });
 
 describe("desktopInstallRoot", () => {
-  it("finds the folder holding Audream.exe beside the node that runs us", async () => {
+  it("finds the folder holding the app beside the node that runs us", async () => {
+    // The marker is named for the platform: Audream.exe on Windows, Audream
+    // everywhere else, which is what a Linux CI runner has to look for.
+    const app = process.platform === "win32" ? "Audream.exe" : "Audream";
     const node = join(install, "node.exe");
     await writeFile(node, "", "utf-8");
-    await writeFile(join(install, "Audream.exe"), "", "utf-8");
+    await writeFile(join(install, app), "", "utf-8");
     // The suite runs from inside this machine's install, so setup-env.ts turns
     // install detection off globally; this one case is about the walk itself.
     const saved = process.env.AUDREAM_NO_DESKTOP_INSTALL;

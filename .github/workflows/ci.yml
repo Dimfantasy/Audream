@@ -73,13 +73,18 @@ jobs:
       # it starts and answers.
       - run: docker build -f Dockerfile.slim -t mirli-slim:ci .
       - name: Start and probe
+        # A container has to bind 0.0.0.0 to be reachable through -p, and the
+        # server refuses a wildcard bind without an access token, so the probe
+        # carries one and sends it to the guarded routes.
         run: |
-          docker run -d --name slim -p 127.0.0.1:17494:17494 mirli-slim:ci
+          docker run -d --name slim -p 127.0.0.1:17494:17494 \
+            -e AUDREAM_API_TOKEN=ci-probe-token-000000 mirli-slim:ci
           for i in $(seq 1 30); do
             curl -fsS http://127.0.0.1:17494/api/health && break
             sleep 1
           done
-          curl -fsS http://127.0.0.1:17494/api/capabilities | grep -q '"local_models":false'
+          curl -fsS -H "Authorization: Bearer ci-probe-token-000000" \
+            http://127.0.0.1:17494/api/capabilities | grep -q '"local_models":false'
       - if: ${{ failure() }}
         run: docker logs slim
 
