@@ -6,7 +6,7 @@
 
 Built by a coding agent rather than by hand, on top of [Mirli](https://github.com/HamSanders/soundbox) (MIT).
 
-[Download](https://github.com/Dimfantasy/Audream/releases/latest) · [Customise](#customising-an-install) · [Repository](#what-is-in-this-repository) · [For agents](#for-agents) · [Upstream and licence](#upstream-and-licence) · [中文说明](#中文说明)
+[Download](https://github.com/Dimfantasy/Audream/releases/latest) · [Customise](#customising-an-install) · [For agents](#for-agents) · [Upstream and licence](#upstream-and-licence) · [中文说明](#中文说明)
 
 <img src="docs/images/studio.webp" alt="The story builder: five script lines, three of them already voiced onto tracks, above a timeline holding a video track and four audio tracks, with a video preview beside it and the library on the right" width="880">
 
@@ -123,26 +123,6 @@ The catalogue covers dozens of models across sound effects, music, speech, separ
 | MiniMax Music 3 | songs with lyrics, about 10 GB of VRAM | MiniMax-Music3 Community | ⚠️ conditional |
 
 Any model whose licence could not be established is treated as non-commercial. This is a summary, not legal advice: read the licence before shipping what a model made.
-
-## What is in this repository
-
-| Path | What it is |
-|---|---|
-| `app/` | the interface: React, Vite, Tailwind v4 |
-| `server/` | the local server, Fastify on Node 22: the HTTP API, the MCP server, the job queue, and every model runner in `src/models/` |
-| `src-tauri/` | the desktop shell, a Tauri 2 window around the two above, and the installer it builds |
-| `api/` | one Vercel function behind the upstream update endpoint; the fork's own updater reads `latest.json` from GitHub instead |
-| `desktop-docs/` | the guides shipped inside the installer, and the list of what the fork changed |
-| `docs/` | the documentation pages: architecture, the API, the MCP tools, releasing |
-| `scripts/` | build, packaging, release and diagnostics, run by hand or by CI |
-| `live/` | the real-time voice worker behind the Calls page: voice detection, speech to text, an LLM, streaming speech |
-| `integrations/discord/` | a bot that joins a Discord voice channel as one of your characters |
-| `.github/` | issue forms, the CI workflows, and the guard that closes spam issues |
-| `Dockerfile*`, `docker-compose*.yml` | the upstream container path, kept from Mirli; the Windows installer does not use it |
-| `AGENTS.md` | what a coding agent needs to work here: layout, commands, rules |
-| `CHANGELOG.md` | one section per release, newest first |
-
-Anything not listed is a file whose name says what it is (`LICENSE`, `SECURITY.md`, `package.json`).
 
 ## Build from source
 
