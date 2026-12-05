@@ -13,6 +13,7 @@ import { useTheme } from "next-themes";
 import { PauseIcon, PlayIcon } from "@/lib/icons";
 
 import { Button } from "@/components/ui/button";
+import { PeakWave } from "@/components/peak-wave";
 import { cn } from "@/lib/utils";
 import { formatDuration } from "@/lib/format";
 import { usePlayerStore } from "@/lib/player-store";
@@ -94,6 +95,9 @@ export function WaveformPlayer({
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [failed, setFailed] = useState(false);
+  /** wavesurfer has fetched the file and drawn its own wave. Until then the
+   *  peaks are drawn directly, so the row never shows an empty box. */
+  const [waveReady, setWaveReady] = useState(false);
   const { resolvedTheme } = useTheme();
   const palette = useUiPrefs((s) => s.palette);
 
@@ -128,17 +132,26 @@ export function WaveformPlayer({
       barGap: 1,
       barRadius: 1.5,
       normalize: true,
-      peaks: [sound.peaks],
-      duration: sound.duration_s,
-      url: sound.file,
     });
     // Read at creation: the effect above only runs on a later change, and this
     // instance may well be made after the slider was last touched.
     ws.setVolume(playbackLevel());
     wsRef.current = ws;
 
+    // Peaks plus the known duration: wavesurfer draws from these and never
+    // fetches or decodes the file. The source still goes on the media element,
+    // so playback streams — a row is a picture and a play button, not a
+    // reason to download 56 MB.
+    void ws.load(sound.file, [sound.peaks], sound.duration_s).catch((err: unknown) => {
+      // An aborted load is a replaced one (the row was rebound, or the page
+      // moved on), not a file that cannot be played — see the editor.
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      setFailed(true);
+    });
+
     ws.on("play", () => setIsPlaying(true));
     ws.on("pause", () => setIsPlaying(false));
+    ws.on("ready", () => setWaveReady(true));
     ws.on("finish", () => {
       setIsPlaying(false);
       setCurrentTime(0);
@@ -359,12 +372,23 @@ export function WaveformPlayer({
       </Button>
 
       <div className="min-w-0 flex-1">
-        <div
-          ref={containerRef}
-          data-wave
-          className={cn("w-full transition-opacity", failed && "opacity-40")}
-          aria-hidden="true"
-        />
+        <div className="relative">
+          <PeakWave
+            peaks={sound.peaks}
+            height={compact ? 32 : 56}
+            progress={sound.duration_s > 0 ? Math.min(1, currentTime / sound.duration_s) : 0}
+            className={cn(
+              "pointer-events-none absolute inset-x-0 top-0 transition-opacity",
+              waveReady && "opacity-0",
+            )}
+          />
+          <div
+            ref={containerRef}
+            data-wave
+            className={cn("relative w-full transition-opacity", failed && "opacity-40")}
+            aria-hidden="true"
+          />
+        </div>
         {failed && (
           <p className="text-muted-foreground mt-1 text-xs">
             Audio unavailable

@@ -144,6 +144,27 @@ try {
 }
 
 const installerBytes = readFileSync(installerPath);
+
+/**
+ * The zip that people actually download.
+ *
+ * Edge and Chrome put their own warning in front of an .exe download, so the
+ * installer is handed out zipped; the setup itself stays an asset because the
+ * updater installs the exe directly. Written by `scripts/pack-installer.mjs`
+ * into the NSIS bundle directory and copied to `安装包` beside the repo — both
+ * are checked here so a zip built by hand still publishes.
+ */
+const zipName = installerName.replace(/\.exe$/, ".zip");
+const zipPath = [
+  join(ROOT, "src-tauri", "target", "release", "bundle", "nsis", zipName),
+  join(ROOT, "..", "安装包", zipName),
+].find((candidate) => {
+  try {
+    return statSync(candidate).isFile();
+  } catch {
+    return false;
+  }
+});
 const manifest = {
   version: v,
   url: `https://github.com/${slug}/releases/tag/v${v}`,
@@ -177,8 +198,13 @@ if (dryRun) {
   process.exit(0);
 }
 
+const zipLine = zipPath
+  ? `[ZIP ${zipName}](https://github.com/${slug}/releases/download/v${v}/${zipName}) — extract, then run the setup; browsers do not warn on a zip`
+  : null;
+
 const body = [
   `Windows 10/11 x64 — [${installerName}](https://github.com/${slug}/releases/download/v${v}/${installerName})`,
+  ...(zipLine ? [zipLine] : []),
   "",
   "Where GitHub is slow, put `https://ghfast.top/` in front of the download link.",
   "",
@@ -225,12 +251,13 @@ console.log(`  release #${release.id} (${release.draft ? "draft" : "live"})`);
 try {
   // A re-run of the same version replaces the assets it made last time.
   for (const asset of await api(auth, "GET", `/repos/${slug}/releases/${release.id}/assets`)) {
-    if (asset.name === installerName || asset.name === "latest.json") {
+    if (asset.name === installerName || asset.name === zipName || asset.name === "latest.json") {
       await api(auth, "DELETE", `/repos/${slug}/releases/assets/${asset.id}`);
     }
   }
 
   await upload(auth, release.upload_url, installerName, installerPath);
+  if (zipPath) await upload(auth, release.upload_url, zipName, zipPath);
   await upload(auth, release.upload_url, "latest.json", latestPath);
 
   await api(auth, "PATCH", `/repos/${slug}/releases/${release.id}`, { draft: false, body });

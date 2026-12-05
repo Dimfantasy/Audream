@@ -76,6 +76,23 @@ export function registerSounds(app: FastifyInstance, svc: AudreamService): void 
     return sound;
   });
 
+  /**
+   * The waveform to draw for one take, at detail resolution.
+   *
+   * Separate from `GET /api/sounds/:id` on purpose: every row carries the 256
+   * peaks a list needs, and only the panel that draws a big picture wants the
+   * 2048. Measured once by the server and cached on disk (see
+   * `AudreamService.soundWaveform`), so opening a take draws from a small JSON
+   * file instead of downloading and decoding its audio — which is what the
+   * detail view used to do on every visit, and what made a 56 MB take take
+   * seconds to show a waveform.
+   */
+  app.get<IdParams>("/api/sounds/:sound_id/waveform", async (request) => {
+    const waveform = await svc.soundWaveform(request.params.sound_id);
+    if (waveform === null) throw new HttpError(404, "Sound not found");
+    return waveform;
+  });
+
   app.patch<IdParams>("/api/sounds/:sound_id", async (request) => {
     const parsed = soundPatchSchema.parse(request.body);
     const patch: UpdateSoundPatch = {

@@ -30,6 +30,7 @@ import { SoundDetailPanel } from "@/components/sound-detail-panel";
 import { VoiceDetailPanel } from "@/components/voice-detail-panel";
 import { ModelDetailPanel } from "@/components/model-detail-panel";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import { Skeleton } from "@/components/ui/skeleton";
 import { PLAYER_DOCK_HEIGHT_PX } from "@/components/player-dock";
 import { usePlayerStore } from "@/lib/player-store";
 import { useCapabilities } from "@/lib/queries";
@@ -75,6 +76,24 @@ const queryClient = new QueryClient({
 /** Every route change starts scrolled to the top, matching normal browser
  *  navigation — without this, switching pages (e.g. via the sidebar) kept
  *  whatever scroll position the previous, longer page had left behind. */
+/** What a page shows while its chunk is still arriving.
+ *
+ *  The shell around it is already there — sidebar, header, the panel frame —
+ *  so an empty fallback reads as a broken page rather than a slow one: the
+ *  window looks like it loaded and has nothing in it. Three grey blocks say
+ *  "this is loading" without pretending to know what the page will look like.
+ *  Static, no layout measurement, so it costs nothing on the fast path. */
+function PageFallback() {
+  return (
+    <div className="mx-auto w-full max-w-3xl space-y-3 pt-1" aria-busy="true">
+      <Skeleton className="h-4 w-32" />
+      <Skeleton className="h-8 w-64" />
+      <Skeleton className="h-20 w-full" />
+      <Skeleton className="h-40 w-full" />
+    </div>
+  );
+}
+
 function ScrollToTop() {
   const { pathname } = useLocation();
   useEffect(() => {
@@ -200,7 +219,7 @@ function AppShellReady() {
               : "w-full flex-1 px-6 py-6 [&_p]:max-w-prose"
           }
         >
-          <Suspense fallback={null}>
+          <Suspense fallback={<PageFallback />}>
           <Routes>
             {/* The default landing page — a dashboard of quick actions,
                 recent sounds and projects — rather than dropping straight

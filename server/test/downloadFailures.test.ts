@@ -61,7 +61,11 @@ describe("DownloadFailureStore", () => {
     const store = new DownloadFailureStore(path);
     expect(store.get(MODEL)).toBeNull();
     store.record(MODEL, buildFailure("boom"));
-    expect(JSON.parse(await readFile(path, "utf8")).models[MODEL].title).toBe("boom");
+    // The file is rewritten with what the card needs: the sentence it shows
+    // (translatable) and the engine's own words under Details.
+    const persisted = JSON.parse(await readFile(path, "utf8")).models[MODEL];
+    expect(persisted.title).toBe("Something went wrong");
+    expect(persisted.detail).toBe("boom");
   });
 
   it("drops entries that are not failures", async () => {

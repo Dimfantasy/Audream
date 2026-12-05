@@ -2027,6 +2027,16 @@ export class Database {
       | undefined;
     if (row === undefined) return null;
     const sound = rowToSound(row, this.tagsFor([soundId]).get(soundId) ?? []);
+    // An extension composes no score of its own — the engine resumes from the
+    // parent's codec frames — so it borrows the one it was extended from. Read
+    // here rather than copied at generation time, so takes made before that
+    // rule existed show a score too; the panel labels it as inherited.
+    if (!sound.score && sound.edit === "extend" && sound.parent_id) {
+      const parent = this.prep(`SELECT score FROM sounds WHERE id=?`).get(sound.parent_id) as
+        | { score: string | null }
+        | undefined;
+      if (parent?.score) sound.score = parent.score;
+    }
     // Part-scores belong to the detail read only: a list row that carried them
     // would ship every take's notation on every page of the library.
     sound.scores = this.listSoundScores(soundId);

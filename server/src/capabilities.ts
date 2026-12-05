@@ -276,6 +276,9 @@ export const UNGUARDED_ROUTES: readonly string[] = [
   "POST /api/sounds/upload",
   "POST /api/sounds/merge",
   "GET /api/sounds/:sound_id",
+  // The drawn waveform is a summary of the sound the caller can already fetch,
+  // so it opens with the rest of the library read.
+  "GET /api/sounds/:sound_id/waveform",
   "PATCH /api/sounds/:sound_id",
   "DELETE /api/sounds/:sound_id",
   "POST /api/sounds/:sound_id/edit",

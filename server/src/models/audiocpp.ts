@@ -1739,7 +1739,7 @@ export class AudioCppModel {
       info.local_dir = this.localDir;
       if (!downloaded) {
         info.local_error =
-          `这个模型连接的是外面的目录（${this.localDir}），现在在里面找不到需要的权重文件。` +
+          `这个模型连接的是外面的位置（${this.localDir}），现在在那里找不到需要的权重文件。` +
           `去 设置 → 存储位置 → 本地模型 点「重连」查一下：目录可能被移动、改名，或者那块盘没挂上。`;
       }
     }
@@ -1861,6 +1861,16 @@ export class AudioCppModel {
         return null;
       }
     }
+    // A connected outside *file* — one GGUF the user already had, from another
+    // app's models folder — is the whole answer: there is no folder to walk and
+    // no name to match, because the user pointed at the bytes.
+    if (this.localDir) {
+      try {
+        if ((await stat(this.localDir)).isFile()) return this.localDir;
+      } catch {
+        // Gone: fall through, so the walk below reports "not downloaded".
+      }
+    }
     const root = this.weightsDir();
     if (this.spec.weights_layout === "directory") {
       // A package precision lives in its own folder, complete on its own: the
@@ -1937,7 +1947,7 @@ export class AudioCppModel {
     // cannot happen.
     if (this.localDir) {
       throw new ModelError(
-        `这个模型连接的是外面的目录（${this.localDir}），不用下载。` +
+        `这个模型连接的是外面的位置（${this.localDir}），不用下载。` +
           `如果目录里的文件不对，去 设置 → 存储位置 → 本地模型 点「重连」，` +
           `或者「断开」之后改成 Audream 自己下载。`,
       );

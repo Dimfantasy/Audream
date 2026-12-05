@@ -543,6 +543,10 @@ export function GenerateComposer({
                         type="button"
                         aria-current={e.id === settings.modelId}
                         onClick={() => {
+                          // The store drops the previous family's request
+                          // options on a model change: a 演绎 preset or a
+                          // voice written for one model means something else
+                          // (or nothing) in the next. See `patchSettings`.
                           onChange({ modelId: e.id });
                           setModelsOpen(false);
                         }}

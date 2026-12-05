@@ -1,6 +1,6 @@
 {
   "name": "audream-monorepo",
-  "version": "0.6.6",
+  "version": "0.6.7",
   "private": true,
   "description": "Open-source AI sound effects, music and text-to-speech that run on your own machine, with an MCP server for coding agents",
   "license": "MIT",

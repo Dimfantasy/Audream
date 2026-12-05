@@ -10,7 +10,7 @@
  *   node scripts/version.mjs notes [X.Y.Z]      print that release's changelog
  *                                               section (default: current version)
  *
- * The files: the root, app, server and site package.json, both entries'
+ * The files: the root, app and server package.json, both entries'
  * mirrors in package-lock.json, src-tauri/tauri.conf.json, src-tauri/Cargo.toml
  * and its Cargo.lock entry, and server.json (the MCP Registry entry: its
  * version and the Docker image tag it points at). Edits are textual so formatting and key order stay
@@ -25,7 +25,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = join(fileURLToPath(import.meta.url), "..", "..");
 const PLAIN = /^\d+\.\d+\.\d+$/;
-const WORKSPACES = ["", "app", "server", "site"];
+const WORKSPACES = ["", "app", "server"];
 
 const read = (rel) => readFileSync(join(ROOT, rel), "utf8");
 const write = (rel, text) => writeFileSync(join(ROOT, rel), text);

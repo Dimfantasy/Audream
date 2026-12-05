@@ -1,6 +1,6 @@
 {
   "name": "@audream/server",
-  "version": "0.6.6",
+  "version": "0.6.7",
   "private": true,
   "type": "module",
   "description": "Audream backend: HTTP API + MCP server driving audio.cpp",

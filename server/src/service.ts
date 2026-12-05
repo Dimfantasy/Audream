@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import * as dsp from "./audio/dsp.js";
 import { filmArgs, findFfmpeg, runFfmpeg } from "./audio/ffmpeg.js";
@@ -346,6 +346,27 @@ const DEFAULT_STORY_TITLE = "Untitled story";
  *  fourth transcription is refused before it runs, not after. */
 const MAX_PART_SCORES = 3;
 
+/**
+ * How many peak values the cached detail waveform holds.
+ *
+ * The row peaks are 256, which is right for a 32px strip and blocky across a
+ * 1200px page (wavesurfer draws 2px bars with 1px gaps, so a wide page wants
+ * ~400). 2048 is four times that: enough that a maximised window still has
+ * more peaks than bars, and small enough that the cache file is ~25 KB.
+ */
+const WAVEFORM_BUCKETS = 2048;
+
+/** One take's cached waveform on disk. `size` and `mtime_ms` are the audio it
+ *  was measured from, so a replaced file is not drawn from an old picture. */
+interface CachedWaveform {
+  version?: number;
+  buckets?: number;
+  size?: number;
+  mtime_ms?: number;
+  duration_s?: number;
+  peaks?: number[];
+}
+
 /** Second-rounded seconds, for the ranges stored with a section score. */
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
@@ -358,20 +379,28 @@ function round2(value: number): number {
  * Fish Audio says so outright ("BreezeTTS clone requires reference_text" is its
  * sibling in spirit); BreezeTTS 2 refuses a cloning read without it, and
  * FireRedTTS3 quietly degrades — measured 2026-11-29: without the transcript it
- * emitted a fixed 2.56 s fragment regardless of the words. The transcript comes
- * from the voice's own clips (Voice Lab → Edit voice), which is the only place
- * that knows what was actually said in them.
+ * emitted a fixed 2.56 s fragment regardless of the words. OmniVoice's native
+ * clone is explicit too: "OmniVoice native voice clone currently requires
+ * reference_text when reference audio is provided" (audio.cpp 0.9.7). The
+ * transcript comes from the voice's own clips (Voice Lab → Edit voice), which
+ * is the only place that knows what was actually said in them.
  *
  * `qwen3_tts` is deliberately not in here: it *can* clone from the speaker
  * embedding alone, so it has its own branch below instead of a hard refusal.
  */
-const REFERENCE_TEXT_FAMILIES = new Set(["fish_audio", "breeze_tts", "fireredtts3"]);
+const REFERENCE_TEXT_FAMILIES = new Set([
+  "fish_audio",
+  "breeze_tts",
+  "fireredtts3",
+  "omnivoice",
+]);
 
 /** What to call those families when the message has to name one. */
 const FAMILY_LABEL: Record<string, string> = {
   fish_audio: "Fish Audio",
   breeze_tts: "BreezeTTS",
   fireredtts3: "FireRedTTS3",
+  omnivoice: "OmniVoice",
 };
 
 /**
@@ -1652,7 +1681,14 @@ export class AudreamService {
           negative_prompt: req.negative_prompt ?? null,
           lyrics: info.supports.lyrics ? req.lyrics ?? null : null,
           track_name: info.supports.lyrics ? req.track_name ?? null : null,
-          score: nativeRun ? generated.score ?? null : null,
+          // An extended take inherits the score of the one it continues: the
+          // engine resumes from the parent's codec frames and writes no new
+          // score, so without this the detail panel showed an empty score sheet
+          // for every continuation of a yue2 song. The panel labels it as
+          // inherited — it covers the parent's bars, not the extended ones.
+          score: nativeRun
+            ? generated.score ?? (nativeExtend ? (source?.score ?? null) : null)
+            : null,
           engine,
           edit: req.edit ?? null,
           edit_options: req.edit ? req.edit_options ?? null : null,
@@ -1861,8 +1897,12 @@ export class AudreamService {
     // be left behind with nothing left to name it.
     const video = this.db.getStoryVideo(storyId);
     for (const filename of this.db.deleteStory(storyId, deleteSounds)) {
+      const stem = filename.replace(/\.[^.]*$/, "");
       await unlinkQuiet(join(this.config.paths.sounds, filename));
-      await unlinkQuiet(join(this.config.paths.cache, `${filename.replace(/\.[^.]*$/, "")}.mp3`));
+      await unlinkQuiet(join(this.config.paths.cache, `${stem}.mp3`));
+      // Files are named after their sound, so the stem is the id the cached
+      // waveform is keyed by. Deleting a story with its sounds takes those too.
+      await unlinkQuiet(this.waveformPath(stem));
     }
     if (video !== null) await this.removeVideoFiles(video);
     return true;
@@ -3101,7 +3141,97 @@ export class AudreamService {
     const stem = filename.replace(/\.[^.]*$/, "");
     await unlinkQuiet(join(this.config.paths.sounds, filename));
     await unlinkQuiet(join(this.config.paths.cache, `${stem}.mp3`));
+    // The drawn waveform belongs to this take and to nothing else: drop it in
+    // the same step, or the cache slowly fills with pictures of deleted audio.
+    await unlinkQuiet(this.waveformPath(soundId));
     return true;
+  }
+
+  /** Where one take's cached waveform lives. `<cache>/waveforms/<id>.json` and
+   *  not a file beside the audio: the audio directory is the library, and a
+   *  second file per take there would be one more thing to explain. */
+  private waveformPath(soundId: string): string {
+    return join(this.config.paths.cache, "waveforms", `${soundId}.json`);
+  }
+
+  /**
+   * The waveform the detail view draws, at more resolution than the 256 values
+   * every row carries.
+   *
+   * A picture of a take never changes once the audio exists, so the expensive
+   * half — decoding 50 MB of PCM — is done once per take and kept on disk.
+   * Every later open (another window, another browser, a reload) reads a small
+   * JSON file instead of fetching and decoding the audio, which is what the
+   * detail panel used to do on every visit.
+   *
+   * The cache names the file it was made from — byte size and mtime — so a
+   * take whose audio was replaced is measured again rather than drawn from the
+   * old picture. `deleteSound` removes it with the take, and it holds nothing
+   * the library does not: it is a summary of a file the user already has.
+   */
+  async soundWaveform(
+    soundId: string,
+    buckets = WAVEFORM_BUCKETS,
+  ): Promise<{ peaks: number[]; duration_s: number } | null> {
+    const sound = this.db.getSound(soundId);
+    if (sound === null) return null;
+    const file = join(this.config.paths.sounds, basename(sound.file));
+    const info = await stat(file).catch(() => null);
+    const cachePath = this.waveformPath(soundId);
+    // Read the cache before looking at the file: a picture measured from this
+    // audio is still the right picture when the audio has moved or been
+    // cleaned up, and there is nothing left to measure in that case.
+    let cached: CachedWaveform | null = null;
+    try {
+      cached = JSON.parse(await readFile(cachePath, "utf8")) as CachedWaveform;
+    } catch {
+      // No cache yet, or one written by an older shape: measure it.
+    }
+    if (cached?.version === 1 && (cached.buckets ?? 0) >= buckets && cached.peaks?.length) {
+      const sameFile =
+        info !== null &&
+        cached.size === info.size &&
+        cached.mtime_ms === Math.round(info.mtimeMs);
+      if (sameFile || info === null) {
+        return { peaks: cached.peaks, duration_s: cached.duration_s ?? sound.duration_s };
+      }
+    }
+    if (info === null) {
+      // Listed but not on disk, and never measured: the row's own peaks are
+      // still a waveform.
+      return { peaks: sound.peaks, duration_s: sound.duration_s };
+    }
+    let peaks: number[];
+    let duration = sound.duration_s;
+    try {
+      const { audio, sampleRate } = dsp.readWav(file);
+      peaks = dsp.computePeaks(audio, buckets);
+      const samples = audio[0]?.length ?? 0;
+      if (samples > 0 && sampleRate > 0) duration = samples / sampleRate;
+    } catch {
+      // Not a WAV this module can read (an imported MP3, say). Hand back the
+      // coarse peaks the row already has: a blockier picture beats a failure.
+      return { peaks: sound.peaks, duration_s: sound.duration_s };
+    }
+    try {
+      await mkdir(dirname(cachePath), { recursive: true });
+      const tmp = `${cachePath}.${randomUUID()}.tmp`;
+      await writeFile(
+        tmp,
+        JSON.stringify({
+          version: 1,
+          buckets,
+          size: info.size,
+          mtime_ms: Math.round(info.mtimeMs),
+          duration_s: duration,
+          peaks,
+        }),
+      );
+      await rename(tmp, cachePath);
+    } catch {
+      // A cache that cannot be written still answers this request.
+    }
+    return { peaks, duration_s: duration };
   }
 
   /**

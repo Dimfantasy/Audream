@@ -6,6 +6,19 @@ to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.7] - 2026-12-05
+
+### Added
+- **Another app's models can be connected in place.** `Connect local model` now recognises loose weight files by name — the precision suffix (`bf16`/`f16`/`q8_0`) does not matter — and runs the engine on that exact file, so a model downloaded elsewhere is not fetched a second time.
+
+### Fixed
+- **The waveform no longer downloads the audio to draw itself.** The first frame comes from the peaks the library already carries, the detail view uses a 2048-point waveform the server measures once per take, and deleting the take deletes its cache.
+- **Errors follow the interface's language.** A failure the app does not recognise gets a sentence it can translate, with the engine's own words one click down under Details; twenty-eight more server messages have Chinese entries, and English mode still shows the original text.
+- **Switching models starts clean.** A model change used to carry the previous family's parameters — a delivery instruction, an emotion — onto the next model; they now reset with it.
+- **A page whose code is still loading shows a skeleton** instead of an empty frame, so a slow page no longer looks like a page with nothing on it.
+- **A folder with no recognisable model says why**, instead of opening an empty dialog.
+- **An extended yue2 take inherits the score it was extended from**, labelled as continuing the original.
+
 ## [0.6.6] - 2026-12-04
 
 ### Changed
@@ -471,7 +484,9 @@ Initial public release, MIT-licensed. Everything below is new.
   `SOUNDBOX_ALLOWED_HOSTS`), and requires JSON or an `X-Soundbox` header on
   mutating API requests.
 
-[Unreleased]: https://github.com/Dimfantasy/Audream/compare/v0.6.6...HEAD
+[Unreleased]: https://github.com/Dimfantasy/Audream/compare/v0.6.8...HEAD
+[0.6.8]: https://github.com/Dimfantasy/Audream/compare/v0.6.7...v0.6.8
+[0.6.7]: https://github.com/Dimfantasy/Audream/compare/v0.6.6...v0.6.7
 [0.6.6]: https://github.com/Dimfantasy/Audream/compare/v0.6.5...v0.6.6
 [0.6.5]: https://github.com/Dimfantasy/Audream/compare/v0.6.4...v0.6.5
 [0.6.4]: https://github.com/HamSanders/soundbox/compare/v0.6.3...v0.6.4

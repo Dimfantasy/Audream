@@ -1961,6 +1961,18 @@ export interface SoundsPage {
   total: number;
 }
 
+/**
+ * What `/api/sounds/:id/waveform` answers with.
+ *
+ * `peaks` is normalised to [0,1] like `Sound.peaks`, only denser (2048 values
+ * rather than 256), and `duration_s` is measured from the samples themselves —
+ * that is the duration the picture was drawn against, so the two always agree.
+ */
+export interface SoundWaveform {
+  peaks: number[];
+  duration_s: number;
+}
+
 export interface SoundQuery {
   limit?: number;
   offset?: number;
@@ -2342,9 +2354,12 @@ export interface AudioCppRelease {
 export interface LocalModelCandidate {
   model_id: string;
   name: string;
-  /** What to save: the folder picked, or the matching subfolder when a whole
-   *  models root was picked. */
+  /** What to save: the folder picked, the matching subfolder when a whole
+   *  models root was picked, or the GGUF file itself when the folder holds
+   *  loose weights (another app's models directory). */
   dir: string;
+  /** `file` when `dir` is one weights file rather than a package folder. */
+  kind: "dir" | "file";
   /** False when the folder name matched but the files the model needs are
    *  missing — connectable, but it would not run until they are there. */
   complete: boolean;
@@ -2437,6 +2452,9 @@ export interface AudreamApi {
   ): Unsubscribe;
   listSounds(query?: SoundQuery): Promise<SoundsPage>;
   getSound(id: string): Promise<Sound>;
+  /** A take's waveform at drawing resolution, measured once and cached by the
+   *  server; see `soundWaveform` there. */
+  getSoundWaveform(id: string): Promise<SoundWaveform>;
   updateSound(id: string, patch: SoundPatch): Promise<Sound>;
   deleteSound(id: string): Promise<void>;
   /** Non-destructive: always returns a new derived sound rather than
@@ -3092,6 +3110,9 @@ export const httpApi: AudreamApi = {
     request<SoundsPage>(`/api/sounds${qs(query as Record<string, unknown>)}`),
 
   getSound: (id) => request<Sound>(`/api/sounds/${encodeURIComponent(id)}`),
+
+  getSoundWaveform: (id) =>
+    request<SoundWaveform>(`/api/sounds/${encodeURIComponent(id)}/waveform`),
 
   updateSound: (id, patch) =>
     request<Sound>(`/api/sounds/${encodeURIComponent(id)}`, {

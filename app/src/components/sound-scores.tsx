@@ -170,7 +170,12 @@ export function SoundScores({
               {actions(sound.score, sound.name)}
             </div>
           </div>
-          <ScoreView score={sound.score} compact />
+          {sound.edit === "extend" && (
+            <p className="text-muted-foreground mt-1 text-[11px] leading-snug">
+              Continues the score of the take it was extended from — the extension adds no new
+              bars.
+            </p>
+          )}          <ScoreView score={sound.score} compact />
         </div>
       )}
 

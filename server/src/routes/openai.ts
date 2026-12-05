@@ -121,6 +121,10 @@ export function openAiError(
 /** What to say about a failure: the taxonomy's title and hint when it has
  *  them (failure.ts), otherwise the raw text. */
 export function failureMessage(failure: Failure): string {
+  // An unclassified failure has no summary worth handing a program: the UI
+  // card says "Something went wrong" and keeps the engine's words under
+  // Details, but an API caller needs the text that says what broke.
+  if (!failure.topic) return failure.detail || failure.title;
   if (!failure.hint) return failure.detail || failure.title;
   return `${failure.title}. ${failure.hint}`;
 }

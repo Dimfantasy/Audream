@@ -60,11 +60,13 @@ describe("buildFailure", () => {
     expect(f.terminal).toBe(false);
   });
 
-  it("still describes an unclassified error", () => {
+  it("keeps an unclassified error's own words under Details, not in the title", () => {
     const f = buildFailure(new Error("Something odd\nsecond line"));
     expect(f.topic).toBeNull();
-    expect(f.title).toBe("Something odd");
-    expect(f.hint).toBeNull();
+    // The card is read in the interface's language; the engine's sentence is
+    // English, so it stays under Details instead of being the first thing read.
+    expect(f.title).toBe("Something went wrong");
+    expect(f.hint).toMatch(/Details/);
     expect(f.fixes).toEqual([]);
     expect(f.detail).toBe("Something odd\nsecond line");
   });

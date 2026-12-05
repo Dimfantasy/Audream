@@ -557,7 +557,10 @@ export type FailureTopic =
   | "timeout"
   | "no_audio"
   | "no_source_stream"
-  | "queue_full";
+  | "queue_full"
+  | "voice_transcript_missing"
+  | "instruct_rejected"
+  | "engine_refused";
 
 /** One way out of a failure: a label that states its effect and an app route. */
 export interface FailureFix {

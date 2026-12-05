@@ -227,6 +227,46 @@ const RULES: Rule[] = [
     fixes: [FIX.activity],
     terminal: false,
   },
+  {
+    topic: "voice_transcript_missing",
+    // Fish Audio, BreezeTTS, FireRedTTS3 and OmniVoice all refuse — or quietly
+    // degrade — when a cloned voice's reference clip arrives without its
+    // transcript. The remedy is not a retry: the words have to be entered once.
+    all: [/requires reference_text|needs a Reference Transcript/i],
+    title: "This voice has no reference transcript",
+    hint:
+      "A cloned voice is read from its reference clip, and these models also need " +
+      "the words spoken in that clip — without them the engine refuses the read. " +
+      "Open the voice in the voice library, edit it, and type exactly what the " +
+      "reference clip says. Nothing else about the voice changes.",
+    fixes: [],
+    terminal: true,
+  },
+  {
+    topic: "instruct_rejected",
+    // audio.cpp parses `instruct` against a per-family list and names every word
+    // it did not know: OmniVoice's is a closed vocabulary, so a sentence written
+    // for another family fails here.
+    all: [/unsupported .{0,40}instruct items|conflicting .{0,40}instruct items/i],
+    title: "The model does not take this delivery instruction",
+    hint:
+      "This family reads the delivery instruction as words from its own list, " +
+      "not as a sentence. Pick from the card's own choices instead of typing a " +
+      "phrase written for another model.",
+    fixes: [],
+    terminal: true,
+  },
+  {
+    topic: "engine_refused",
+    all: [/could not run this request/i],
+    title: "audio.cpp refused this request",
+    hint:
+      "The engine read the request and said no, naming what it did not accept. " +
+      "Its own words are under Details — usually a value a model does not take, or " +
+      "a file it expects that is not there.",
+    fixes: [],
+    terminal: false,
+  },
 ];
 
 // eslint-disable-next-line no-control-regex
@@ -256,24 +296,25 @@ export function classify(exc: unknown): FailureTopic | null {
 }
 
 /** The structured failure for anything thrown. Unclassified errors still get
- *  a card: the first line of the message as the title, no hint, and the whole
- *  text under Details, so nothing is ever less than it was. */
+ *  a card, but not the raw engine text as its title: the engine answers in
+ *  English, and a Chinese interface that opens with a paragraph of it reads as
+ *  broken. The title says what happened in words the interface can translate,
+ *  and the engine's own sentence stays under Details, where it is still one
+ *  click away. */
 export function buildFailure(exc: unknown, opts: { stage?: string | null } = {}): Failure {
   const detail = failureText(exc) || (exc instanceof Error ? exc.name : "Unknown error");
   const topic = classify(detail);
   const rule = topic ? RULES.find((r) => r.topic === topic)! : null;
   return {
     topic,
-    title: rule ? rule.title : firstLine(detail),
-    hint: rule ? rule.hint : null,
+    title: rule ? rule.title : "Something went wrong",
+    hint: rule
+      ? rule.hint
+      : "The engine's own words are under Details. They are not translated, so a " +
+        "report can be read by whoever fixes it.",
     fixes: rule ? rule.fixes.slice(0, 2) : [],
     terminal: rule ? rule.terminal : false,
     stage: opts.stage ?? null,
     detail,
   };
-}
-
-function firstLine(text: string): string {
-  const line = text.split(/\r?\n/, 1)[0]?.trim() ?? "";
-  return line.length > 160 ? `${line.slice(0, 157)}…` : line || "Something went wrong";
 }

@@ -78,6 +78,7 @@ import {
   type SoundProcessPreview,
   type SoundPatch,
   type SoundQuery,
+  type SoundWaveform,
   type SoundsPage,
   type SpeakRequest,
   type StemSelection,
@@ -103,6 +104,9 @@ export const qk = {
   lora: ["lora"] as const,
   sounds: (query: SoundQuery) => ["sounds", query] as const,
   sound: (id: string) => ["sound", id] as const,
+  /** Separate from `sound`: a list row already carries the coarse peaks, and
+   *  this is the heavier picture only the detail view asks for. */
+  soundWaveform: (id: string) => ["sound", id, "waveform"] as const,
   tags: ["tags"] as const,
   sessions: ["sessions"] as const,
   session: (id: string) => ["session", id] as const,
@@ -925,6 +929,26 @@ export function useSound(id: string | null): UseQueryResult<Sound> {
     queryKey: qk.sound(id ?? ""),
     queryFn: () => api.getSound(id as string),
     enabled: Boolean(id),
+  });
+}
+
+/**
+ * The take's waveform at drawing resolution.
+ *
+ * A picture never changes once the audio exists, so it is cached for as long as
+ * the tab lives and never refetched on focus: the server keeps the expensive
+ * half (decoding the file) and this keeps the answer. `retry: false` because a
+ * failure here is not worth a second request — the caller draws the row's own
+ * peaks instead.
+ */
+export function useSoundWaveform(id: string | null): UseQueryResult<SoundWaveform> {
+  return useQuery({
+    queryKey: qk.soundWaveform(id ?? ""),
+    queryFn: () => api.getSoundWaveform(id as string),
+    enabled: Boolean(id),
+    staleTime: Infinity,
+    gcTime: 30 * 60_000,
+    retry: false,
   });
 }
 

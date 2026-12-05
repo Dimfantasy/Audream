@@ -32,6 +32,7 @@ import {
 } from "@/lib/icons";
 
 import { Button } from "@/components/ui/button";
+import { PeakWave } from "@/components/peak-wave";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   DEFAULT_REPAINT,
@@ -42,7 +43,7 @@ import { Separator } from "@/components/ui/separator";
 import { SoundProcessDialog } from "@/components/sound-process-dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatClock, formatDuration } from "@/lib/format";
-import { useModels, useRepaintSound } from "@/lib/queries";
+import { useModels, useRepaintSound, useSoundWaveform } from "@/lib/queries";
 import { useJobStream } from "@/hooks/use-job-stream";
 import { usePlayerStore } from "@/lib/player-store";
 import { playbackLevel, usePlaybackPrefs } from "@/lib/playback-prefs";
@@ -157,12 +158,20 @@ export function SoundEditor({
   const [selection, setSelection] = useState<Selection>(null);
   const [loop, setLoop] = useState(false);
   const [failed, setFailed] = useState(false);
+  /** True once wavesurfer has fetched the audio and drawn its own wave; until
+   *  then `PeakWave` shows the precomputed peaks instead of an empty box. */
+  const [waveReady, setWaveReady] = useState(false);
   const { resolvedTheme } = useTheme();
   const palette = useUiPrefs((s) => s.palette);
 
   const navigate = useNavigate();
   const repaint = useRepaintSound();
   const { data: models } = useModels();
+  /** The same picture, at 2048 peaks rather than the 256 in the row: the
+   *  server measures it once per take and keeps it on disk, so this costs one
+   *  small request and nothing after that. Optional — the row's peaks are
+   *  already enough to draw. */
+  const waveform = useSoundWaveform(sound.id);
   const playingId = usePlayerStore((s) => s.playingId);
   const claim = usePlayerStore((s) => s.play);
   const release = usePlayerStore((s) => s.stop);
@@ -251,9 +260,6 @@ export function SoundEditor({
       barGap: 1,
       barRadius: 2,
       normalize: true,
-      peaks: [sound.peaks],
-      duration: sound.duration_s,
-      url: sound.file,
       plugins: [
         regions,
         TimelinePlugin.create({
@@ -267,6 +273,25 @@ export function SoundEditor({
     // The app's level (the dock's slider), set after creation because
     // WaveSurfer takes it as a call rather than an option.
     ws.setVolume(playbackLevel());
+
+    /**
+     * Draw from the peaks the take already carries, and let the media element
+     * stream the file.
+     *
+     * Handing wavesurfer a `url` alone makes it download the *whole* file and
+     * decode it before it draws anything — a 56 MB take is a second or two of
+     * nothing, and a bigger one used to stay blank. Peaks plus a duration take
+     * the decode out of the path entirely; the source is still set on the
+     * media element, so playback streams instead of waiting for a blob.
+     */
+    void ws.load(sound.file, [sound.peaks], sound.duration_s).catch((err: unknown) => {
+      // A load that a newer one replaced is not a failure: it happens whenever
+      // this effect re-runs with a refetched sound, and the instance that
+      // replaced it is already drawing. Only a real error disables the player —
+      // reporting the abort painted "音频不可用" over a perfectly good take.
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      setFailed(true);
+    });
 
     // Drag on empty waveform = new selection. Only one selection at a time,
     // like every editor: a new drag replaces the previous region.
@@ -293,6 +318,7 @@ export function SoundEditor({
 
     ws.on("play", () => setIsPlaying(true));
     ws.on("pause", () => setIsPlaying(false));
+    ws.on("ready", () => setWaveReady(true));
     ws.on("finish", () => {
       setIsPlaying(false);
       release(sound.id);
@@ -324,6 +350,24 @@ export function SoundEditor({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sound.id, sound.file, sound.duration_s, sound.peaks, release]);
+
+  /**
+   * Swap the coarse picture for the detailed one once it arrives.
+   *
+   * `setOptions` with peaks and a duration replaces the buffer the renderer
+   * draws from, so this repaints without touching the media element — playback
+   * and the playhead carry on where they were. Until then the 256 peaks are on
+   * screen, which is why nothing here waits.
+   */
+  useEffect(() => {
+    const ws = wsRef.current;
+    const peaks = waveform.data?.peaks;
+    if (!ws || !peaks?.length) return;
+    ws.setOptions({
+      peaks: [peaks],
+      duration: waveform.data?.duration_s ?? sound.duration_s,
+    });
+  }, [waveform.data, sound.duration_s]);
 
   useEffect(() => {
     const ws = wsRef.current;
@@ -444,12 +488,25 @@ export function SoundEditor({
       }}
     >
       {/* Waveform + ruler */}
-      <div
-        ref={containerRef}
-        className={cn("w-full cursor-text transition-opacity", failed && "opacity-40")}
-        aria-hidden="true"
-      />
-      {failed && <p className="text-muted-foreground mt-1 text-xs">Audio unavailable</p>}
+      <div className="relative">
+        {/* Drawn from the peaks on the first frame. wavesurfer only paints after
+            it has downloaded the whole file, which for a long take is a visible
+            pause and, on a failed fetch, nothing at all. */}
+        <PeakWave
+          peaks={sound.peaks}
+          height={120}
+          progress={sound.duration_s > 0 ? Math.min(1, currentTime / sound.duration_s) : 0}
+          className={cn(
+            "pointer-events-none absolute inset-x-0 top-0 transition-opacity",
+            waveReady && "opacity-0",
+          )}
+        />
+        <div
+          ref={containerRef}
+          className={cn("relative w-full cursor-text transition-opacity", failed && "opacity-40")}
+          aria-hidden="true"
+        />
+      </div>      {failed && <p className="text-muted-foreground mt-1 text-xs">Audio unavailable</p>}
 
       {/* Transport + readout */}
       <div className="mt-3 flex flex-wrap items-center gap-2">

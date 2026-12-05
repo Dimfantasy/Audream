@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 设置 → 模型与引擎 → 本地模型.
  *
  * A model can live somewhere Audream does not manage: inside another
@@ -205,10 +205,21 @@ export function LocalModelsCard({ settings }: { settings: Settings }) {
           setNote(null);
           probe.mutate(path, {
             onSuccess: (result) => {
+              // Nothing recognised: say so where the user is looking. The dialog
+              // would open with an empty list and a 取消 button, which reads as
+              // "stuck" — the explanation went to the card behind it.
+              if (result.candidates.length === 0) {
+                const detail = result.note ?? "这个文件夹里没有认出来的模型。";
+                setNote({ ok: false, detail });
+                toast.error("没有认出可以连接的模型", { description: detail });
+                return;
+              }
               setProbeResult(result);
-              if (result.candidates.length === 0) setNote({ ok: false, detail: result.note ?? "" });
             },
-            onError: (error) => setNote({ ok: false, detail: error.message }),
+            onError: (error) => {
+              setNote({ ok: false, detail: error.message });
+              toast.error("读取这个文件夹失败", { description: error.message });
+            },
           });
         }}
       />
@@ -223,7 +234,14 @@ export function LocalModelsCard({ settings }: { settings: Settings }) {
             {(probeResult?.candidates ?? []).map((candidate) => (
               <li key={`${candidate.model_id}-${candidate.dir}`} className="flex items-center gap-2 px-3 py-2">
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-sm">{candidate.name}</span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="truncate text-sm">{candidate.name}</span>
+                    {candidate.kind === "file" && (
+                      <span className="text-muted-foreground shrink-0 rounded bg-muted px-1 text-[10px]">
+                        单个文件
+                      </span>
+                    )}
+                  </span>
                   <span className="readout text-muted-foreground truncate text-xs" title={candidate.dir}>
                     {candidate.dir}
                   </span>

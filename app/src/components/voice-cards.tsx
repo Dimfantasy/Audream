@@ -61,6 +61,12 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import type { Model, ModelParam } from "@/lib/api";
+import {
+  formatOmniInstruct,
+  OMNIVOICE_INSTRUCT_GROUPS,
+  parseOmniInstruct,
+  type InstructGroup,
+} from "@/lib/omnivoice";
 import type { ComposerSettings } from "@/lib/session-store";
 
 interface CardProps {
@@ -388,6 +394,13 @@ function DeliveryBody({
           that card rather than behind the speed and language rows. */}
       {speed && <SpeedRow model={model} param={speed} options={options} onChange={onChange} disabled={disabled} />}
 
+      {/* OmniVoice reads `instruct` as words from a closed list, not as prose:
+          its own picker, one value per group, so nothing typed for another
+          family can reach it as an unknown item. */}
+      {model.family === "omnivoice" && (
+        <OmniInstructPicks options={options} onChange={onChange} disabled={disabled} />
+      )}
+
       {lang && (
         <label className="flex items-center justify-between gap-2 text-xs">
           <span className="text-muted-foreground">语种</span>
@@ -489,9 +502,78 @@ function DeliveryBody({
   );
 }
 
+/**
+ * OmniVoice's 演绎 controls.
+ *
+ * One row per group the engine knows (gender, age, pitch, accent or dialect,
+ * whisper), each a single choice. It writes the same `instruct` key every other
+ * family uses, but never a sentence: the loader rejects anything outside its
+ * list by name, which is exactly what a "语速偏快" written for BreezeTTS did.
+ * Words it would reject — a value left over from another family — are shown as
+ * ignored instead of being sent and failing the read.
+ */
+function OmniInstructPicks({
+  options,
+  onChange,
+  disabled,
+}: {
+  options: Record<string, string>;
+  onChange: CardProps["onChange"];
+  disabled?: boolean;
+}) {
+  const { picks, unknown } = parseOmniInstruct(options.instruct);
+  const choose = (group: InstructGroup["key"], value: string) => {
+    const next = { ...picks };
+    if (next[group] === value) delete next[group];
+    else next[group] = value;
+    put(options, onChange, { instruct: formatOmniInstruct(next) || null });
+  };
+  return (
+    <div className="space-y-1.5">
+      {OMNIVOICE_INSTRUCT_GROUPS.map((group) => (
+        <div key={group.key} className="flex items-start gap-2">
+          <span className="text-muted-foreground w-7 shrink-0 pt-1 text-[11px]">{group.label}</span>
+          <div className="flex flex-wrap gap-1" role="group" aria-label={group.label}>
+            {group.options.map((option) => {
+              const active = picks[group.key] === option.value;
+              return (
+                <Button
+                  key={option.value}
+                  type="button"
+                  size="sm"
+                  variant={active ? "secondary" : "outline"}
+                  aria-pressed={active}
+                  disabled={disabled}
+                  className="h-6 px-1.5 text-[11px]"
+                  onClick={() => choose(group.key, option.value)}
+                >
+                  {option.label}
+                </Button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      {unknown.length > 0 && (
+        <div className="space-y-0.5">
+          <p className="text-warn text-[11px] leading-snug">
+            OmniVoice 不认这段指令里的这些词（已经不会发给模型）：
+          </p>
+          <p className="readout text-warn text-[11px] leading-snug">{unknown.join("、")}</p>
+          <p className="text-muted-foreground/80 text-[11px] leading-snug">
+            上面点选的才是它认的词。
+          </p>
+        </div>
+      )}
+      <p className="text-muted-foreground/80 text-[11px] leading-snug">
+        OmniVoice 只认这几类词，每组选一个；口音和方言不能同时用。
+      </p>
+    </div>
+  );
+}
+
 /** The language choices audio.cpp offers, with names a person reads. Anything
- *  the family lists that is not here falls back to its own code. */
-const LANG_LABELS: [string, string][] = [
+ *  the family lists that is not here falls back to its own code. */const LANG_LABELS: [string, string][] = [
   ["auto", "自动"],
   ["zh", "中文"],
   ["en", "英语"],

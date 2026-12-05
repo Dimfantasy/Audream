@@ -12,7 +12,11 @@
  *   - the folder's own name equals a known model's audio.cpp package directory
  *     (`audiocpp_target_dir`, e.g. `index_tts2`), or
  *   - one of its subfolders does — the case where the user picked another
- *     audio.cpp install's whole models root, which is the common one.
+ *     audio.cpp install's whole models root, which is the common one, or
+ *   - it holds the model's weights file directly (`breeze-tts-2-bf16.gguf`) —
+ *     the shape another app's models folder has, where each model is one GGUF
+ *     and the folder name says nothing. Precision suffixes are ignored when
+ *     comparing, because a bf16 build is still that model.
  *
  * A name match is then checked against the files the model needs, so a folder
  * that merely borrowed the name is reported as incomplete rather than
@@ -21,7 +25,7 @@
 
 import { readdir, stat } from "node:fs/promises";
 import type { Dirent } from "node:fs";
-import { basename, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 
 import { isUncPath } from "../pathGuards.js";
 
@@ -41,8 +45,12 @@ export interface LocalCandidate {
   model_id: string;
   name: string;
   /** What to save for this model: the folder picked, or the matching subfolder
-   *  when the user picked a models root. */
+   *  when the user picked a models root, or the file itself when the folder
+   *  holds loose GGUFs. */
   dir: string;
+  /** Whether `dir` is a single weights file rather than a package folder. The
+   *  two are connected the same way; only the wording differs. */
+  kind: "dir" | "file";
   /** False when the name matched but the files the model needs are not there. */
   complete: boolean;
   relation: LocalRelation;
@@ -154,6 +162,52 @@ function targetsOf(spec: ModelSpec): string[] {
   return [...out];
 }
 
+/**
+ * A filename reduced to the model it is a build of.
+ *
+ * `breeze-tts-2-bf16.gguf` and `breeze-tts-2-q8_0.gguf` are the same model at
+ * two precisions: what tells them apart is a trailing precision token, which
+ * its owner chose when they made the file. Recognition has to look past it, or
+ * someone who downloaded a bf16 build elsewhere sees "没认出" for a model whose
+ * name is right there in the filename.
+ */
+function modelKey(name: string): string {
+  let key = name
+    .toLowerCase()
+    .replace(/\.gguf$/, "")
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  const QUANT = /_(?:q\d+(?:_\d+)?(?:_k)?(?:_[a-z0-9]+)?|iq\d+(?:_[a-z0-9]+)*|bf16|fp16|f16|fp32|f32|int8|int4|8bit|4bit|orig|v\d+(?:_\d+)?)$/;
+  // Several tokens can stack (`..._8bit_experts_q4_k_s`), so strip until it
+  // stops changing. Bounded by the string length in the worst case.
+  for (let i = 0; i < 8; i++) {
+    const next = key.replace(QUANT, "");
+    if (next === key) break;
+    key = next;
+  }
+  return key;
+}
+
+/** Every name a spec's weights file goes by, quantisation stripped: its globs
+ *  (the declared file and each precision variant), the files it must have, its
+ *  id, and its package folder without the `-GGUF` tail. */
+function fileKeys(spec: ModelSpec): string[] {
+  const out = new Set<string>();
+  out.add(modelKey(spec.id.replace(/^audiocpp-/, "")));
+  const target = spec.audiocpp_target_dir?.trim();
+  if (target) out.add(modelKey(target.split("/").filter(Boolean).pop()!.replace(/[-_]?gguf$/i, "")));
+  const declared = [
+    ...spec.weights_glob,
+    ...spec.variants.map((variant) => variant.glob),
+    ...spec.weights_required,
+  ];
+  for (const rel of declared) {
+    const base = rel.split("/").pop();
+    if (base) out.add(modelKey(base));
+  }
+  return [...out];
+}
+
 /** Whether `dir` holds the files `spec` needs, checked the same way the model
  *  itself checks (`isDownloaded` walks the folder's globs). Never throws: an
  *  unreadable folder is reported as incomplete, not as an error. */
@@ -192,17 +246,23 @@ export async function probeLocalDir(input: string): Promise<LocalProbe> {
 
   const specs = catalog();
   const byTarget = new Map<string, ModelSpec[]>();
+  const byFileKey = new Map<string, ModelSpec[]>();
   for (const spec of specs) {
     for (const target of targetsOf(spec)) {
       const list = byTarget.get(target) ?? [];
       list.push(spec);
       byTarget.set(target, list);
     }
+    for (const key of fileKeys(spec)) {
+      const list = byFileKey.get(key) ?? [];
+      list.push(spec);
+      byFileKey.set(key, list);
+    }
   }
 
-  const matches: { spec: ModelSpec; dir: string }[] = [];
+  const matches: { spec: ModelSpec; dir: string; kind: "dir" | "file" }[] = [];
   const self = basename(dir).toLowerCase();
-  for (const spec of byTarget.get(self) ?? []) matches.push({ spec, dir });
+  for (const spec of byTarget.get(self) ?? []) matches.push({ spec, dir, kind: "dir" });
 
   let entries: Dirent[];
   try {
@@ -211,10 +271,19 @@ export async function probeLocalDir(input: string): Promise<LocalProbe> {
     entries = [];
   }
   for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const nested = join(dir, entry.name);
-    for (const spec of byTarget.get(entry.name.toLowerCase()) ?? []) {
-      matches.push({ spec, dir: nested });
+    if (entry.isDirectory()) {
+      const nested = join(dir, entry.name);
+      for (const spec of byTarget.get(entry.name.toLowerCase()) ?? []) {
+        matches.push({ spec, dir: nested, kind: "dir" });
+      }
+      continue;
+    }
+    // Loose weights: another tool's models root, where each GGUF sits directly
+    // in the folder under its own name (`breeze-tts-2-bf16.gguf`) instead of
+    // inside the audio.cpp package directory Audream would have made.
+    if (!entry.isFile() || !/\.gguf$/i.test(entry.name)) continue;
+    for (const spec of byFileKey.get(modelKey(entry.name)) ?? []) {
+      matches.push({ spec, dir: join(dir, entry.name), kind: "file" });
     }
   }
 
@@ -224,11 +293,26 @@ export async function probeLocalDir(input: string): Promise<LocalProbe> {
     const key = `${match.spec.id}\u0000${match.dir}`;
     if (seen.has(key)) continue;
     seen.add(key);
+    if (match.kind === "file") {
+      const ownDir = defaultDirOf(match.spec);
+      candidates.push({
+        model_id: match.spec.id,
+        name: match.spec.name,
+        dir: match.dir,
+        kind: "file",
+        // The file is right there under a name that says which model it is:
+        // there is nothing left to look for inside it.
+        complete: true,
+        relation: ownDir !== null && samePath(dirname(match.dir), ownDir) ? "own" : "other",
+      });
+      continue;
+    }
     const complete = await hasFiles(match.spec, match.dir);
     candidates.push({
       model_id: match.spec.id,
       name: match.spec.name,
       dir: match.dir,
+      kind: "dir",
       complete,
       relation: await relationOf(match.spec, match.dir, defaultDirOf(match.spec)),
     });
@@ -239,8 +323,9 @@ export async function probeLocalDir(input: string): Promise<LocalProbe> {
       dir,
       candidates,
       note:
-        `没认出这是哪个模型。Audream 靠文件夹名认：它要么本身叫 audio.cpp 的包目录名` +
-        `（例如 index_tts2、qwen3_tts），要么里面装着这些子文件夹。` +
+        `没认出这是哪个模型。Audream 靠名字认：文件夹要么本身叫 audio.cpp 的包目录名` +
+        `（例如 index_tts2、qwen3_tts），要么里面装着这些子文件夹，` +
+        `或者直接放着模型自己的 .gguf（breeze-tts-2-bf16.gguf 这种带量化后缀的也算）。` +
         `选另一个 audio.cpp 的 models 目录通常就能认出来。`,
     };
   }

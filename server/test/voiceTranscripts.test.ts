@@ -260,9 +260,16 @@ describe("voice transcripts", () => {
     expect(JSON.stringify(bad.content)).toContain("Reference Transcript");
   });
 
-  it("shows a frontend validation error only for Fish clones with incomplete transcripts", () => {
+  it("shows a frontend validation error for clones whose transcripts are missing", () => {
     const missing = clone();
-    expect(voiceReferenceError(missing, { family: "fish_audio" })).toContain("Reference Transcript");
+    // Fixed wording, not built from the voice's name: the interface translates
+    // by looking the whole string up, so text assembled at runtime stays English.
+    expect(voiceReferenceError(missing, { family: "fish_audio" })).toBe(
+      "This voice has no reference transcript",
+    );
+    expect(voiceReferenceError(missing, { family: "omnivoice" })).toBe(
+      "This voice has no reference transcript",
+    );
     expect(voiceReferenceError(clone("Exact."), { family: "fish_audio" })).toBeNull();
     expect(voiceReferenceError(missing, { family: "chatterbox" })).toBeNull();
     expect(voiceReferenceError({ ...missing, kind: "builtin" }, { family: "fish_audio" })).toBeNull();

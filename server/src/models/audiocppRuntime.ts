@@ -206,6 +206,24 @@ function extractError(text: string): string {
   return text.slice(0, 400);
 }
 
+/**
+ * What to add when a request fails on a word the model does not take.
+ *
+ * "unsupported OmniVoice instruct items: '语速偏快'" is a precise message and a
+ * dead end: the words came from a 演绎 preset written for a different family,
+ * and the fix is picking from OmniVoice's own list. Naming that list is the
+ * difference between a report and a way out. Other failures get no hint.
+ */
+function instructHint(detail: string): string {
+  if (!/unsupported OmniVoice instruct items/i.test(detail)) return "";
+  return (
+    "（OmniVoice 的「演绎」指令只认它自己的词：性别（男/女）、年龄（儿童/少年/青年/中年/老年）、" +
+    "音调（极低/偏低/中等/偏高/极高音调）、口音（american accent 等）或中文方言（四川话等）、耳语；" +
+    "每组选一个，口音和方言不能同时用。在「演绎」卡里点选，别写「语速偏快」这种句子——" +
+    "它来自别的模型，OmniVoice 不认。）"
+  );
+}
+
 export class AudioCppRuntime {
   /** How free disk space is measured before a package install. Replaced by
    *  tests. */
@@ -698,9 +716,10 @@ export class AudioCppRuntime {
       });
       if (!resp.ok) {
         const text = await resp.text().catch(() => "");
+        const detail = text ? `: ${extractError(text)}` : "";
         throw new ModelError(
-          `audio.cpp could not run this request (HTTP ${resp.status})` +
-            (text ? `: ${extractError(text)}` : ""),
+          `audio.cpp could not run this request (HTTP ${resp.status})${detail}` +
+            instructHint(detail),
         );
       }
       return (await resp.json()) as TaskResult;

@@ -28,6 +28,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "react-router-dom";
 import { toast } from "sonner";
+import { sanitizeOmniInstruct } from "@/lib/omnivoice";
 import { voiceReferenceError } from "@/lib/voice-reference";
 
 import { useJobStreams } from "@/hooks/use-job-stream";
@@ -185,6 +186,15 @@ export function wireRequestOptions(
   }
   if (offered.has("timesignature") && out.timesignature === undefined && score.meter) {
     out.timesignature = score.meter;
+  }
+  if (model?.family === "omnivoice" && out.instruct !== undefined) {
+    // OmniVoice reads instruct as words from a closed list, not as prose: a
+    // sentence written for another family reached the engine as three unknown
+    // items and the read failed with a 500. Keep what it knows, drop the rest —
+    // the card shows the dropped words as ignored, so this is not silent.
+    const clean = sanitizeOmniInstruct(out.instruct);
+    if (clean) out.instruct = clean;
+    else delete out.instruct;
   }
   return Object.keys(out).length ? out : null;
 }

@@ -2711,6 +2711,7 @@ export const mockApi: AudreamApi = {
           model_id: "audiocpp-stable-audio-3-sfx",
           name: "Stable Audio 3.0 SFX (audio.cpp)",
           dir: `${dir}\\stable_audio`,
+          kind: "dir",
           complete: true,
           relation: "other",
         },
@@ -3025,6 +3026,21 @@ export const mockApi: AudreamApi = {
     const sound = sounds.find((s) => s.id === id);
     if (!sound) throw new Error(`Unknown sound ${id}`);
     return { ...sound };
+  },
+
+  /** The mock has no file to measure, so it stretches the peaks it does hold:
+   *  the detail view then draws at its real resolution instead of waiting for
+   *  something that will never arrive. */
+  async getSoundWaveform(id) {
+    const sound = sounds.find((s) => s.id === id);
+    if (!sound) throw new Error(`Unknown sound ${id}`);
+    const buckets = 2048;
+    const source = sound.peaks;
+    const peaks = Array.from(
+      { length: buckets },
+      (_, i) => source[Math.min(source.length - 1, Math.floor((i / buckets) * source.length))] ?? 0,
+    );
+    return { peaks, duration_s: sound.duration_s };
   },
 
   async updateSound(id, patch: SoundPatch) {

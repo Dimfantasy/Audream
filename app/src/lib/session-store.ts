@@ -371,7 +371,32 @@ export const useSessionStore = create<SessionState>((set) => ({
           : s.settings,
       };
     }),
-  patchSettings: (p) => set((s) => ({ settings: { ...s.settings, ...p } })),
+  patchSettings: (p) =>
+    set((s) => {
+      /**
+       * A model switch starts the new family from a clean slate.
+       *
+       * Every key in `requestOptions` was written by the model being left — a
+       * 演绎 preset, a voice, an emotion, a tempo — and the same key can mean
+       * something else in the next one, or nothing at all. That is not
+       * theoretical: a "语速偏快" preset written for BreezeTTS travelled onto
+       * OmniVoice, whose `instruct` is a closed word list, and the read failed
+       * with a 500 naming every word. Clearing here means no `patchSettings`
+       * caller has to remember, and a caller that means to restore options
+       * with the switch passes `requestOptions` in the same patch.
+       */
+      const switchedModel =
+        p.modelId !== undefined && p.modelId !== s.settings.modelId;
+      return {
+        settings: {
+          ...s.settings,
+          ...p,
+          ...(switchedModel && p.requestOptions === undefined
+            ? { requestOptions: {} }
+            : {}),
+        },
+      };
+    }),
   setSettings: (settings) => set({ settings }),
   setJobId: (jobId) => set({ jobId }),
   addTurn: (turn) => set((s) => ({ turns: [...s.turns, turn] })),
