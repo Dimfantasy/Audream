@@ -27,11 +27,11 @@ rename (`config.defaultDataDir()`). Keep both fallbacks.
   Every model runs through the audio.cpp binary (`src/models/audiocpp.ts`),
   with the catalogue in `src/models/audiocpp_models_catalog.json`.
 - `app/`: the React UI (Vite, Tailwind v4, shadcn/ui).
-- `site/`: the public website at mirli.app (vite-react-ssg). It borrows
-  components from `app/src` through the `@/` alias.
 - `src-tauri/`: the desktop shell (Tauri 2).
-- `docs/`: Markdown docs, also published as pages under `/docs/`.
-- `api/`: the Vercel function behind the update check.
+- `docs/`: Markdown docs.
+- `desktop-docs/`: the guides shipped inside the installer.
+- `api/`: the Vercel function behind the upstream update check. The fork's
+  own updater reads `latest.json` from GitHub, so it does not run here.
 
 ## Commands
 
@@ -43,7 +43,6 @@ npm test             # server tests (vitest)
 npm run typecheck    # app + server, strict
 npm run lint         # oxlint over the app
 npm run build        # app + server into server/dist
-npm run site:build   # the website into site/dist
 node scripts/version.mjs check
 ```
 
@@ -62,8 +61,7 @@ done.
   screen must work in light and dark. `tsc --noEmit` must be clean, and
   type-only imports need `import type`.
 - The MCP tool table (`MCP_TOOLS` in `server/src/mcp/server.ts`) and the
-  `registerTool` calls must agree; the site build fails if they don't
-  (`site/plugins/developer-facts.ts`).
+  `registerTool` calls must agree; the server tests fail if they don't.
 - Leave version numbers alone. They change only in a release PR, through
   `node scripts/version.mjs bump`.
 - If users will notice a change, add a line under `## [Unreleased]` in
