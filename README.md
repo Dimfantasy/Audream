@@ -28,7 +28,7 @@ This is a fork of Mirli (formerly Soundbox). What the fork adds: a Chinese inter
 
 | Platform | Installer |
 |---|---|
-| **Windows 10 / 11 (x64)** | [`Audream_x.y.z_x64-setup.exe`](https://github.com/Dimfantasy/Audream/releases/latest) (about 41 MB) |
+| **Windows 10 / 11 (x64)** |
 
 - Double-click and pick a folder (this build lives in `D:\Audream`).
 - The installer is **not code-signed**, so Windows asks first: More info → Run anyway.
