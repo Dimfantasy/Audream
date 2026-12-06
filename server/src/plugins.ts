@@ -130,6 +130,12 @@ const MODELSCOPE = "https://modelscope.cn/models/HereIsMark/audio.cpp-gguf/resol
 /** The score model lives in its own repo, not under HereIsMark's mirror. */
 const SHEETSAGE_MODELSCOPE =
   "https://modelscope.cn/models/audio-cpp/SheetSage2-GGUF/resolve/master";
+/**
+ * yue2.cpp 自己的权重（各量化的主模型、VAE、MERT、音频编码器），本人搬的
+ * 国内镜像，逐字节与上游一致。引擎目录 `yue2-native` 下的文件都从这儿来。
+ */
+const YUE2_MODELSCOPE =
+  "https://modelscope.cn/models/catterda/YuE2-3B-GGUF/resolve/master";
 /** HOT-Step-CPP 的发布包（MIT）。三个构建在同一页，文件名里带版本。 */
 const HOTSTEP_RELEASE =
   "https://github.com/scragnog/HOT-Step-CPP/releases/download/v1.6.0/";
@@ -229,6 +235,29 @@ export const PLUGINS: PluginSpec[] = [
         filename: "sheetsage2-orig.gguf",
         size_bytes: 2_708_224_256,
         sha256: "d858bfdf5ac7be16261ac6ee38754d6fca502149131b44a5262b4039fb72876e",
+      },
+    ],
+  },
+  {
+    // 续写任意音频：yue2.cpp 的 /tokenize 把一段录音读成语义码（25 个/秒），
+    // 这是「延长」一段不是本应用生成的音频所需要的。头本身很小，但它按同一
+    // 量化加载旁边的 MERT，所以两个文件一起下；已经有的会跳过（安装器会按
+    // 大小与 sha256 认出来）。落在 yue2.cpp 的权重目录，引擎启动时自动带上。
+    id: "yue2-tokenizer",
+    label: "YuE2 音频编码器（从任意音频接着写）",
+    folder: "yue2-native",
+    files: [
+      {
+        url: `${YUE2_MODELSCOPE}/yue2-mothersuperior-realaudio-tokenizer-v4-F32.gguf`,
+        filename: "yue2-mothersuperior-realaudio-tokenizer-v4-F32.gguf",
+        size_bytes: 171_275_040,
+        sha256: "5e87c59488704ec538ec443157f65a213176e4bf8b14ba3b119148ae2099ddfd",
+      },
+      {
+        url: `${YUE2_MODELSCOPE}/MERT-v2-FullSong-F32.gguf`,
+        filename: "MERT-v2-FullSong-F32.gguf",
+        size_bytes: 2_529_780_448,
+        sha256: "695b247660405474fffa7bab4d019227325b8d169f96aaa96bad488033fec637",
       },
     ],
   },
