@@ -1427,6 +1427,31 @@ export function MusicRequestForm({
             </div>
           )}
 
+          {/* How freely the composer invents the tune. It shapes the melody
+              before any seed fixes it, so it sits above the two seed rows. */}
+          {scoreEngine && (
+            <div className="space-y-2">
+              <div className="flex items-baseline justify-between">
+                <Label htmlFor="melody-freedom">Melody freedom</Label>
+                <span className="text-muted-foreground font-(family-name:--font-log) text-xs tabular-nums">
+                  {(settings.melodyFreedom ?? 0.7).toFixed(2)}
+                </span>
+              </div>
+              <Slider
+                id="melody-freedom"
+                min={0.3}
+                max={1.2}
+                step={0.05}
+                value={[settings.melodyFreedom ?? 0.7]}
+                onValueChange={([v]) => patch({ melodyFreedom: v })}
+              />
+              <p className="text-muted-foreground text-xs leading-relaxed">
+                How adventurous the composed melody is. Lower stays in familiar shapes;
+                higher takes more risks and misses more often.
+              </p>
+            </div>
+          )}
+
           <div className="flex items-center justify-between gap-3">
             <Label htmlFor="seed">Seed</Label>
             <div className="flex items-center gap-1.5">
@@ -1474,33 +1499,10 @@ export function MusicRequestForm({
               A locked seed steps up by one for each extra take.
             </p>
           )}
-          {/* The composition stage has its own knobs on the native engine:
-              how freely the melody is invented, and a seed for the melody
-              alone — keep it to keep the tune while a new seed changes the
-              singing. */}
+          {/* A seed for the melody alone: hold it to keep the tune while the
+              render seed above changes who sings it. */}
           {scoreEngine && (
             <>
-              <div className="space-y-2">
-                <div className="flex items-baseline justify-between">
-                  <Label htmlFor="melody-freedom">Melody freedom</Label>
-                  <span className="text-muted-foreground font-(family-name:--font-log) text-xs tabular-nums">
-                    {(settings.melodyFreedom ?? 0.7).toFixed(2)}
-                  </span>
-                </div>
-                <Slider
-                  id="melody-freedom"
-                  min={0.3}
-                  max={1.2}
-                  step={0.05}
-                  value={[settings.melodyFreedom ?? 0.7]}
-                  onValueChange={([v]) => patch({ melodyFreedom: v })}
-                />
-                <p className="text-muted-foreground text-xs leading-relaxed">
-                  How adventurous the composed melody is. Lower stays in familiar shapes;
-                  higher takes more risks and misses more often.
-                </p>
-              </div>
-
               <div className="flex items-center justify-between gap-3">
                 <Label htmlFor="melody-seed">Melody seed</Label>
                 <div className="flex items-center gap-1.5">
@@ -1545,7 +1547,7 @@ export function MusicRequestForm({
               <CollapsibleTrigger asChild>
                 <Button
                   variant="outline"
-                  className="-mb-1 h-9 w-full justify-start gap-2 rounded-xl px-3 text-[13px] font-medium"
+                  className="h-9 w-full justify-start gap-2 rounded-xl px-3 text-[13px] font-medium"
                 >
                   <ChevronDownIcon
                     className={cn("transition-transform", harmonyOpen && "rotate-180")}
@@ -1558,7 +1560,7 @@ export function MusicRequestForm({
                   )}
                 </Button>
               </CollapsibleTrigger>
-              <CollapsibleContent className="space-y-3">
+              <CollapsibleContent className="space-y-3 pt-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="harmony-preset">Chord progression</Label>
                   <Select
@@ -1668,7 +1670,7 @@ export function MusicRequestForm({
               <CollapsibleTrigger asChild>
                 <Button
                   variant="outline"
-                  className="-mb-1 h-9 w-full justify-start gap-2 rounded-xl px-3 text-[13px] font-medium"
+                  className="h-9 w-full justify-start gap-2 rounded-xl px-3 text-[13px] font-medium"
                 >
                   <ChevronDownIcon
                     className={cn("transition-transform", samplingOpen && "rotate-180")}
@@ -1681,7 +1683,7 @@ export function MusicRequestForm({
                   )}
                 </Button>
               </CollapsibleTrigger>
-              <CollapsibleContent className="space-y-2">
+              <CollapsibleContent className="space-y-2 pt-3">
                 <p className="text-muted-foreground text-xs leading-relaxed">
                   This stage writes the codes the decoder turns into sound — the layer that
                   actually decides what you hear. The placeholders are the model&apos;s own
