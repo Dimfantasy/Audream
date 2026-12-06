@@ -6,6 +6,8 @@ to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.8] - 2026-12-06
+
 ### Added
 - **The update page shows what each release changed.** Five versions, one row each; the history travels with the release, in both languages.
 - **Scoring and the chord plan come with the new yue2 engine.** It composes against a chord plan and audio codes: 纯音乐 writes its score before rendering, `Read a score from audio` reads any music take back into the score box, and the plan offers 卡农进行, 六十年代 and 爵士收尾 with three strengths and an option to follow the lyrics' sections.
@@ -499,6 +501,7 @@ Initial public release, MIT-licensed. Everything below is new.
   mutating API requests.
 
 [Unreleased]: https://github.com/Dimfantasy/Audream/compare/v0.6.8...HEAD
+[0.6.8]: https://github.com/Dimfantasy/Audream/compare/v0.6.7...v0.6.8
 [0.6.8]: https://github.com/Dimfantasy/Audream/compare/v0.6.7...v0.6.8
 [0.6.7]: https://github.com/Dimfantasy/Audream/compare/v0.6.6...v0.6.7
 [0.6.6]: https://github.com/Dimfantasy/Audream/compare/v0.6.5...v0.6.6
