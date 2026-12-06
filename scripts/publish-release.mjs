@@ -236,11 +236,7 @@ if (dryRun) {
 }
 
 const body = [
-  `Windows 10/11 x64 — [${zipName}](https://github.com/${slug}/releases/download/v${v}/${zipName}) — extract, then run the setup; browsers do not warn on a zip`,
-  "",
-  "The app's own **Update** button reads `latest.json` and installs this same zip.",
-  "",
-  "Where GitHub is slow, put `https://ghfast.top/` in front of the download link.",
+  `Windows 10/11 x64 — [${zipName}](https://github.com/${slug}/releases/download/v${v}/${zipName})`,
   "",
   "---",
   "",
