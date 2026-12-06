@@ -68,6 +68,7 @@ import {
   HARMONY_PRESETS,
   presetById,
 } from "@/lib/harmony";
+import { SEMANTIC_DEFAULTS } from "@/lib/semantic-sampling";
 import { readStyleFields, writeStyleField, keyOptions, TIME_SIGNATURES } from "@/lib/style-fields";
 import { separators } from "@/lib/separators";
 import { useModels } from "@/lib/queries";
@@ -185,8 +186,45 @@ const HARMONY_SECTIONS = [
   { key: "*", label: "Any other section", placeholder: "Bb F Gm Eb" },
 ] as const;
 
-/** One of the engine's three harmony strengths: a 0–8 slider with a hint. */
-function HarmonySlider({
+/**
+ * A number the screen leaves empty until it is touched.
+ *
+ * The placeholder is the checkpoint's own value for that field, so an empty box
+ * reads as "the model's default", not as zero — and nothing is sent for it.
+ */
+function SamplingField({
+  id,
+  label,
+  value,
+  placeholder,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: number | null;
+  placeholder: number;
+  onChange: (value: number | null) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <Label htmlFor={id}>{label}</Label>
+      <Input
+        id={id}
+        inputMode="decimal"
+        value={value ?? ""}
+        placeholder={String(placeholder)}
+        onChange={(event) => {
+          const raw = event.target.value.trim();
+          const parsed = Number(raw);
+          onChange(raw === "" || Number.isNaN(parsed) ? null : parsed);
+        }}
+        className="h-8 w-20 font-mono text-xs"
+      />
+    </div>
+  );
+}
+
+/** One of the engine's three harmony strengths: a 0–8 slider with a hint. */function HarmonySlider({
   id,
   label,
   value,
@@ -357,6 +395,14 @@ export function MusicRequestForm({
       ? 2
       : Object.values(settings.harmonyChords).filter((text) => text.trim()).length;
   const harmonySummary = harmonyCount ? `${harmonyCount} set` : null;
+  const samplingCount = [
+    settings.semanticTemperature,
+    settings.semanticTopP,
+    settings.semanticTopK,
+    settings.semanticRepetition,
+    settings.semanticWindow,
+    settings.semanticMinTokens,
+  ].filter((value) => value != null).length;
   /** The second cover knob (ACE only): how much of the source melody survives. */
   const coverNoise = model?.params?.find((p) => p.name === "cover_noise_strength") ?? null;
   // Instrumental is its own state rather than `lyrics === ""`, so clearing
@@ -464,6 +510,7 @@ export function MusicRequestForm({
   const durationMin = edit === "extend" && source ? Math.min(Math.ceil(source.duration_s) + 1, durationMax) : 1;
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [harmonyOpen, setHarmonyOpen] = useState(false);
+  const [samplingOpen, setSamplingOpen] = useState(false);
 
   /* ----------------------------------------------------------- the score */
   /** Writing the score on its own: the native engine's composition stage, with
@@ -1478,6 +1525,84 @@ export function MusicRequestForm({
                     onCheckedChange={(value) => patch({ followSections: value })}
                   />
                 </div>
+              </CollapsibleContent>
+            </Collapsible>
+          )}
+
+          {/* The audio-codes stage: the one that writes what the decoder turns
+              into sound. Its repetition penalty is the only one that can quiet
+              a looping instrumental — the score stage's breaks the score. */}
+          {scoreEngine && (
+            <Collapsible open={samplingOpen} onOpenChange={setSamplingOpen}>
+              <CollapsibleTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-muted-foreground -mb-1 w-full justify-start px-1"
+                >
+                  <ChevronDownIcon
+                    className={cn("transition-transform", samplingOpen && "rotate-180")}
+                  />
+                  {samplingOpen ? "Hide audio codes" : "Audio codes"}
+                  {samplingCount > 0 && (
+                    <span className="text-muted-foreground/70 ms-auto font-mono text-xs">
+                      {samplingCount} set
+                    </span>
+                  )}
+                </Button>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="space-y-2">
+                <p className="text-muted-foreground text-xs leading-relaxed">
+                  This stage writes the codes the decoder turns into sound — the layer that
+                  actually decides what you hear. The placeholders are the model&apos;s own
+                  values; an empty box keeps them.
+                </p>
+                <SamplingField
+                  id="semantic-temperature"
+                  label="Temperature"
+                  value={settings.semanticTemperature}
+                  placeholder={SEMANTIC_DEFAULTS.temperature}
+                  onChange={(value) => patch({ semanticTemperature: value })}
+                />
+                <SamplingField
+                  id="semantic-top-p"
+                  label="Top P"
+                  value={settings.semanticTopP}
+                  placeholder={SEMANTIC_DEFAULTS.topP}
+                  onChange={(value) => patch({ semanticTopP: value })}
+                />
+                <SamplingField
+                  id="semantic-top-k"
+                  label="Top K"
+                  value={settings.semanticTopK}
+                  placeholder={SEMANTIC_DEFAULTS.topK}
+                  onChange={(value) => patch({ semanticTopK: value })}
+                />
+                <SamplingField
+                  id="semantic-repetition"
+                  label="Repetition penalty"
+                  value={settings.semanticRepetition}
+                  placeholder={SEMANTIC_DEFAULTS.repetitionPenalty}
+                  onChange={(value) => patch({ semanticRepetition: value })}
+                />
+                <SamplingField
+                  id="semantic-window"
+                  label="Penalty window"
+                  value={settings.semanticWindow}
+                  placeholder={SEMANTIC_DEFAULTS.penaltyWindow}
+                  onChange={(value) => patch({ semanticWindow: value })}
+                />
+                <SamplingField
+                  id="semantic-min-tokens"
+                  label="Min tokens"
+                  value={settings.semanticMinTokens}
+                  placeholder={SEMANTIC_DEFAULTS.minTokens}
+                  onChange={(value) => patch({ semanticMinTokens: value })}
+                />
+                <p className="text-muted-foreground text-xs leading-relaxed">
+                  The penalty and its window are the pair to try first against a looping
+                  instrumental. The window never goes above 100; the engine refuses more.
+                </p>
               </CollapsibleContent>
             </Collapsible>
           )}

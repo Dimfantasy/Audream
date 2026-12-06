@@ -4355,5 +4355,15 @@
   "温柔抒情": "温柔抒情",
   "叙事民谣": "叙事民谣",
   "明亮流行": "明亮流行",
-  "忧郁小调": "忧郁小调"
+  "忧郁小调": "忧郁小调",
+  "Audio codes": "音频编码",
+  "Hide audio codes": "收起音频编码",
+  "Temperature": "温度",
+  "Top P": "TOP P",
+  "Top K": "TOP K",
+  "Repetition penalty": "重复惩罚",
+  "Penalty window": "惩罚窗口",
+  "Min tokens": "最少 token",
+  "This stage writes the codes the decoder turns into sound — the layer that actually decides what you hear. The placeholders are the model's own values; an empty box keeps them.": "这一级写的是解码器还原成声音的编码，也就是真正决定你听到什么的那一层。占位符是模型自己的取值，留空就沿用它。",
+  "The penalty and its window are the pair to try first against a looping instrumental. The window never goes above 100; the engine refuses more.": "对付纯音乐反复，先试这对：重复惩罚 + 惩罚窗口。窗口上限是 100，超过引擎会拒绝。"
 }

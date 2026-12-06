@@ -1659,6 +1659,16 @@ export class AudreamService {
                     follow: req.harmony?.follow ?? null,
                   }
                 : null,
+              semanticSampling: nativeRun
+                ? {
+                    temperature: req.semantic_sampling?.temperature ?? null,
+                    topP: req.semantic_sampling?.top_p ?? null,
+                    topK: req.semantic_sampling?.top_k ?? null,
+                    repetitionPenalty: req.semantic_sampling?.repetition_penalty ?? null,
+                    penaltyWindow: req.semantic_sampling?.penalty_window ?? null,
+                    minTokens: req.semantic_sampling?.min_tokens ?? null,
+                  }
+                : null,
               // The adapters mounted in the composer, resolved against what
               // is actually on disk: a folder deleted behind the app's back
               // is skipped rather than failing the render.

@@ -893,6 +893,45 @@ export interface HarmonyRequest {
   follow?: string[];
 }
 
+/** A caller's override of one AR stage's sampling, before it is clamped. */
+export interface SamplingOverride {
+  temperature?: number | null;
+  topP?: number | null;
+  topK?: number | null;
+  repetitionPenalty?: number | null;
+  penaltyWindow?: number | null;
+  minTokens?: number | null;
+}
+
+/**
+ * The audio-codes stage's sampling, in the engine's shape, or null when the
+ * caller left every field alone.
+ *
+ * This is the stage that writes the codec stream the decoder turns into audio,
+ * so it — not the score stage — is the one whose repetition penalty decides
+ * what a listener hears. The engine fills the fields it is not given from the
+ * checkpoint's own preset (`1.0 / 0.95 / 100 / 1.2 / 50 / 200`), so only what
+ * was set here is sent. Ranges are the protocol's own (`sampling.h`): window
+ * can never exceed 100, which is also why a larger one used to be refused
+ * outright.
+ */
+export function semanticSamplingForRequest(
+  input: SamplingOverride | null | undefined,
+): Record<string, number> | null {
+  if (!input) return null;
+  const out: Record<string, number> = {};
+  const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high);
+  if (input.temperature != null) out.temperature = clamp(input.temperature, 0, 5);
+  if (input.topP != null) out.top_p = clamp(input.topP, 0.01, 1);
+  if (input.topK != null) out.top_k = Math.max(1, Math.round(input.topK));
+  if (input.repetitionPenalty != null) {
+    out.repetition_penalty = clamp(input.repetitionPenalty, 0.01, 4);
+  }
+  if (input.penaltyWindow != null) out.penalty_window = clamp(Math.round(input.penaltyWindow), 1, 100);
+  if (input.minTokens != null) out.min_tokens = Math.max(0, Math.round(input.minTokens));
+  return Object.keys(out).length ? out : null;
+}
+
 interface SynthRequest {
   style: string;
   lyrics: string;
@@ -901,6 +940,9 @@ interface SynthRequest {
   /** Chord plan for the composition stage. Ignored when `abc` is supplied,
    *  since that score is already written. */
   harmony?: HarmonyRequest;
+  /** The audio-codes stage's sampling. Only the fields set here are sent; the
+   *  engine fills the rest from the checkpoint's own preset. */
+  semantic_sampling?: Record<string, number>;
   /** LoRAs stacked on the backbone, by the name the engine scanned them as
    *  (the adapters folder's subfolder name). */
   adapters?: { name: string; scale: number }[];
@@ -1314,6 +1356,8 @@ export async function generateNative(
   // The chord plan, already sanitised: it only ever reaches a stage that is
   // writing a score of its own.
   const harmony = harmonyForRequest(options.harmony ?? null);
+  // The audio-codes stage's sampling, same idea: only what was set.
+  const semanticSampling = semanticSamplingForRequest(options.semanticSampling ?? null);
   // A continuation does not plan anything: the stream it is handed already
   // decides the melody, and the engine itself forces the score mode off when a
   // supplied stream has no score beside it (pipeline.h). Sending one anyway
@@ -1365,6 +1409,9 @@ export async function generateNative(
   // no score the engine composes inside this same request, which is where the
   // chord plan has to ride along.
   if (harmony && !(cot !== "off" && score)) body.harmony = harmony;
+  // The render is where the audio-codes stage actually runs, with or without a
+  // supplied score, so this goes on the render request and nowhere else.
+  if (semanticSampling) body.semantic_sampling = semanticSampling;
   // No `duration` at all is the engine's "you decide": it sings the whole
   // composition instead of cutting it to a requested length.
   if (!options.autoDuration) body.duration = durationS;

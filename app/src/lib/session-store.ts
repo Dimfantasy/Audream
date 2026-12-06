@@ -73,6 +73,14 @@ export interface ComposerSettings {
   sectionStrength: number;
   /** Make the plan write the sections the lyrics name, in that order. */
   followSections: boolean;
+  /** Sampling of the audio-codes stage. Null keeps the checkpoint's preset. */
+  semanticTemperature: number | null;
+  semanticTopP: number | null;
+  semanticTopK: number | null;
+  semanticRepetition: number | null;
+  /** The protocol caps this at 100. */
+  semanticWindow: number | null;
+  semanticMinTokens: number | null;
   duration: number;
   seed: number | null;
   seedLocked: boolean;
@@ -237,6 +245,12 @@ const EMPTY_SETTINGS: ComposerSettings = {
   outsideChords: 0,
   sectionStrength: 0,
   followSections: false,
+  semanticTemperature: null,
+  semanticTopP: null,
+  semanticTopK: null,
+  semanticRepetition: null,
+  semanticWindow: null,
+  semanticMinTokens: null,
   duration: 5,
   seed: null,
   seedLocked: false,

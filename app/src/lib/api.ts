@@ -1171,6 +1171,17 @@ export interface GenerateRequest {
     section_strength?: number | null;
     follow?: string[] | null;
   } | null;
+  /** Sampling of the audio-codes stage; a null field keeps the checkpoint's
+   *  own preset. */
+  semantic_sampling?: {
+    temperature?: number | null;
+    top_p?: number | null;
+    top_k?: number | null;
+    repetition_penalty?: number | null;
+    /** 1–100: the protocol caps the window here. */
+    penalty_window?: number | null;
+    min_tokens?: number | null;
+  } | null;
   /** Edit an existing library sound instead of rendering from scratch.
    *  Needs `edit`; the model must declare `supports.<edit>`. The result
    *  comes back as a new sound whose `parent_id` is this one. */

@@ -30,6 +30,7 @@ import { useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { sanitizeOmniInstruct } from "@/lib/omnivoice";
 import { buildHarmony, presetIdFromChords, type HarmonyRequest } from "@/lib/harmony";
+import { buildSemanticSampling } from "@/lib/semantic-sampling";
 import { voiceReferenceError } from "@/lib/voice-reference";
 
 import { useJobStreams } from "@/hooks/use-job-stream";
@@ -269,6 +270,18 @@ export function buildRequest(
     // The chord plan, only on the engine that plans a score. An untouched form
     // sends null, which leaves the composer exactly as it was.
     harmony: model?.engines?.length ? harmonyFromSettings(settings) : null,
+    // The audio-codes stage's sampling. Only what the screen set is sent; the
+    // engine fills the rest from the checkpoint's preset.
+    semantic_sampling: model?.engines?.length
+      ? buildSemanticSampling({
+          temperature: settings.semanticTemperature,
+          topP: settings.semanticTopP,
+          topK: settings.semanticTopK,
+          repetitionPenalty: settings.semanticRepetition,
+          penaltyWindow: settings.semanticWindow,
+          minTokens: settings.semanticMinTokens,
+        })
+      : null,
     seed: settings.seedLocked ? settings.seed : null,
     steps: model?.supports.steps ? settings.steps : null,
     // Clamped here too, not just in the control's onBlur: settings can carry
@@ -749,6 +762,12 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
       outsideChords: 0,
       sectionStrength: 0,
       followSections: false,
+      semanticTemperature: null,
+      semanticTopP: null,
+      semanticTopK: null,
+      semanticRepetition: null,
+      semanticWindow: null,
+      semanticMinTokens: null,
       duration: prefill.duration_s,
       seed: prefill.seed,
       seedLocked: prefill.seed !== null,
@@ -1022,6 +1041,12 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
         outsideChords: r.harmony?.outside_bonus ?? 0,
         sectionStrength: r.harmony?.section_strength ?? 0,
         followSections: Boolean(r.harmony?.follow?.length),
+        semanticTemperature: r.semantic_sampling?.temperature ?? null,
+        semanticTopP: r.semantic_sampling?.top_p ?? null,
+        semanticTopK: r.semantic_sampling?.top_k ?? null,
+        semanticRepetition: r.semantic_sampling?.repetition_penalty ?? null,
+        semanticWindow: r.semantic_sampling?.penalty_window ?? null,
+        semanticMinTokens: r.semantic_sampling?.min_tokens ?? null,
         duration: r.duration_s,
         seed: r.seed ?? null,
         seedLocked: r.seed !== null && r.seed !== undefined,

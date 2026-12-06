@@ -4355,5 +4355,15 @@
   "温柔抒情": "Warm and lyrical",
   "叙事民谣": "Storytelling folk",
   "明亮流行": "Bright pop",
-  "忧郁小调": "Moody minor"
+  "忧郁小调": "Moody minor",
+  "Audio codes": "Audio codes",
+  "Hide audio codes": "Hide audio codes",
+  "Temperature": "Temperature",
+  "Top P": "Top P",
+  "Top K": "Top K",
+  "Repetition penalty": "Repetition penalty",
+  "Penalty window": "Penalty window",
+  "Min tokens": "Min tokens",
+  "This stage writes the codes the decoder turns into sound — the layer that actually decides what you hear. The placeholders are the model's own values; an empty box keeps them.": "This stage writes the codes the decoder turns into sound — the layer that actually decides what you hear. The placeholders are the model's own values; an empty box keeps them.",
+  "The penalty and its window are the pair to try first against a looping instrumental. The window never goes above 100; the engine refuses more.": "The penalty and its window are the pair to try first against a looping instrumental. The window never goes above 100; the engine refuses more."
 }

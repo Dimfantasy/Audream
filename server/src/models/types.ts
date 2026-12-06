@@ -101,6 +101,23 @@ export interface GenerateOptions {
     /** Section names the plan must write, in order. */
     follow?: string[] | null;
   } | null;
+  /**
+   * Sampling of the audio-codes stage (native YuE2's `semantic_sampling`).
+   *
+   * That stage writes the codec stream the decoder turns into audio, so its
+   * repetition penalty is the one that can actually quiet a looping
+   * instrumental — the score stage's only breaks the score. The engine fills
+   * every field left null from the checkpoint's own preset.
+   */
+  semanticSampling?: {
+    temperature?: number | null;
+    topP?: number | null;
+    topK?: number | null;
+    repetitionPenalty?: number | null;
+    /** 1–100: the protocol caps the window here. */
+    penaltyWindow?: number | null;
+    minTokens?: number | null;
+  } | null;
   /** Seed for the composition stage, separate from `seed` (the performance):
    *  the same melody can be sung by a different take. */
   melodySeed?: number | null;

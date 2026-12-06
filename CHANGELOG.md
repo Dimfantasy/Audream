@@ -7,6 +7,7 @@ to follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **The audio-codes stage has its controls.** That stage writes the codec stream the decoder turns into sound, so its repetition penalty is the one that can quiet a looping instrumental — the score stage's only wrecks the score (1.15 collapsed the plan to three bars). `Audio codes` exposes temperature, top-p, top-k, repetition penalty, penalty window and minimum tokens; an empty field keeps the model's own value. Measured here, the same prompt and seeds went from 0.965 to 0.944 at a penalty of 2.0 and 0.914 at 3.0 on the 8-second self-similarity, with near-duplicate windows falling from 257% to 171%.
 - **A composed score can be held to a chord plan, without reading music.** The composer loops one progression over a whole instrumental, and its sampling knobs cannot break that loop without breaking the score first — a repetition penalty of 1.15 already collapsed the plan to three bars. `Section chords` now offers four named progressions (and a custom row for anyone who wants to type chords), plus three strengths: chord variety, outside chords and section variety, and a switch that makes the plan follow the lyrics' section order. Measured on this machine, a four-section plan came back with exactly the requested chords and none of the model's own.
 
 ### Fixed

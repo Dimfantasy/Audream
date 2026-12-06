@@ -918,6 +918,23 @@ export const generateRequestSchema = z.object({
       follow: z.array(z.string().max(40)).max(64).nullish(),
     })
     .nullish(),
+  /**
+   * Sampling of the audio-codes stage (yue2.cpp's `semantic_sampling`).
+   *
+   * Anything left null keeps the checkpoint's own preset
+   * (`1.0 / 0.95 / 100 / 1.2 / 50 / 200`). The window is capped at 100 by the
+   * protocol itself, so a larger value would be refused by the engine.
+   */
+  semantic_sampling: z
+    .object({
+      temperature: z.number().min(0).max(5).nullish(),
+      top_p: z.number().min(0.01).max(1).nullish(),
+      top_k: z.number().int().min(1).max(1000).nullish(),
+      repetition_penalty: z.number().min(0.01).max(4).nullish(),
+      penalty_window: z.number().int().min(1).max(100).nullish(),
+      min_tokens: z.number().int().min(0).max(4000).nullish(),
+    })
+    .nullish(),
   /** An existing library sound to edit rather than render from scratch.
    *  Requires `edit`; the model must declare `supports.<edit>`. The result is
    *  stored as a new sound with `parent_id` pointing back here. */
