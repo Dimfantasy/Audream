@@ -328,6 +328,7 @@ export const UNGUARDED_ROUTES: readonly string[] = [
   "POST /api/repaint",
   "POST /api/render",
   "POST /api/music/score",
+  "POST /api/music/score/from-audio",
   "POST /api/convert",
   "GET /api/conversations",
   "POST /api/conversations",

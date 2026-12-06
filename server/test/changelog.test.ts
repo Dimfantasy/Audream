@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseChangelog } from "../src/changelog.js";
+import { mergeChangelog, pairChangelogs, parseChangelog } from "../src/changelog.js";
 
 describe("parseChangelog", () => {
   it("reads versions newest first, with their dates", () => {
@@ -63,5 +63,73 @@ describe("parseChangelog", () => {
   it("keeps a version that has notes but no date", () => {
     const entries = parseChangelog("## [0.9]\n- **Only note.** Text.");
     expect(entries).toEqual([{ version: "0.9", date: null, notes: ["**Only note.** Text."] }]);
+  });
+});
+
+describe("pairChangelogs", () => {
+  const english = [
+    { version: "2.0.0", date: "2026-02-01", notes: ["**One.** English.", "**Two.** English."] },
+    { version: "1.0.0", date: "2026-01-01", notes: ["**Three.** English."] },
+  ];
+
+  it("hangs the Chinese notes on the version they belong to", () => {
+    const [two, one] = pairChangelogs(
+      english,
+      [
+        { version: "2.0.0", date: "2026-02-01", notes: ["**一。** 中文。", "**二。** 中文。"] },
+        { version: "1.0.0", date: "2026-01-01", notes: ["**三。** 中文。"] },
+      ],
+    );
+    expect(two?.notes_zh).toEqual(["**一。** 中文。", "**二。** 中文。"]);
+    expect(one?.notes_zh).toEqual(["**三。** 中文。"]);
+  });
+
+  it("leaves a version alone when the two files disagree on how many bullets it has", () => {
+    // One bullet missing would label every following paragraph with the one
+    // before it, so the whole version stays English instead.
+    const [entry] = pairChangelogs(english, [
+      { version: "2.0.0", date: null, notes: ["**一。** 中文。"] },
+    ]);
+    expect(entry?.notes_zh).toBeUndefined();
+  });
+
+  it("leaves a version the Chinese file does not cover alone", () => {
+    const [, old] = pairChangelogs(english, []);
+    expect(old?.notes_zh).toBeUndefined();
+  });
+});
+
+describe("mergeChangelog", () => {
+  const bundled = [
+    { version: "1.1.0", date: "2026-01-01", notes: ["**Bundled.** Text."], notes_zh: ["**打包。** 文本。"] },
+    { version: "1.0.0", date: "2025-12-01", notes: ["**Old.** Text."] },
+  ];
+
+  it("returns the bundled list when nothing was fetched", () => {
+    expect(mergeChangelog(bundled, null)).toBe(bundled);
+    expect(mergeChangelog(bundled, [])).toBe(bundled);
+  });
+
+  it("adds a version the build has never heard of, above the rest", () => {
+    const merged = mergeChangelog(bundled, [
+      { version: "1.2.0", date: "2026-02-01", notes: ["**New.** Text."] },
+    ]);
+    expect(merged.map((entry) => entry.version)).toEqual(["1.2.0", "1.1.0", "1.0.0"]);
+  });
+
+  it("lets a fetched note correct the one in the build, and keeps the Chinese", () => {
+    const merged = mergeChangelog(bundled, [
+      { version: "1.1.0", date: "2026-01-01", notes: ["**Corrected.** Text."] },
+    ]);
+    expect(merged[0]?.notes).toEqual(["**Corrected.** Text."]);
+    expect(merged[0]?.notes_zh).toEqual(["**打包。** 文本。"]);
+  });
+
+  it("orders by number, not by string: 1.10.0 above 1.9.0", () => {
+    const merged = mergeChangelog(
+      [{ version: "1.9.0", date: null, notes: ["**Nine.**"] }],
+      [{ version: "1.10.0", date: null, notes: ["**Ten.**"] }],
+    );
+    expect(merged.map((entry) => entry.version)).toEqual(["1.10.0", "1.9.0"]);
   });
 });

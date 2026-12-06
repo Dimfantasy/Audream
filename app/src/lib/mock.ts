@@ -1212,6 +1212,7 @@ function mockUpdateStatus(): UpdateStatus {
     available: false,
     url: null,
     notes: null,
+    notes_zh: null,
     notes_url: null,
     compare_url: null,
     repo: null,

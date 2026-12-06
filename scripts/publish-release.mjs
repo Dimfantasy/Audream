@@ -56,11 +56,22 @@ function repository() {
 
 const version = () => JSON.parse(read("package.json")).version;
 
-function changelogNotes(v) {
-  return execFileSync(process.execPath, [join(ROOT, "scripts", "version.mjs"), "notes", v], {
+function changelogNotes(v, command = "notes") {
+  return execFileSync(process.execPath, [join(ROOT, "scripts", "version.mjs"), command, v], {
     cwd: ROOT,
     encoding: "utf8",
   }).trim();
+}
+
+/** The same section in Chinese, or null when `CHANGELOG.zh.md` has not been
+ *  written for this version: a missing translation must not stop a release. */
+function changelogNotesZh(v) {
+  try {
+    return changelogNotes(v, "notes-zh");
+  } catch {
+    console.log(`  CHANGELOG.zh.md has no section for ${v}: the manifest carries English only`);
+    return null;
+  }
 }
 
 /** The tag the previous release carried: `0.6.5` → `v0.6.4`. */
@@ -128,7 +139,8 @@ async function upload(auth, uploadUrl, name, file) {
     body,
   });
   if (!res.ok) fail(`uploading ${name} answered ${res.status}: ${(await res.text()).slice(0, 400)}`);
-  console.log(`  uploaded ${name} — ${(body.length / 1024 / 1024).toFixed(1)} MB`);
+  const size = body.length < 1024 * 1024 ? `${(body.length / 1024).toFixed(0)} KB` : `${(body.length / 1024 / 1024).toFixed(1)} MB`;
+  console.log(`  uploaded ${name} — ${size}`);
 }
 
 const v = version();
@@ -165,12 +177,14 @@ const zipPath = [
     return false;
   }
 });
+const notesZh = changelogNotesZh(v);
 const manifest = {
   version: v,
   url: `https://github.com/${slug}/releases/tag/v${v}`,
   compare_url: `https://github.com/${slug}/compare/${previousTag(v)}...v${v}`,
   repo: slug,
   notes: changelogNotes(v),
+  ...(notesZh ? { notes_zh: notesZh } : {}),
   downloads: [
     {
       label: "Windows 10/11 x64",
@@ -191,6 +205,24 @@ console.log(`  sha256    ${manifest.downloads[0].sha256}`);
 const latestPath = join(ROOT, "tmp", "latest.json");
 mkdirSync(join(ROOT, "tmp"), { recursive: true });
 writeFileSync(latestPath, latestText, "utf8");
+
+/**
+ * The changelog, attached to the release in both languages.
+ *
+ * The app fetches `releases/latest/download/CHANGELOG.md` (and the Chinese one)
+ * to learn what a version newer than its own changed — it is the only way a
+ * build that predates a release can say what that release did. A missing
+ * Chinese file is skipped rather than fatal.
+ */
+const changelogs = ["CHANGELOG.md", "CHANGELOG.zh.md"]
+  .map((name) => ({ name, path: join(ROOT, name) }))
+  .filter((file) => {
+    try {
+      return statSync(file.path).isFile();
+    } catch {
+      return false;
+    }
+  });
 
 if (dryRun) {
   console.log("\n--- tmp/latest.json ---");
@@ -251,7 +283,12 @@ console.log(`  release #${release.id} (${release.draft ? "draft" : "live"})`);
 try {
   // A re-run of the same version replaces the assets it made last time.
   for (const asset of await api(auth, "GET", `/repos/${slug}/releases/${release.id}/assets`)) {
-    if (asset.name === installerName || asset.name === zipName || asset.name === "latest.json") {
+    if (
+      asset.name === installerName ||
+      asset.name === zipName ||
+      asset.name === "latest.json" ||
+      changelogs.some((file) => file.name === asset.name)
+    ) {
       await api(auth, "DELETE", `/repos/${slug}/releases/assets/${asset.id}`);
     }
   }
@@ -259,6 +296,10 @@ try {
   await upload(auth, release.upload_url, installerName, installerPath);
   if (zipPath) await upload(auth, release.upload_url, zipName, zipPath);
   await upload(auth, release.upload_url, "latest.json", latestPath);
+  // The changelog itself, in both languages: the app reads these two files from
+  // `releases/latest/download/` to learn what a version newer than its own
+  // changed, and a person can read them on the release page.
+  for (const file of changelogs) await upload(auth, release.upload_url, file.name, file.path);
 
   await api(auth, "PATCH", `/repos/${slug}/releases/${release.id}`, { draft: false, body });
 } catch (exc) {

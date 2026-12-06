@@ -51,6 +51,7 @@ import {
   useUpdateStatus,
 } from "@/lib/queries";
 import type { ChangelogEntry, UpdateStatus } from "@/lib/api";
+import { useUiPrefs } from "@/lib/ui-prefs";
 
 /** The switch itself: what the setting is, and the one thing that turns it off. */
 export function UpdateCheckSwitch() {
@@ -214,7 +215,8 @@ export function UpdateCheckDetails() {
           </p>
 
           <Changelog
-            pending={status.available && status.notes ? status.notes : null}
+            pending={status.available ? status.notes : null}
+            pendingZh={status.available ? status.notes_zh : null}
             pendingVersion={status.latest}
             history={status.changelog ?? []}
           />
@@ -461,14 +463,21 @@ function hostOf(url: string): string {
  */
 function Changelog({
   pending,
+  pendingZh,
   pendingVersion,
   history,
 }: {
   pending: string | null;
+  pendingZh: string | null;
   pendingVersion: string | null;
   history: ChangelogEntry[];
 }) {
-  const pendingNotes = pending ? splitNotes(pending) : [];
+  // The notes are prose, not interface strings, so the Chinese layer skips them
+  // (see `data-i18n-skip` below) and the language is picked here instead: the
+  // Chinese changelog when the interface is Chinese and the release has one.
+  const chinese = useUiPrefs((state) => state.lang) === "zh";
+  const pendingText = (chinese && pendingZh) || pending;
+  const pendingNotes = pendingText ? splitNotes(pendingText) : [];
   const [openVersion, setOpenVersion] = useState<string | null>(
     pendingNotes.length > 0 ? pendingVersion : null,
   );
@@ -494,7 +503,7 @@ function Changelog({
             key={entry.version}
             version={entry.version}
             date={entry.date}
-            notes={entry.notes}
+            notes={chinese && entry.notes_zh ? entry.notes_zh : entry.notes}
             open={openVersion === entry.version}
             onToggle={() => toggle(entry.version)}
           />
@@ -578,10 +587,10 @@ function plainMarkdown(text: string): string {
   return text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
 }
 
-/** One note per line, bullets stripped; release manifests are written that way. */
+/** One note per line, bullets and group headings ("### Fixed") stripped. */
 function splitNotes(text: string): string[] {
   return text
     .split(/\r?\n+/)
     .map((line) => line.replace(/^[-*]\s+/, "").trim())
-    .filter(Boolean);
+    .filter((line) => line !== "" && !/^#{1,6}\s/.test(line));
 }

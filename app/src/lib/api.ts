@@ -1862,6 +1862,8 @@ export interface UpdateStatus {
   url: string | null;
   /** What the release says changed, when the manifest carries it. */
   notes: string | null;
+  /** The same notes in Chinese, when the release carries them. */
+  notes_zh: string | null;
   notes_url: string | null;
   /** `…/compare/v<old>...v<new>` — the diff an agent reads to migrate a
    *  customised install. */
@@ -1887,6 +1889,9 @@ export interface ChangelogEntry {
   date: string | null;
   /** One string per change; `**bold**` marks the sentence that names it. */
   notes: string[];
+  /** The same changes in Chinese, index for index. Absent on a version the
+   *  Chinese changelog does not cover, and the page shows the English then. */
+  notes_zh?: string[];
 }
 
 /** `hf_token` is write-only — the server never echoes it back. */

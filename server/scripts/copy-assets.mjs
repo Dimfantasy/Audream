@@ -18,6 +18,7 @@
  * current (this script), never stale.
  */
 
+import { existsSync } from "node:fs";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,12 +40,23 @@ for (const rel of ASSETS) {
 }
 
 /**
- * The release history, parsed out of the repository's `CHANGELOG.md` so the app
- * carries it offline. The parser itself is compiled code (`dist/changelog.js`)
- * rather than a copy here: one implementation, exercised by the unit test.
+ * The release history, parsed out of the repository's `CHANGELOG.md` (English)
+ * and `CHANGELOG.zh.md` (Chinese), so the app carries it offline. The parser
+ * itself is compiled code (`dist/changelog.js`) rather than a copy here: one
+ * implementation, exercised by the unit test.
+ *
+ * A version the Chinese file does not cover keeps its English notes: the two
+ * are paired per version, and only a version with the same number of bullets in
+ * both is translated.
  */
-const changelogSource = join(root, "..", "CHANGELOG.md");
-const { parseChangelog } = await import("../dist/changelog.js");
-const entries = parseChangelog(await readFile(changelogSource, "utf8"));
+const { parseChangelog, pairChangelogs } = await import("../dist/changelog.js");
+const english = parseChangelog(await readFile(join(root, "..", "CHANGELOG.md"), "utf8"));
+const chinesePath = join(root, "..", "CHANGELOG.zh.md");
+const entries = existsSync(chinesePath)
+  ? pairChangelogs(english, parseChangelog(await readFile(chinesePath, "utf8")))
+  : english;
 await writeFile(join(root, "dist", "changelog.json"), `${JSON.stringify(entries, null, 1)}\n`, "utf8");
-console.log(`changelog: ${entries.length} versions (${entries[0]?.version ?? "none"} newest)`);
+const translated = entries.filter((entry) => entry.notes_zh).length;
+console.log(
+  `changelog: ${entries.length} versions (${entries[0]?.version ?? "none"} newest), ${translated} in Chinese`,
+);

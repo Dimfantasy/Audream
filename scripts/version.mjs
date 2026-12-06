@@ -145,11 +145,40 @@ function cutChangelog(previous, version, date) {
   write("CHANGELOG.md", out);
 }
 
+/**
+ * The same rename in `CHANGELOG.zh.md`, when there is one.
+ *
+ * The Chinese file has no compare links and needs none: it is only ever read
+ * for its bullet lists. An empty Unreleased section there means this release has
+ * no Chinese yet, and the file is left alone — the next release writes into it.
+ */
+function cutChangelogZh(version, date) {
+  let text;
+  try {
+    text = read("CHANGELOG.zh.md");
+  } catch {
+    return;
+  }
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const head = /^## \[Unreleased\][^\S\r\n]*\r?\n/m.exec(text);
+  if (!head) return;
+  const rest = text.slice(head.index + head[0].length);
+  const end = rest.search(/^## \[/m);
+  const body = end === -1 ? rest : rest.slice(0, end);
+  if (!body.trim()) return;
+  write(
+    "CHANGELOG.zh.md",
+    text.slice(0, head.index) + `## [Unreleased]${eol}${eol}## [${version}] - ${date}${eol}` + rest,
+  );
+}
+
 function bump(how) {
   const current = check();
   const version = next(current, how);
   if (!isNewer(version, current)) fail(`${version} is not newer than ${current}`);
-  cutChangelog(current, version, new Date().toISOString().slice(0, 10));
+  const date = new Date().toISOString().slice(0, 10);
+  cutChangelog(current, version, date);
+  cutChangelogZh(version, date);
   for (const { file, pattern } of SOURCES) {
     write(file, read(file).replace(pattern, (_, a, _v, c) => a + version + c));
   }
@@ -159,11 +188,11 @@ function bump(how) {
 }
 
 /** One release's changelog section, without its heading: the release notes. */
-function notes(version) {
-  const text = read("CHANGELOG.md");
+function notes(version, file = "CHANGELOG.md") {
+  const text = read(file);
   const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const head = new RegExp(`^## \\[${escaped}\\][^\\n]*\\n`, "m").exec(text);
-  if (!head) fail(`CHANGELOG.md has no section for ${version}`);
+  if (!head) fail(`${file} has no section for ${version}`);
   const rest = text.slice(head.index + head[0].length);
   const end = rest.search(/^## \[|^\[[^\]]+\]: /m);
   return (end === -1 ? rest : rest.slice(0, end)).trim();
@@ -173,4 +202,8 @@ const [command, arg] = process.argv.slice(2);
 if (command === "check") console.log(check());
 else if (command === "bump") console.log(bump(arg));
 else if (command === "notes") console.log(notes(arg ?? check()));
-else fail("usage: version.mjs check | bump <patch|minor|major|X.Y.Z> | notes [X.Y.Z]");
+else if (command === "notes-zh") console.log(notes(arg ?? check(), "CHANGELOG.zh.md"));
+else
+  fail(
+    "usage: version.mjs check | bump <patch|minor|major|X.Y.Z> | notes [X.Y.Z] | notes-zh [X.Y.Z]",
+  );

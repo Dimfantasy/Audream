@@ -36,6 +36,8 @@ import { join } from "node:path";
 
 import type { Config } from "./config.js";
 import { VERSION } from "./config.js";
+import { setRemoteChangelog } from "./changelog.js";
+import { fetchReleaseChangelog, readCachedChangelog, saveCachedChangelog } from "./remoteChangelog.js";
 import { getLogger } from "./logging.js";
 import { envVar } from "./env.js";
 
@@ -87,6 +89,8 @@ export interface UpdateStatus {
   /** What the release says changed, as Markdown. Null when the manifest does
    *  not carry it — the page then offers the release link instead. */
   notes: string | null;
+  /** The same notes in Chinese, when the manifest carries them. */
+  notes_zh: string | null;
   notes_url: string | null;
   /** `https://github.com/<repo>/compare/v<old>...v<new>` — the diff an agent
    *  reads to migrate a customised install. */
@@ -105,6 +109,7 @@ interface Saved {
   latest: string | null;
   url: string | null;
   notes?: string | null;
+  notes_zh?: string | null;
   notes_url?: string | null;
   compare_url?: string | null;
   repo?: string | null;
@@ -200,6 +205,10 @@ export class UpdateChecker {
     this.now = opts.now ?? Date.now;
     this.version = opts.version ?? VERSION;
     this.saved = this.load();
+    // The last changelog the release feed answered, so an offline restart keeps
+    // the newest notes instead of falling back to this build's copy.
+    const cached = readCachedChangelog(this.config.paths.base);
+    if (cached) setRemoteChangelog(cached);
   }
 
   private get file(): string {
@@ -218,6 +227,7 @@ export class UpdateChecker {
         latest: typeof raw.latest === "string" ? raw.latest : null,
         url: typeof raw.url === "string" ? raw.url : null,
         notes: typeof raw.notes === "string" ? raw.notes : null,
+        notes_zh: typeof raw.notes_zh === "string" ? raw.notes_zh : null,
         notes_url: typeof raw.notes_url === "string" ? raw.notes_url : null,
         compare_url: typeof raw.compare_url === "string" ? raw.compare_url : null,
         repo: typeof raw.repo === "string" ? raw.repo : null,
@@ -278,6 +288,7 @@ export class UpdateChecker {
       available: disabledBy === null && latest !== null && isNewer(latest, this.version),
       url: disabledBy === null ? (this.saved?.url ?? null) : null,
       notes: disabledBy === null ? (this.saved?.notes ?? null) : null,
+      notes_zh: disabledBy === null ? (this.saved?.notes_zh ?? null) : null,
       notes_url: disabledBy === null ? (this.saved?.notes_url ?? null) : null,
       compare_url: disabledBy === null ? (this.saved?.compare_url ?? null) : null,
       repo: this.saved?.repo ?? this.repoSetting(),
@@ -344,6 +355,9 @@ export class UpdateChecker {
           `update check: running ${this.version}, latest ${saved.latest ?? "unknown"}` +
             (saved.latest && isNewer(saved.latest, this.version) ? " (newer available)" : ""),
         );
+        // The history as the release tells it, including versions newer than
+        // this build. Not awaited: the page must open on the answer we have.
+        void this.refreshChangelog();
         return this.status();
       } catch (exc) {
         let host = url;
@@ -358,6 +372,31 @@ export class UpdateChecker {
     this.error = errors[0] ?? "No update source is configured.";
     log.info(`update check failed: ${errors.join(" · ")}`);
     return this.status();
+  }
+
+  /**
+   * Read the changelog the newest release carries, in both languages.
+   *
+   * Best-effort by design: a release that predates the two files, a mirror that
+   * is down, or no network at all leaves the bundled history in place, which is
+   * what the page was showing anyway.
+   */
+  async refreshChangelog(): Promise<void> {
+    const repo = this.repoSetting();
+    if (!repo) return;
+    try {
+      const entries = await fetchReleaseChangelog({
+        repo,
+        prefixes: mirrorPrefixes(this.accelerator()),
+        userAgent: `Audream/${this.version}`,
+      });
+      if (!entries) return;
+      setRemoteChangelog(entries);
+      saveCachedChangelog(this.config.paths.base, entries);
+      log.info(`changelog: ${entries.length} versions read from the release`);
+    } catch (exc) {
+      log.warn(`changelog: could not read the release's files: ${exc instanceof Error ? exc.message : exc}`);
+    }
   }
 
   /**
@@ -391,6 +430,7 @@ export class UpdateChecker {
       latest,
       url: page && /^https:\/\//.test(page) ? page : null,
       notes: typeof body.notes === "string" ? body.notes : null,
+      notes_zh: typeof body.notes_zh === "string" ? body.notes_zh : null,
       notes_url: typeof body.notes_url === "string" ? body.notes_url : null,
       compare_url: typeof body.compare_url === "string" ? body.compare_url : null,
       repo,
