@@ -68,6 +68,7 @@ const DEFAULTS = {
   auto_unload_minutes: 10,
   device: "auto",
   audiocpp_mode: "managed",
+  score_engine: "audiocpp",
   llm_mode: "off",
   otel_endpoint: "",
   update_check: false,
@@ -263,6 +264,35 @@ function SoundGroup({ settings }: { settings: Settings }) {
           />
         }
       />
+
+      {/* Reading a score is a sound question, not a model one: it is about
+          what happens to a take you already have, which is this group. */}
+      <SettingRow
+        id="score-engine"
+        htmlFor="score-engine"
+        modified={settings.score_engine !== DEFAULTS.score_engine}
+        onReset={() => save("score-engine", { score_engine: DEFAULTS.score_engine })}
+        control={
+          <Select
+            value={settings.score_engine}
+            onValueChange={(v) =>
+              save("score-engine", { score_engine: v as "audiocpp" | "yue2" })
+            }
+          >
+            <SelectTrigger id="score-engine" className="w-64">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="audiocpp">用 audio.cpp 读（SheetSage2）</SelectItem>
+              <SelectItem value="yue2">用 YuE2 转谱读（谱能拿去生成）</SelectItem>
+            </SelectContent>
+          </Select>
+        }
+      >
+        <p className="readout text-muted-foreground">
+          作品库点谱子图标时用哪个引擎读。两个引擎读出来的谱都能看，只有 YuE2 那份能填进创作页当参考谱。
+        </p>
+      </SettingRow>
     </SettingsGroup>
   );
 }

@@ -25,6 +25,14 @@ import { UnderstandDialog } from "@/components/understand-dialog";
 import { StemGroup } from "@/components/stem-group";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useJobStream } from "@/hooks/use-job-stream";
 import { api, errorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -33,7 +41,7 @@ import { promptText } from "@/lib/recipe";
 import { qk, useModels, useSound } from "@/lib/queries";
 import { isMusicSound } from "@/lib/sound-kind";
 import { useQueryClient } from "@tanstack/react-query";
-import type { Sound } from "@/lib/api";
+import type { Sound, SoundScore } from "@/lib/api";
 
 function Fact({
   label,
@@ -144,6 +152,8 @@ export function SoundArtifact({
   // score area below counts its slots from.
   const { data: detail } = useSound(sound?.id ?? null);
   const [scoreJobId, setScoreJobId] = useState<string | null>(null);
+  /** The whole-clip score a second read would replace, when one exists. */
+  const [wholeScoreOpen, setWholeScoreOpen] = useState<SoundScore | null>(null);
   const [understandOpen, setUnderstandOpen] = useState(false);
   /** The stretch marked in the editor when the ear was clicked. */
   const [understandRange, setUnderstandRange] = useState<{ start: number; end: number } | null>(null);
@@ -197,9 +207,41 @@ export function SoundArtifact({
   const fresh = detail ?? sound;
 
   /** Hand the highlighted range (or the whole clip) to the score model. */
-  const startScore = (range: { start_s: number; end_s: number } | null) => {
+  const submitScore = (range: { start_s: number; end_s: number } | null) => {
     void api.transcribeScore(fresh.id, range).then(
       (ref) => setScoreJobId(ref.job_id),
+      (error) => toast.error(errorMessage(error)),
+    );
+  };
+
+  /**
+   * A whole-clip read replaces the one the panel already shows rather than
+   * piling up beside it: reading the same clip twice produces a different
+   * score, so the second one is usually "read it again", not "keep both" — and
+   * a take only holds three. Ask first, because the old score cannot be
+   * brought back once it is replaced.
+   */
+  const startScore = (range: { start_s: number; end_s: number } | null) => {
+    if (range !== null) {
+      submitScore(range);
+      return;
+    }
+    const whole = (fresh.scores ?? []).find(
+      (score) => score.start_s < 0.01 && score.end_s >= fresh.duration_s - 0.05,
+    );
+    if (whole) setWholeScoreOpen(whole);
+    else submitScore(null);
+  };
+
+  const replaceWholeScore = () => {
+    const target = wholeScoreOpen;
+    setWholeScoreOpen(null);
+    if (!target) return;
+    void api.deleteSoundScore(fresh.id, target.id).then(
+      () => {
+        void qc.invalidateQueries({ queryKey: qk.sound(fresh.id) });
+        submitScore(null);
+      },
       (error) => toast.error(errorMessage(error)),
     );
   };
@@ -330,6 +372,24 @@ export function SoundArtifact({
         onOpenChange={setUnderstandOpen}
         initialRange={understandRange}
       />
+
+      <Dialog open={wholeScoreOpen !== null} onOpenChange={(open) => !open && setWholeScoreOpen(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>This take already has a whole-clip score</DialogTitle>
+            <DialogDescription>
+              Reading the whole clip again replaces it — the new score goes in its place, and the
+              old one is gone. Section scores are untouched.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setWholeScoreOpen(null)}>
+              Keep the old one
+            </Button>
+            <Button onClick={replaceWholeScore}>Replace and read again</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

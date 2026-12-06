@@ -248,36 +248,6 @@ export function ModelsManager() {
         </p>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="flex items-center gap-2">
-          <label htmlFor="score-engine" className="text-sm font-medium whitespace-nowrap">
-            起谱引擎
-          </label>
-          <Select
-            value={settings?.score_engine ?? "audiocpp"}
-            disabled={pending}
-            onValueChange={(value) =>
-              save(
-                "score-engine",
-                { score_engine: value as "audiocpp" | "yue2" },
-                { onSuccess: () => setSavedAt(Date.now()) },
-              )
-            }
-          >
-            <SelectTrigger id="score-engine" className="w-56">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="audiocpp">用 audio.cpp 读（SheetSage2）</SelectItem>
-              <SelectItem value="yue2">用 YuE2 转谱读（谱能拿去生成）</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <p className="text-muted-foreground text-xs">
-          作品库点谱子图标时用哪个引擎读。两个引擎读出来的谱都能看，只有 YuE2 那份能填进创作页当参考谱。
-        </p>
-      </div>
-
       <div
         role="tablist"
         aria-label="模型分类"

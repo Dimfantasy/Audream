@@ -164,6 +164,13 @@ export const SETTINGS: SettingMeta[] = [
     description: "Strip leading and trailing silence from generated audio.",
     keywords: ["silence", "cut", "gap"],
   },
+  {
+    id: "score-engine",
+    group: "sound",
+    label: "Score engine",
+    description: "Which engine reads a score off a take: audio.cpp's SheetSage2, or YuE2's transcriber whose score can be sung back.",
+    keywords: ["score", "abc", "sheetsage", "transcribe", "起谱"],
+  },
   // Performance
   {
     id: "device",

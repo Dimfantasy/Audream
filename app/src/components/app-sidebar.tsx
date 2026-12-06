@@ -581,13 +581,23 @@ interface SystemStats {
   };
   cpu_percent: number | null;
   ram: { used_mb: number; total_mb: number };
+  /** How old the GPU numbers are: nvidia-smi is asked every poll, and a poll
+   *  that timed out hands back the last good read. Absent on an older server. */
+  gpu_age_ms?: number;
 }
 
 function PerfBar({ fraction }: { fraction: number | null }) {
   const pct = fraction === null ? 0 : Math.max(0, Math.min(100, fraction * 100));
+  // Green below 60%, amber to 80%, red past it. A bar that is always the same
+  // colour just makes you read the number beside it; this one answers "am I
+  // about to run out" without reading anything.
+  const tone = pct >= 80 ? "bg-danger" : pct >= 60 ? "bg-warn" : "bg-ok";
   return (
     <div className="bg-sidebar-accent h-1 w-full overflow-hidden rounded-full">
-      <div className="bg-ok h-full rounded-full" style={{ width: `${pct}%` }} />
+      <div
+        className={cn("h-full rounded-full transition-[width,background-color] duration-500", tone)}
+        style={{ width: `${pct}%` }}
+      />
     </div>
   );
 }
@@ -615,7 +625,10 @@ function PerfCard() {
       }
     };
     void load();
-    const timer = window.setInterval(load, 3000);
+    // Two seconds: nvidia-smi answers in well under a second on a desktop card,
+    // and the server reuses one answer for 1.2 s, so this is the fastest the
+    // numbers can move without spawning the process twice as often as needed.
+    const timer = window.setInterval(load, 2000);
     return () => {
       alive = false;
       window.clearInterval(timer);
@@ -701,9 +714,20 @@ function PerfCard() {
     { label: "CPU", value: stats?.cpu_percent == null ? "--" : `${stats.cpu_percent}%` },
   ];
 
+  const gpuAge = stats?.gpu_age_ms ?? 0;
+  // Five seconds is two missed polls: by then the numbers are history, and
+  // showing them at full strength is what made a stalled read look live.
+  const stale = gpuAge > 5_000;
+
   return (
     <>
-      <div className="mb-2 rounded-lg border border-sidebar-border px-2.5 py-1.5 text-[11px] leading-tight group-data-[collapsible=icon]:hidden">
+      <div
+        className={cn(
+          "mb-2 rounded-lg border border-sidebar-border px-2.5 py-1.5 text-[11px] leading-tight group-data-[collapsible=icon]:hidden",
+          stale && "opacity-60",
+        )}
+        title={stale ? `GPU 读数停在 ${Math.round(gpuAge / 1000)} 秒前（nvidia-smi 没有应答）` : undefined}
+      >
         <div className="mb-1.5 flex items-center gap-1.5">
           <span className={cn("sb-led", gpu?.name ? "text-ok" : "text-muted-foreground")} aria-hidden="true" />
           <span className="truncate font-medium">{name}</span>
