@@ -102,26 +102,15 @@ const CARDS: CardSpec[] = [
     meta: "2.5 GB · ModelScope · audio.cpp format",
   },
   {
-    pluginId: "yue2-tokenizer",
-    title: "Extend from audio · YuE2 audio codes",
+    pluginId: "yue2-audio",
+    title: "Audio tools · YuE2 (score + codes)",
     badge: "Weights needed",
     lines: [
-      "把任意一段录音读成语义码：「延长」不再只认本应用生成的声音，导入的歌、别人给的人声都能接着写。",
-      "在 YuE2 上做「延长」时自动读码，不用手动点；56 秒的片段大约几秒读完，读出来的码存着，之后接着写复用。",
-      "两个文件一起下：编码头 163 MB，加上它依的 MERT 2.4 GB——引擎按同一量化加载 MERT，只下小的那个跑不起来。",
+      "一段音频的两种读法都在这一个包里：读成语义码，「延长」就不只认本应用生成的声音；读成 ABC 谱，就是引擎认的参考谱。",
+      "两个头共用同一份 MERT 2.4 GB，一起装 2.9 GB；拆开装反而要重复判断谁缺了谁。",
+      "在哪用：谱——音乐表单谱框旁的「从音频取谱」；码——在 YuE2 上「延长」时自动读，读出来的码存着复用。",
     ],
-    meta: "2.7 GB · ModelScope · yue2.cpp format",
-  },
-  {
-    pluginId: "yue2-sheetsage",
-    title: "Score from audio · YuE2 transcriber",
-    badge: "Weights needed",
-    lines: [
-      "让唱谱的那个引擎自己听一遍音频，把谱写下来：出来的谱就是引擎认的谱，能直接当参考谱去出歌。",
-      "它读的 MERT 和上面那张编码器是同一份，所以先装编码器；这一条只多 218 MB。",
-      "在哪用：音乐表单谱框旁边的「从音频取谱」。读出来的谱只进谱框、不进作品库——要和作品一起留着看的谱，用上面起谱那张（audio.cpp）。",
-    ],
-    meta: "218 MB · ModelScope · yue2.cpp format",
+    meta: "2.9 GB · ModelScope · yue2.cpp format",
   },
   {
     pluginId: "moss-music",

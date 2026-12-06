@@ -95,6 +95,8 @@ export interface SettingsData {
   otel_endpoint: string;
   enabled_audiocpp_models: string[];
   audiocpp_mode: AudioCppMode;
+  /** Which engine reads a score off a recording. See `ScoreEngine`. */
+  score_engine: ScoreEngine;
   /** Which hub model downloads prefer: ModelScope (魔塔), Hugging Face, or
    *  Hugging Face through hf-mirror.com. A model published on one hub only
    *  ignores this — see models/hubSource.ts. */
@@ -206,6 +208,18 @@ export interface SettingsData {
 
 export type SetupMode = "full" | "simple";
 
+/**
+ * Which engine reads a score off a recording — the 谱子 icon on a sound.
+ *
+ * Two engines can, and they are not interchangeable: `audiocpp` runs the
+ * SheetSage2 family it already ships weights for and the score is a thing to
+ * read (a panel, MIDI, the piano roll); `yue2` runs the composer's own
+ * transcriber, whose notation the composer accepts back as a request's score.
+ * audio.cpp stays the default: it is the slower but thoroughly exercised path,
+ * and a score to look at is what the panel was built for.
+ */
+export type ScoreEngine = "audiocpp" | "yue2";
+
 const DEFAULT_SETTINGS: SettingsData = {
   output_format: "wav",
   normalize_lufs: -16.0,
@@ -216,7 +230,8 @@ const DEFAULT_SETTINGS: SettingsData = {
   device: "auto",
   otel_endpoint: "",
   enabled_audiocpp_models: [],
-  audiocpp_mode: "managed",
+  audiocpp_mode: "managed" as AudioCppMode,
+  score_engine: "audiocpp" as ScoreEngine,
   weights_source: "modelscope",
   model_variants: {},
   audiocpp_models_dir: null,
@@ -266,6 +281,8 @@ export interface PublicSettings {
   otel_endpoint: string;
   enabled_audiocpp_models: string[];
   audiocpp_mode: AudioCppMode;
+  /** Which engine reads a score off a recording. See `ScoreEngine`. */
+  score_engine: ScoreEngine;
   /** The hub preference actually in force, and where it points. */
   weights_source: DownloadSource;
   /** model id -> variant id, as the user picked them. */
@@ -337,6 +354,7 @@ export class Settings {
   otel_endpoint: string = DEFAULT_SETTINGS.otel_endpoint;
   enabled_audiocpp_models: string[] = [];
   audiocpp_mode: AudioCppMode = DEFAULT_SETTINGS.audiocpp_mode;
+  score_engine: ScoreEngine = DEFAULT_SETTINGS.score_engine;
   weights_source: DownloadSource = DEFAULT_SETTINGS.weights_source;
   model_variants: Record<string, string> = {};
   audiocpp_models_dir: string | null = DEFAULT_SETTINGS.audiocpp_models_dir;
@@ -425,6 +443,7 @@ export class Settings {
       otel_endpoint: this.otel_endpoint,
       enabled_audiocpp_models: [...this.enabled_audiocpp_models],
       audiocpp_mode: this.audiocpp_mode,
+      score_engine: this.score_engine,
       weights_source: this.weights_source,
       model_variants: { ...this.model_variants },
       audiocpp_models_dir: this.effectiveAudiocppModelsDir(paths),
@@ -508,6 +527,7 @@ export class Settings {
       otel_endpoint: this.otel_endpoint,
       enabled_audiocpp_models: this.enabled_audiocpp_models,
       audiocpp_mode: this.audiocpp_mode,
+      score_engine: this.score_engine,
       weights_source: this.weights_source,
       model_variants: this.model_variants,
       audiocpp_models_dir: this.audiocpp_models_dir,

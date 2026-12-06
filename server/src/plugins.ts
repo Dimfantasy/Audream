@@ -239,12 +239,13 @@ export const PLUGINS: PluginSpec[] = [
     ],
   },
   {
-    // 续写任意音频：yue2.cpp 的 /tokenize 把一段录音读成语义码（25 个/秒），
-    // 这是「延长」一段不是本应用生成的音频所需要的。头本身很小，但它按同一
-    // 量化加载旁边的 MERT，所以两个文件一起下；已经有的会跳过（安装器会按
-    // 大小与 sha256 认出来）。落在 yue2.cpp 的权重目录，引擎启动时自动带上。
-    id: "yue2-tokenizer",
-    label: "YuE2 音频编码器（从任意音频接着写）",
+    // yue2 家族的三份音频工具权重，放在这一条里：编码头（把录音读成语义码，
+    // 「延长」一段不是本应用生成的音频要用它）、转谱头（把录音读成 ABC 谱，
+    // 谱能直接当请求的 `abc`），以及两个头共用、必须同目录同量化的 MERT。
+    // 分成两条只会让人以为少装了什么——它们服务的是同一条流程（听一段音频、
+    // 看它的谱、接着写），而引擎是同一个进程按 --tokenizer/--transcriber 挂的。
+    id: "yue2-audio",
+    label: "YuE2 音频工具（转谱 + 编码器）",
     folder: "yue2-native",
     files: [
       {
@@ -259,16 +260,6 @@ export const PLUGINS: PluginSpec[] = [
         size_bytes: 2_529_780_448,
         sha256: "695b247660405474fffa7bab4d019227325b8d169f96aaa96bad488033fec637",
       },
-    ],
-  },
-  {
-    // 转谱（yue2 自己的格式）：音频 → ABC 谱，出来的谱就是引擎认的谱，能直接
-    // 当请求的 `abc` 用。和编码器共用同一份 MERT（同一目录、同一量化），所以
-    // 这一条只有头；MERT 由编码器那条带来。引擎带 --transcriber 才开 /transcribe。
-    id: "yue2-sheetsage",
-    label: "YuE2 转谱（从音频取参考谱）",
-    folder: "yue2-native",
-    files: [
       {
         url: `${YUE2_MODELSCOPE}/SheetSage2-F32.gguf`,
         filename: "SheetSage2-F32.gguf",

@@ -21,7 +21,14 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { formatDuration } from "@/lib/format";
-import { useSounds } from "@/lib/queries";
+import { useModels, useSounds } from "@/lib/queries";
+
+/**
+ * The families that write music. A score read off a speech clip or a single
+ * foley hit is a list of rests, so those takes are not offered here — the list
+ * is for "read the melody of this piece", and everything else is noise in it.
+ */
+const MUSIC_FAMILIES = new Set(["yue2", "ace_step", "stable_audio", "minimax_music3"]);
 
 export function ScoreFromAudioDialog({
   onPick,
@@ -35,13 +42,28 @@ export function ScoreFromAudioDialog({
   const [picked, setPicked] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const sounds = useSounds({ limit: 200, offset: 0 });
+  const models = useModels();
+
+  const musicModels = useMemo(() => {
+    const list = models.data ?? [];
+    // `sfx` in the id is how a sound-effect build of a music family is named
+    // ("ms-stable-audio-3-sfx"), and its takes are not music.
+    return new Set(
+      list
+        .filter((model) => MUSIC_FAMILIES.has(model.family) && !model.id.includes("sfx"))
+        .map((model) => model.id),
+    );
+  }, [models.data]);
 
   const items = useMemo(() => {
     const all = sounds.data?.items ?? [];
+    // Nothing to judge by until the catalogue arrives: showing everything beats
+    // showing an empty dialog over a network hiccup.
+    const music = musicModels.size === 0 ? all : all.filter((sound) => musicModels.has(sound.model));
     const needle = query.trim().toLowerCase();
-    if (!needle) return all;
-    return all.filter((sound) => sound.name.toLowerCase().includes(needle));
-  }, [sounds.data, query]);
+    if (!needle) return music;
+    return music.filter((sound) => sound.name.toLowerCase().includes(needle));
+  }, [sounds.data, musicModels, query]);
 
   const submit = () => {
     if (!picked) return;

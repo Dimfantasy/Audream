@@ -1753,6 +1753,10 @@ export interface Settings {
   /** Which hub downloads prefer. A model published on one hub only ignores
    *  it — see `AudioCppCatalogEntry.download_source` for the per-entry answer. */
   weights_source: "modelscope" | "hf" | "hf-mirror";
+  /** Which engine reads a score off a recording (the score icon on a sound):
+   *  audio.cpp's SheetSage2, or yue2's own transcriber whose score can be sung
+   *  back. Defaults to audio.cpp. */
+  score_engine: "audiocpp" | "yue2";
   /** model id -> chosen quantisation (Q8/F16/…), as picked on the model page. */
   model_variants: Record<string, string>;
   /** The packages folder actually in force, always resolved — never null. */
@@ -1888,6 +1892,8 @@ export interface SettingsPatch {
    *  just the one being added or removed. */
   enabled_audiocpp_models?: string[];
   audiocpp_mode?: "managed" | "external";
+  /** Which engine reads a score off a recording. See `score_engine` above. */
+  score_engine?: "audiocpp" | "yue2";
   /** Which hub downloads prefer: 魔搭, Hugging Face, or hf-mirror.com. */
   weights_source?: "modelscope" | "hf" | "hf-mirror";
   /** Replaces the whole map — model id -> variant id. */

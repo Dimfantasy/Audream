@@ -544,7 +544,11 @@ export function MusicRequestForm({
 
   const composeScore = () => {
     const lyrics = settings.lyrics.trim();
-    if (!lyrics || composingScore) return;
+    // An instrumental has no words to compose from, and the composer still
+    // writes a melody for one — the server asks for the score and silences the
+    // vocal line, which is the same route an instrumental render takes. So the
+    // only case with nothing to ask for is "words expected, none typed".
+    if (composingScore || (!lyrics && !instrumental)) return;
     setScoreError(null);
     setComposingScore(true);
     api
@@ -1135,11 +1139,13 @@ export function MusicRequestForm({
                   variant="outline"
                   size="sm"
                   className="gap-1.5"
-                  disabled={composingScore || !settings.lyrics.trim()}
+                  disabled={composingScore || (!settings.lyrics.trim() && !instrumental)}
                   title={
                     settings.lyrics.trim()
                       ? "Write a score without rendering the song"
-                      : "Write the lyrics first — the score is composed for them"
+                      : instrumental
+                        ? "Write a melody for this instrumental, without rendering it"
+                        : "Write the lyrics first — the score is composed for them"
                   }
                   onClick={composeScore}
                 >

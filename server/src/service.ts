@@ -65,9 +65,11 @@ import {
 import { effectiveDownloadSource } from "./models/hubSource.js";
 import { estimateSongLength } from "./models/autoDuration.js";
 import {
+  blankVocalVoice,
   draftNativeScore,
   downloadNativePackage,
   EXTEND_CONTEXT_S,
+  nativeEnginePaths,
   nativePackageInfo,
   planNativeExtend,
   spliceNativeExtend,
@@ -2287,11 +2289,24 @@ export class AudreamService {
   ): Job {
     const sound = this.db.getSound(soundId);
     if (sound === null) throw new ModelError("Sound not found.");
-    const model = transcriberPath(this.config.paths.models);
-    if (!existsSync(model)) {
-      throw new ModelError(
-        "The score model is not installed — Settings → Plugins → Audio to score has the download.",
-      );
+    // Two engines can read a score, and which one is a setting rather than a
+    // per-call argument: the panel is one button, and the answer decides where
+    // the score can go afterwards (audio.cpp's stays in the panel, yue2's can
+    // be sung back). See `ScoreEngine`.
+    const engine = this.config.settings.score_engine;
+    if (engine === "yue2") {
+      if (!nativeEnginePaths()?.transcriber) {
+        throw new ModelError(
+          "yue2 的转谱权重没装：设置 → 插件 → 「音频工具 · YuE2」装上，或把起谱引擎换回 audio.cpp。",
+        );
+      }
+    } else {
+      const model = transcriberPath(this.config.paths.models);
+      if (!existsSync(model)) {
+        throw new ModelError(
+          "The score model is not installed — Settings → Plugins → Audio to score has the download.",
+        );
+      }
     }
     // Every run takes one of the three slots, so the fourth says why rather
     // than transcribing for a minute and then having nowhere to put it. The
@@ -2305,7 +2320,7 @@ export class AudreamService {
     return this.jobs.submit(
       "transcribe",
       {
-        model: "sheetsage2",
+        model: engine === "yue2" ? "yue2-transcribe" : "sheetsage2",
         sound_id: soundId,
         start_s: range ? round2(range.start_s) : null,
         end_s: range ? round2(range.end_s) : null,
@@ -2331,16 +2346,22 @@ export class AudreamService {
               : audio,
             sampleRate,
           );
-          const score = await transcribeScore(input, {
-            model,
-            progress: reporter(handle, 0.05, 0.95, "Transcribing", "transcribing"),
-          });
+          // The two engines answer in the same notation but not in the same
+          // file format: audio.cpp's family takes a weights path and a progress
+          // reporter, yue2's takes the WAV and reads it over its own HTTP route.
+          const score =
+            engine === "yue2"
+              ? await transcribeAudio(input)
+              : await transcribeScore(input, {
+                  model: transcriberPath(this.config.paths.models),
+                  progress: reporter(handle, 0.05, 0.95, "Transcribing", "transcribing"),
+                });
           const saved = this.db.addSoundScore({
             sound_id: soundId,
             start_s: from,
             end_s: to,
             abc: score,
-            engine: "sheetsage2",
+            engine: engine === "yue2" ? "yue2" : "sheetsage2",
           });
           return { sounds: [], score, sound_id: soundId, score_id: saved.id };
         } finally {
@@ -5539,6 +5560,12 @@ export class AudreamService {
    * The native engine's composition stage on its own: a score to read, edit and
    * audition before spending a render on it. No sound is saved — nothing but
    * the ABC text leaves this call.
+   *
+   * Empty lyrics is an instrumental, and the composer cannot write one: it
+   * always writes a vocal line, so this asks for the score and then silences
+   * the voice — the exact route an instrumental *render* takes. That makes the
+   * "compose an instrumental, look at its melody, then render it" loop possible
+   * without lyrics to hang it on.
    */
   async draftScore(input: {
     style: string;
@@ -5547,6 +5574,7 @@ export class AudreamService {
     temperature?: number | null;
     melodySeed?: number | null;
   }): Promise<{ score: string }> {
+    const instrumental = input.lyrics.trim() === "";
     const score = await draftNativeScore({
       style: input.style,
       lyrics: input.lyrics,
@@ -5554,7 +5582,7 @@ export class AudreamService {
       temperature: input.temperature ?? undefined,
       melodySeed: input.melodySeed ?? undefined,
     });
-    return { score };
+    return { score: instrumental ? blankVocalVoice(score) : score };
   }
 
   /**

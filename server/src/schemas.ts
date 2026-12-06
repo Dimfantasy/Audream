@@ -1817,6 +1817,8 @@ export const settingsPatchSchema = z.object({
   otel_endpoint: z.string().nullish(),
   enabled_audiocpp_models: z.array(z.string()).nullish(),
   audiocpp_mode: z.enum(["managed", "external"]).nullish(),
+  /** Which engine reads a score off a recording. See `ScoreEngine`. */
+  score_engine: z.enum(["audiocpp", "yue2"]).nullish(),
   weights_source: z.enum(["modelscope", "hf", "hf-mirror"]).nullish(),
   /** model id -> variant id. Replaces the whole map, like
    *  `enabled_audiocpp_models` — send every choice that should stay. */
@@ -1937,7 +1939,10 @@ export const enhanceRequestSchema = z.object({
  */
 export const scoreDraftRequestSchema = z.object({
   style: z.string().max(4000).optional().default(""),
-  lyrics: z.string().min(1).max(20000),
+  /** What the melody is written for. Empty is an instrumental: the composer
+   *  still writes a vocal line, and the server silences it before returning the
+   *  score — the same route an instrumental render takes. */
+  lyrics: z.string().max(20000).optional().default(""),
   cot: z.enum(["full", "melody"]).optional().default("full"),
   temperature: z.number().min(0.1).max(2).nullish(),
   melody_seed: z.number().int().nullish(),

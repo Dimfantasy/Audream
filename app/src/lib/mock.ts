@@ -1177,6 +1177,7 @@ let settings: Settings = {
   otel_endpoint: "",
   enabled_audiocpp_models: [],
   audiocpp_mode: "managed",
+  score_engine: "audiocpp" as const,
   weights_source: "modelscope",
   model_variants: {},
   audiocpp_models_dir: "C:\\Users\\you\\.audream\\models\\audiocpp",
