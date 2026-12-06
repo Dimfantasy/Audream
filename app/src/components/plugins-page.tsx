@@ -102,6 +102,17 @@ const CARDS: CardSpec[] = [
     meta: "2.5 GB · ModelScope · audio.cpp format",
   },
   {
+    pluginId: "yue2-tokenizer",
+    title: "Extend from audio · YuE2 audio codes",
+    badge: "Weights needed",
+    lines: [
+      "把任意一段录音读成语义码：「延长」不再只认本应用生成的声音，导入的歌、别人给的人声都能接着写。",
+      "在 YuE2 上做「延长」时自动读码，不用手动点；56 秒的片段大约几秒读完，读出来的码存着，之后接着写复用。",
+      "两个文件一起下：编码头 163 MB，加上它依的 MERT 2.4 GB——引擎按同一量化加载 MERT，只下小的那个跑不起来。",
+    ],
+    meta: "2.7 GB · ModelScope · yue2.cpp format",
+  },
+  {
     pluginId: "moss-music",
     title: "Understand audio · MOSS-Music",
     badge: "Weights needed",

@@ -12,6 +12,7 @@ to follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - **A locked seed now pins the takes.** Locking the seed with an empty box still drew a fresh number on every run, and a multi-take request gave the extra takes random seeds nobody could reproduce. Locking mints a seed when the box is empty, and the takes walk up from it — seed, seed + 1, seed + 2 — so the set can be asked for again take by take.
+- **The audio-code reader has a card on the Plugins page.** Its two files could be downloaded through the API, but no card listed them, so the page offered nothing to install and the feature looked missing: `Extend from audio · YuE2 audio codes` now sits below the score model, names the 2.7 GB, and reads installed when the files are already on disk.
 
 ## [0.6.7] - 2026-12-05
 
