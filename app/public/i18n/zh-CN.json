@@ -1059,7 +1059,7 @@
   "Import": "导入",
   "Import .abc": "导入 .abc",
   "Read a score from audio": "从音频取谱",
-  "Read a score from audio · YuE2 transcriber": "从音频取谱 · YuE2 转谱",
+  "Score from audio · YuE2 transcriber": "从音频取谱 · YuE2 转谱",
   "218 MB · ModelScope · yue2.cpp format": "218 MB · 魔搭 · yue2.cpp 格式",
   "让唱谱的那个引擎自己听一遍音频，把谱写下来：出来的谱就是引擎认的谱，能直接当参考谱去出歌。": "让唱谱的那个引擎自己听一遍音频，把谱写下来：出来的谱就是引擎认的谱，能直接当参考谱去出歌。",
   "它读的 MERT 和上面那张编码器是同一份，所以先装编码器；这一条只多 218 MB。": "它读的 MERT 和上面那张编码器是同一份，所以先装编码器；这一条只多 218 MB。",

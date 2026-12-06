@@ -114,7 +114,7 @@ const CARDS: CardSpec[] = [
   },
   {
     pluginId: "yue2-sheetsage",
-    title: "Read a score from audio · YuE2 transcriber",
+    title: "Score from audio · YuE2 transcriber",
     badge: "Weights needed",
     lines: [
       "让唱谱的那个引擎自己听一遍音频，把谱写下来：出来的谱就是引擎认的谱，能直接当参考谱去出歌。",
