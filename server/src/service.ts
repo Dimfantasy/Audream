@@ -336,6 +336,21 @@ function chooseSeed(seed: number | null | undefined): number {
   return Math.floor(Math.random() * 2 ** 31);
 }
 
+/**
+ * The seed one take of a multi-take request renders with.
+ *
+ * An explicit seed is a starting point, not a demand that every take be
+ * identical: take 1 uses it, take 2 uses seed + 1, and so on. That keeps the
+ * takes different while the whole set stays reproducible — the library shows
+ * each take's own seed, and typing that number back gives the same audio.
+ * Drawing a fresh random seed for takes 2..N (what this did before) made a
+ * locked seed mean nothing.
+ */
+export function variationSeed(seed: number | null | undefined, index: number): number {
+  if (seed === null || seed === undefined) return chooseSeed(null);
+  return (seed + index) % 2 ** 31;
+}
+
 /** What "New story" names a story before you name it yourself. Also the
  *  marker `pruneEmptyStories` uses to tell an abandoned one from a deliberate
  *  blank. */
@@ -1590,9 +1605,9 @@ export class AudreamService {
         const label = n > 1 ? `Variation ${i + 1}/${n}` : "Generating";
         handle.phase("generating", label);
 
-        // Only reuse an explicit seed for the first variation — otherwise every
-        // "variation" would be byte-identical.
-        const usedSeed = chooseSeed(i === 0 ? req.seed : null);
+        // A locked seed is the first take's seed; the rest walk up from it so
+        // the set can be reproduced take by take (see `variationSeed`).
+        const usedSeed = variationSeed(req.seed, i);
 
         let generated: {
           audio: dsp.Audio;

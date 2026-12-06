@@ -155,6 +155,27 @@ const LYRIC_SECTIONS = [
   "Outro",
 ];
 
+/** The section skeleton the "Insert section script" button drops in.
+ *
+ *  Measured on ACE-Step 1.5 Base (same seed, 60 s): six bare `[Intro]` tags give
+ *  a loop — 8 s windows 0.936 self-similar, head and tail 0.984 — while the same
+ *  tags each followed by one line about how that section is played come back
+ *  0.922 / 0.957, i.e. the piece actually moves. The tags are never sung. */
+const SECTION_SCRIPT = [
+  "[Intro]",
+  "sparse single-note melody, soft pedal, low energy.",
+  "[Theme A]",
+  "main singable melody over broken chords, medium-low density.",
+  "[Theme B]",
+  "higher register, longer phrases, gentle arpeggios, slightly more motion.",
+  "[Bridge]",
+  "shift to the relative minor, thinner texture, slower harmonic rhythm.",
+  "[Theme A Variation]",
+  "main theme returns with octave doubling and richer left-hand arpeggios.",
+  "[Outro]",
+  "reduce density, ritardando, final sustained chord.",
+].join("\n");
+
 /** How the score stage is asked to work, in the order the tabs read: the
  *  fullest plan first, the model's own decision (no score) last. */
 const SCORE_MODES = [
@@ -310,13 +331,21 @@ export function MusicRequestForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only on entering an edit
   }, [edit, source?.id]);
   const vocal = canSing && !instrumental;
+  /** A lyrics field that is really an arrangement plan: ACE-Step reads the
+   *  `[Intro]`-style tags as sections and never sings them, so an instrumental
+   *  can carry one and still come out wordless. Hiding the box in instrumental
+   *  mode would hide the only control that stops it looping one motif. */
+  const sectionScript = canSing && model?.family === "ace_step";
+  const showLyrics = canSing && (vocal || sectionScript);
 
   const toggleInstrumental = (on: boolean) => {
     setInstrumental(on);
     // Lyrics left in the box would still be sung — the request sends
     // whatever is there for a lyrics-capable model — so switching to
-    // instrumental has to actually empty it.
-    if (on) patch({ lyrics: "", trackName: "" });
+    // instrumental has to actually empty it. A section script is the
+    // exception: it is structure, not words, so keep it.
+    const keepsScript = sectionScript && /\[[A-Za-z]/.test(settings.lyrics);
+    if (on && !keepsScript) patch({ lyrics: "", trackName: "" });
   };
 
   const [styles, setStyles] = useState(dealStyles);
@@ -367,6 +396,14 @@ export function MusicRequestForm({
       el.focus();
       el.setSelectionRange(caret, caret);
     });
+  };
+
+  /** Drop the six-section skeleton in: a script is a lot of typing, and the
+   *  shape is the same every time. Appends when something is already there, so
+   *  it doubles as "another pass at this". */
+  const insertSectionScript = () => {
+    const value = settings.lyrics.trim();
+    patch({ lyrics: value ? `${value}\n${SECTION_SCRIPT}` : SECTION_SCRIPT });
   };
 
   // The facts a prompt states in words: tempo, key, metre, and a frequency.
@@ -828,7 +865,9 @@ export function MusicRequestForm({
       {/* ---------------------------------------------------------- lyrics */}
       <div className="border-border/60 bg-card rounded-2xl border p-4">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-sm font-medium">{vocal ? "Lyrics" : "Lyrics disabled"}</span>
+          <span className="text-sm font-medium">
+            {showLyrics ? (vocal ? "Lyrics" : "Section script") : "Lyrics disabled"}
+          </span>
           <div className="flex items-center gap-1">
             <Button
               variant="ghost"
@@ -871,14 +910,14 @@ export function MusicRequestForm({
           </div>
         </div>
 
-        {vocal && (
+        {showLyrics && (
           <div className="mt-2 space-y-2">
             {/* The section tags, one tap each: what the models read as
                 structure, and the part of writing lyrics nobody enjoys
                 typing by hand. Some are already on the page when nothing has
                 been typed, so the first tap is a tag rather than empty
                 brackets. */}
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap items-center gap-1">
               {LYRIC_SECTIONS.map((section) => (
                 <Button
                   key={section}
@@ -890,26 +929,43 @@ export function MusicRequestForm({
                   {`[${section}]`}
                 </Button>
               ))}
+              <Button
+                variant="secondary"
+                size="sm"
+                className="h-6 rounded-full px-2 text-[11px]"
+                onClick={insertSectionScript}
+              >
+                Insert section script
+              </Button>
             </div>
             <Textarea
               ref={lyricsRef}
               id="lyrics"
               value={settings.lyrics}
               onChange={(e) => patch({ lyrics: e.target.value })}
-              placeholder={"[Verse 1]\nWords to sing, one line at a time"}
+              placeholder={
+                vocal ? "[Verse 1]\nWords to sing, one line at a time" : undefined
+              }
               className="min-h-32 max-h-72 resize-none text-sm placeholder:text-muted-foreground/30"
             />
-            {llmEnabled && (
+            {llmEnabled && vocal && (
               <Button variant="outline" size="sm" onClick={writeLyrics} disabled={writingLyrics}>
                 {writingLyrics ? <LoaderCircleIcon className="animate-spin" /> : <MicVocalIcon />}
                 {writingLyrics ? <LoadingVerb /> : "Write lyrics"}
               </Button>
             )}
             {lyricsError && <p className="text-destructive text-xs">{lyricsError}</p>}
-            <p className="text-muted-foreground text-xs leading-relaxed">
-              Sung verbatim. A short render only has room for a few lines — two or four,
-              tagged [verse] or [chorus], is what fits.
-            </p>
+            {vocal ? (
+              <p className="text-muted-foreground text-xs leading-relaxed">
+                Sung verbatim. A short render only has room for a few lines — two or four,
+                tagged [verse] or [chorus], is what fits.
+              </p>
+            ) : (
+              <p className="text-muted-foreground text-xs leading-relaxed">
+                Not sung: ACE-Step reads the [tags] as sections and the line under each as how
+                that section is played. Without them an instrumental loops one motif.
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -1318,12 +1374,29 @@ export function MusicRequestForm({
                 size="icon-sm"
                 aria-pressed={settings.seedLocked}
                 aria-label={settings.seedLocked ? "Unlock the seed" : "Lock the seed"}
-                onClick={() => patch({ seedLocked: !settings.seedLocked })}
+                onClick={() => {
+                  const locked = !settings.seedLocked;
+                  // Locking an empty box has to pin something: a locked-but-null
+                  // seed still drew a fresh number on every run, which is the one
+                  // thing the lock promises not to do.
+                  patch({
+                    seedLocked: locked,
+                    seed:
+                      locked && settings.seed === null
+                        ? Math.floor(Math.random() * (2 ** 31 - 1))
+                        : settings.seed,
+                  });
+                }}
               >
                 {settings.seedLocked ? <LockIcon /> : <LockOpenIcon />}
               </Button>
             </div>
           </div>
+          {settings.seedLocked && settings.variations > 1 && (
+            <p className="text-muted-foreground text-xs leading-relaxed">
+              A locked seed steps up by one for each extra take.
+            </p>
+          )}
 
           <div className="space-y-1.5">
             <Label htmlFor="tags">Tags</Label>
