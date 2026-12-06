@@ -155,6 +155,17 @@ const LYRIC_SECTIONS = [
   "Outro",
 ];
 
+/** The sections an instrumental script is written in: musical roles, not sung
+ *  parts, so they read as "what happens here" rather than "who sings". */
+const SCRIPT_SECTIONS = [
+  "Intro",
+  "Theme A",
+  "Theme B",
+  "Bridge",
+  "Theme A Variation",
+  "Outro",
+];
+
 /** The section skeleton the "Insert section script" button drops in.
  *
  *  Measured on ACE-Step 1.5 Base (same seed, 60 s): six bare `[Intro]` tags give
@@ -355,6 +366,9 @@ export function MusicRequestForm({
   const [elementsOpen, setElementsOpen] = useState(false);
   const zh = useUiPrefs((s) => s.lang) === "zh";
   const lyricsRef = useRef<HTMLTextAreaElement>(null);
+  /** The last seed the lock rolled itself. Re-locking a box that still holds it
+   *  rolls another one; a seed the user typed is left alone. */
+  const autoSeed = useRef<number | null>(null);
   const addStyle = (style: string) => {
     const current = settings.prompt.trim();
     if (current.toLowerCase().includes(style.toLowerCase())) return;
@@ -918,7 +932,7 @@ export function MusicRequestForm({
                 been typed, so the first tap is a tag rather than empty
                 brackets. */}
             <div className="flex flex-wrap items-center gap-1">
-              {LYRIC_SECTIONS.map((section) => (
+              {(instrumental ? SCRIPT_SECTIONS : LYRIC_SECTIONS).map((section) => (
                 <Button
                   key={section}
                   variant="outline"
@@ -962,8 +976,8 @@ export function MusicRequestForm({
               </p>
             ) : (
               <p className="text-muted-foreground text-xs leading-relaxed">
-                Not sung: ACE-Step reads the [tags] as sections and the line under each as how
-                that section is played. Without them an instrumental loops one motif.
+                The line under each tag says how that section is played: density, register,
+                texture.
               </p>
             )}
           </div>
@@ -1309,19 +1323,35 @@ export function MusicRequestForm({
 
               <div className="flex items-center justify-between gap-3">
                 <Label htmlFor="melody-seed">Melody seed</Label>
-                <Input
-                  id="melody-seed"
-                  inputMode="numeric"
-                  value={settings.melodySeed ?? ""}
-                  placeholder="Random"
-                  onChange={(e) => {
-                    const raw = e.target.value.trim();
-                    const n = Number(raw);
-                    patch({ melodySeed: raw === "" || Number.isNaN(n) ? null : n });
-                  }}
-                  className="h-8 w-32 font-mono text-xs"
-                />
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    id="melody-seed"
+                    inputMode="numeric"
+                    value={settings.melodySeed ?? ""}
+                    placeholder="Random"
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      const n = Number(raw);
+                      patch({ melodySeed: raw === "" || Number.isNaN(n) ? null : n });
+                    }}
+                    className="h-8 w-32 font-mono text-xs"
+                  />
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Roll a melody seed"
+                    onClick={() =>
+                      patch({ melodySeed: Math.floor(Math.random() * (2 ** 31 - 1)) })
+                    }
+                  >
+                    <DicesIcon />
+                  </Button>
+                </div>
               </div>
+              <p className="text-muted-foreground text-xs leading-relaxed">
+                Empty rolls a new one every run. Set it to keep the melody while the seed below
+                changes who sings it.
+              </p>
             </>
           )}
 
@@ -1375,17 +1405,21 @@ export function MusicRequestForm({
                 aria-pressed={settings.seedLocked}
                 aria-label={settings.seedLocked ? "Unlock the seed" : "Lock the seed"}
                 onClick={() => {
-                  const locked = !settings.seedLocked;
-                  // Locking an empty box has to pin something: a locked-but-null
-                  // seed still drew a fresh number on every run, which is the one
-                  // thing the lock promises not to do.
-                  patch({
-                    seedLocked: locked,
-                    seed:
-                      locked && settings.seed === null
-                        ? Math.floor(Math.random() * (2 ** 31 - 1))
-                        : settings.seed,
-                  });
+                  if (settings.seedLocked) {
+                    patch({ seedLocked: false });
+                    return;
+                  }
+                  // Locking pins a number. An empty box — or one still holding
+                  // the seed the last lock rolled — gets a fresh one, so
+                  // unlock → lock is a re-roll; a number the user typed stays.
+                  const current = settings.seed;
+                  if (current === null || current === autoSeed.current) {
+                    const rolled = Math.floor(Math.random() * (2 ** 31 - 1));
+                    autoSeed.current = rolled;
+                    patch({ seedLocked: true, seed: rolled });
+                    return;
+                  }
+                  patch({ seedLocked: true });
                 }}
               >
                 {settings.seedLocked ? <LockIcon /> : <LockOpenIcon />}
