@@ -16,6 +16,7 @@ to follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - **One take no longer piles up whole-clip scores.** A second read asks first, and replacing it leaves the section scores alone.
+- **A full score list asks which one to drop.** With three read scores kept, asking for another lists them so one can be dropped and the read continue — the panel's button no longer just goes grey.
 - **A locked seed pins the takes** — seed, seed + 1, seed + 2 — instead of drawing a new number each run.
 - **「已是最新版本」 closes its bracket.**
 

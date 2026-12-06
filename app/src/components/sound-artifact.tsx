@@ -15,11 +15,11 @@
  */
 
 import { Link } from "react-router-dom";
-import { CheckIcon, ClipboardCopyIcon, ExternalLinkIcon } from "@/lib/icons";
+import { CheckIcon, ClipboardCopyIcon, ExternalLinkIcon, Trash2Icon } from "@/lib/icons";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
-import { SoundScores } from "@/components/sound-scores";
+import { MAX_SECTION_SCORES, SoundScores } from "@/components/sound-scores";
 import { SoundEditor } from "@/components/sound-editor";
 import { UnderstandDialog } from "@/components/understand-dialog";
 import { StemGroup } from "@/components/stem-group";
@@ -154,6 +154,11 @@ export function SoundArtifact({
   const [scoreJobId, setScoreJobId] = useState<string | null>(null);
   /** The whole-clip score a second read would replace, when one exists. */
   const [wholeScoreOpen, setWholeScoreOpen] = useState<SoundScore | null>(null);
+  /** True when the three read-from-audio slots are full and a read was asked
+   *  for: the dialog lists them so one can be dropped and the read continue. */
+  const [fullScoreOpen, setFullScoreOpen] = useState(false);
+  /** The read waiting behind that dialog — a range, or null for the whole clip. */
+  const [pendingRange, setPendingRange] = useState<{ start_s: number; end_s: number } | null>(null);
   const [understandOpen, setUnderstandOpen] = useState(false);
   /** The stretch marked in the editor when the ear was clicked. */
   const [understandRange, setUnderstandRange] = useState<{ start: number; end: number } | null>(null);
@@ -220,8 +225,18 @@ export function SoundArtifact({
    * score, so the second one is usually "read it again", not "keep both" — and
    * a take only holds three. Ask first, because the old score cannot be
    * brought back once it is replaced.
+   *
+   * With all three slots taken, the read does not start at all: the dialog
+   * below lists what is there so one can be dropped and the read continue. That
+   * is the same gate from either entrance — the panel's button and the
+   * waveform's tool — because both come through here.
    */
   const startScore = (range: { start_s: number; end_s: number } | null) => {
+    if ((fresh.scores ?? []).length >= MAX_SECTION_SCORES) {
+      setPendingRange(range);
+      setFullScoreOpen(true);
+      return;
+    }
     if (range !== null) {
       submitScore(range);
       return;
@@ -231,6 +246,19 @@ export function SoundArtifact({
     );
     if (whole) setWholeScoreOpen(whole);
     else submitScore(null);
+  };
+
+  /** Drop the score the person picked, then read what they asked for. */
+  const dropScoreAndRead = (score: SoundScore) => {
+    void api.deleteSoundScore(fresh.id, score.id).then(
+      () => {
+        setFullScoreOpen(false);
+        void qc.invalidateQueries({ queryKey: qk.sound(fresh.id) });
+        submitScore(pendingRange);
+        setPendingRange(null);
+      },
+      (error) => toast.error(errorMessage(error)),
+    );
   };
 
   const replaceWholeScore = () => {
@@ -365,6 +393,57 @@ export function SoundArtifact({
           whether this is the docked panel or the page it expands into. Only a
           music take offers to read one — see `music` above. */}
       <SoundScores sound={fresh} job={scoreJob} onRead={music ? () => startScore(null) : undefined} />
+
+      <Dialog
+        open={fullScoreOpen}
+        onOpenChange={(open) => {
+          if (open) return;
+          setFullScoreOpen(false);
+          setPendingRange(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>This take keeps three scores</DialogTitle>
+            <DialogDescription>
+              A take holds three scores read from its audio. Drop one of these and the read
+              continues where you left it; the take's own score stays.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="border-border/60 divide-border/60 divide-y rounded-lg border">
+            {(fresh.scores ?? []).map((score) => (
+              <div key={score.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                <span className="text-xs tabular-nums">
+                  {formatDuration(score.start_s)} – {formatDuration(score.end_s)}
+                  <span className="text-muted-foreground ms-1.5">
+                    ({formatDuration(score.end_s - score.start_s)})
+                  </span>
+                </span>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Delete this score and read"
+                  title="Delete this score and read"
+                  onClick={() => dropScoreAndRead(score)}
+                >
+                  <Trash2Icon />
+                </Button>
+              </div>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setFullScoreOpen(false);
+                setPendingRange(null);
+              }}
+            >
+              Cancel
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <UnderstandDialog
         sound={fresh}

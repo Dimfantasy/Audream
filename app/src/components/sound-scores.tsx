@@ -142,7 +142,6 @@ export function SoundScores({
               size="sm"
               className="h-6 px-1.5 text-[11px]"
               onClick={onRead}
-              disabled={scores.length >= MAX_SECTION_SCORES}
             >
               Read a score
             </Button>
