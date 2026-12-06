@@ -46,6 +46,18 @@ export const HARMONY_PRESETS = [
   { id: "folk", label: "叙事民谣", degrees: "6-4-1-5", chords: ["Am", "F", "C", "G"] },
   { id: "bright", label: "明亮流行", degrees: "4-5-3-6", chords: ["F", "G", "Em", "Am"] },
   { id: "moody", label: "忧郁小调", degrees: "6-5-4-3", chords: ["Am", "G", "F", "E"] },
+  // The long one: eight bars that turn over twice, so a section made of it has
+  // somewhere to go instead of repeating four bars until the section ends.
+  {
+    id: "canon",
+    label: "卡农进行",
+    degrees: "1-5-6-3-4-1-4-5",
+    chords: ["C", "G", "Am", "Em", "F", "C", "F", "G"],
+  },
+  // Sixties pop and the jazz turnaround: the two other shapes a listener is
+  // most likely to have in their ear without being able to name them.
+  { id: "sixties", label: "六十年代", degrees: "1-6-4-5", chords: ["C", "Am", "F", "G"] },
+  { id: "turnaround", label: "爵士收尾", degrees: "2-5-1-6", chords: ["Dm", "G", "C", "Am"] },
 ] as const;
 
 export function presetById(id: string): (typeof HARMONY_PRESETS)[number] | null {
