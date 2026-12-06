@@ -78,6 +78,7 @@
     --color-signal: var(--signal);
     --color-ok: var(--ok);
     --color-warn: var(--warn);
+    --color-caution: var(--caution);
     --color-danger: var(--danger);
     --color-border-strong: var(--border-strong);
     /* The dusk ground as a fixed colour, for what stays dark in both
@@ -140,6 +141,8 @@
     --destructive: #b3261e;
     --ok: #1f6b4a;
     --warn: #a8501b;
+    /* 60–80% on a meter: yellow, so it cannot be mistaken for the red end. */
+    --caution: #b8860b;
     --danger: #b3261e;
     --border: #d9d2c0;
     --border-strong: #7d7768;
@@ -212,6 +215,7 @@
     --destructive: #f08a80;
     --ok: #6fcf9f;
     --warn: #e08a52;
+    --caution: #e8c34a;
     --danger: #f08a80;
     --border: #33332f;
     --border-strong: #7c7b74;

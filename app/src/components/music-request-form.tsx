@@ -1427,6 +1427,53 @@ export function MusicRequestForm({
             </div>
           )}
 
+          <div className="flex items-center justify-between gap-3">
+            <Label htmlFor="seed">Seed</Label>
+            <div className="flex items-center gap-1.5">
+              <Input
+                id="seed"
+                inputMode="numeric"
+                value={settings.seed ?? ""}
+                placeholder="Random"
+                onChange={(e) => {
+                  const raw = e.target.value.trim();
+                  const n = Number(raw);
+                  patch({ seed: raw === "" || Number.isNaN(n) ? null : n });
+                }}
+                className="h-8 w-32 font-mono text-xs"
+              />
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-pressed={settings.seedLocked}
+                aria-label={settings.seedLocked ? "Unlock the seed" : "Lock the seed"}
+                onClick={() => {
+                  if (settings.seedLocked) {
+                    patch({ seedLocked: false });
+                    return;
+                  }
+                  // Locking pins a number. An empty box — or one still holding
+                  // the seed the last lock rolled — gets a fresh one, so
+                  // unlock → lock is a re-roll; a number the user typed stays.
+                  const current = settings.seed;
+                  if (current === null || current === autoSeed.current) {
+                    const rolled = Math.floor(Math.random() * (2 ** 31 - 1));
+                    autoSeed.current = rolled;
+                    patch({ seedLocked: true, seed: rolled });
+                    return;
+                  }
+                  patch({ seedLocked: true });
+                }}
+              >
+                {settings.seedLocked ? <LockIcon /> : <LockOpenIcon />}
+              </Button>
+            </div>
+          </div>
+          {settings.seedLocked && settings.variations > 1 && (
+            <p className="text-muted-foreground text-xs leading-relaxed">
+              A locked seed steps up by one for each extra take.
+            </p>
+          )}
           {/* The composition stage has its own knobs on the native engine:
               how freely the melody is invented, and a seed for the melody
               alone — keep it to keep the tune while a new seed changes the
@@ -1482,7 +1529,7 @@ export function MusicRequestForm({
                 </div>
               </div>
               <p className="text-muted-foreground text-xs leading-relaxed">
-                Empty rolls a new one every run. Set it to keep the melody while the seed below
+                Empty rolls a new one every run. Set it to keep the melody while the seed above
                 changes who sings it.
               </p>
             </>
@@ -1497,16 +1544,15 @@ export function MusicRequestForm({
             <Collapsible open={harmonyOpen} onOpenChange={setHarmonyOpen}>
               <CollapsibleTrigger asChild>
                 <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-muted-foreground -mb-1 w-full justify-start px-1"
+                  variant="outline"
+                  className="-mb-1 h-9 w-full justify-start gap-2 rounded-xl px-3 text-[13px] font-medium"
                 >
                   <ChevronDownIcon
                     className={cn("transition-transform", harmonyOpen && "rotate-180")}
                   />
                   {harmonyOpen ? "Hide section chords" : "Section chords"}
                   {harmonySummary && (
-                    <span className="text-muted-foreground/70 ms-auto font-mono text-xs">
+                    <span className="text-muted-foreground ms-auto font-mono text-xs font-normal">
                       {harmonySummary}
                     </span>
                   )}
@@ -1621,16 +1667,15 @@ export function MusicRequestForm({
             <Collapsible open={samplingOpen} onOpenChange={setSamplingOpen}>
               <CollapsibleTrigger asChild>
                 <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-muted-foreground -mb-1 w-full justify-start px-1"
+                  variant="outline"
+                  className="-mb-1 h-9 w-full justify-start gap-2 rounded-xl px-3 text-[13px] font-medium"
                 >
                   <ChevronDownIcon
                     className={cn("transition-transform", samplingOpen && "rotate-180")}
                   />
                   {samplingOpen ? "Hide audio codes" : "Audio codes"}
                   {samplingCount > 0 && (
-                    <span className="text-muted-foreground/70 ms-auto font-mono text-xs">
+                    <span className="text-muted-foreground ms-auto font-mono text-xs font-normal">
                       {samplingCount} set
                     </span>
                   )}
@@ -1721,53 +1766,7 @@ export function MusicRequestForm({
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-3">
-            <Label htmlFor="seed">Seed</Label>
-            <div className="flex items-center gap-1.5">
-              <Input
-                id="seed"
-                inputMode="numeric"
-                value={settings.seed ?? ""}
-                placeholder="Random"
-                onChange={(e) => {
-                  const raw = e.target.value.trim();
-                  const n = Number(raw);
-                  patch({ seed: raw === "" || Number.isNaN(n) ? null : n });
-                }}
-                className="h-8 w-32 font-mono text-xs"
-              />
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-pressed={settings.seedLocked}
-                aria-label={settings.seedLocked ? "Unlock the seed" : "Lock the seed"}
-                onClick={() => {
-                  if (settings.seedLocked) {
-                    patch({ seedLocked: false });
-                    return;
-                  }
-                  // Locking pins a number. An empty box — or one still holding
-                  // the seed the last lock rolled — gets a fresh one, so
-                  // unlock → lock is a re-roll; a number the user typed stays.
-                  const current = settings.seed;
-                  if (current === null || current === autoSeed.current) {
-                    const rolled = Math.floor(Math.random() * (2 ** 31 - 1));
-                    autoSeed.current = rolled;
-                    patch({ seedLocked: true, seed: rolled });
-                    return;
-                  }
-                  patch({ seedLocked: true });
-                }}
-              >
-                {settings.seedLocked ? <LockIcon /> : <LockOpenIcon />}
-              </Button>
-            </div>
-          </div>
-          {settings.seedLocked && settings.variations > 1 && (
-            <p className="text-muted-foreground text-xs leading-relaxed">
-              A locked seed steps up by one for each extra take.
-            </p>
-          )}
+
 
           <div className="space-y-1.5">
             <Label htmlFor="tags">Tags</Label>

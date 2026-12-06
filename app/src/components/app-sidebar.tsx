@@ -588,10 +588,11 @@ interface SystemStats {
 
 function PerfBar({ fraction }: { fraction: number | null }) {
   const pct = fraction === null ? 0 : Math.max(0, Math.min(100, fraction * 100));
-  // Green below 60%, amber to 80%, red past it. A bar that is always the same
+  // Green below 60%, yellow to 80%, red past it. A bar that is always the same
   // colour just makes you read the number beside it; this one answers "am I
-  // about to run out" without reading anything.
-  const tone = pct >= 80 ? "bg-danger" : pct >= 60 ? "bg-warn" : "bg-ok";
+  // about to run out" without reading anything. Yellow rather than the warn
+  // orange: at this size the two oranges were hard to tell apart.
+  const tone = pct >= 80 ? "bg-danger" : pct >= 60 ? "bg-caution" : "bg-ok";
   return (
     <div className="bg-sidebar-accent h-1 w-full overflow-hidden rounded-full">
       <div

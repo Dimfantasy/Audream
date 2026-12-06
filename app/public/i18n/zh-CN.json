@@ -1057,6 +1057,7 @@
   "Id": "ID",
   "If you are hearing this, the seal has failed.": "如果你听到这段，说明封印已经破了。",
   "Import": "导入",
+  "Empty rolls a new one every run. Set it to keep the melody while the seed above changes who sings it.": "空着每次随机。填上就能在换上面的种子时保住同一条旋律。",
   "This take already has a whole-clip score": "这条声音已经有一份整首谱",
   "Reading the whole clip again replaces it — the new score goes in its place, and the old one is gone. Section scores are untouched.": "重读整首会替换掉它——新谱占它的位置，旧的没了。选段读出来的谱不受影响。",
   "Replace and read again": "替换并重读",
