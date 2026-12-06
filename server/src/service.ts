@@ -72,6 +72,7 @@ import {
   planNativeExtend,
   spliceNativeExtend,
   stopNativeEngine,
+  tokenizeAudio,
 } from "./models/yue2Native.js";
 import {
   LORA_CATALOG,
@@ -1582,9 +1583,14 @@ export class AudreamService {
     if (nativeExtend && source) {
       const sourcePath = this.absolutePath(source.id);
       if (sourcePath === null) throw new ModelError(`Source sound '${source.id}' has no file on disk.`);
-      const tokens = this.db.getSoundTokens(source.id);
+      // A take this app did not generate (an import, or one made before the
+      // engine kept its stream) has no codes of its own. Read them off the
+      // audio once and keep them, so extending it works like any other take
+      // and the next one does not pay for this again.
+      let tokens = this.db.getSoundTokens(source.id);
       if (!tokens) {
-        throw new ModelError(`${source.name} has no stream to continue from.`);
+        tokens = await tokenizeAudio(sourcePath);
+        this.db.setSoundTokens(source.id, tokens);
       }
       const { audio, sampleRate } = dsp.readWav(sourcePath);
       extend = {

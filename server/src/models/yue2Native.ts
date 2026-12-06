@@ -32,6 +32,7 @@
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 
 import { concatAudio, decodeWav, frameCount, resampleAudio, trimRange, type Audio } from "../audio/dsp.js";
@@ -110,6 +111,13 @@ export const DEFAULT_BACKBONE_ID = "q8_0";
 const VAE_FILE = "YuE2-Vae-F32.gguf";
 const VAE_BYTES = 530_497_344;
 const TRANSCRIBER_FILE = "SheetSage2-F32.gguf";
+/**
+ * The audio→semantic-codes head (Mothersuperior's tokenizer, a head on the
+ * MERT beside it). Optional: without it the engine simply has no `/tokenize`
+ * route, which is what a take the app did not generate needs before it can be
+ * continued.
+ */
+const TOKENIZER_FILE = "yue2-mothersuperior-realaudio-tokenizer-v4-F32.gguf";
 const NATIVE_BIN_NAME = "yue-server.exe";
 const DEFAULT_PORT = 8097;
 
@@ -142,6 +150,9 @@ export interface NativeEnginePaths {
   /** Optional: enables the engine's recording→score route. The studio does not
    *  use it yet, but starting the server with it costs nothing. */
   transcriber: string | null;
+  /** Optional: enables `/tokenize`, which turns a recording into the semantic
+   *  stream a continuation needs. */
+  tokenizer: string | null;
   port: number;
   /** Why the engine cannot run, or null when it can. */
   missing: string | null;
@@ -247,6 +258,7 @@ export function nativeEnginePaths(): NativeEnginePaths | null {
   const model = join(modelDir, backbone.file);
   const vae = join(modelDir, VAE_FILE);
   const transcriber = join(modelDir, TRANSCRIBER_FILE);
+  const tokenizer = join(modelDir, TOKENIZER_FILE);
 
   const missing: string[] = [];
   if (!existsSync(bin)) missing.push(`engine binary (${bin})`);
@@ -260,6 +272,7 @@ export function nativeEnginePaths(): NativeEnginePaths | null {
     backbone: backbone.id,
     vae,
     transcriber: existsSync(transcriber) ? transcriber : null,
+    tokenizer: existsSync(tokenizer) ? tokenizer : null,
     port,
     missing: missing.length ? missing.join(", ") : null,
   };
@@ -740,6 +753,9 @@ async function ensureServer(paths: NativeEnginePaths): Promise<void> {
     "127.0.0.1",
   ];
   if (paths.transcriber) args.push("--transcriber", paths.transcriber);
+  // Enables `/tokenize`: a take the app did not generate has no semantic
+  // stream of its own, and that is the only way to give it one.
+  if (paths.tokenizer) args.push("--tokenizer", paths.tokenizer);
   // The adapters folder is scanned once at engine start, and its subfolder
   // names are what a request's `adapters` entries refer to. Passing it even
   // when it is empty keeps a start-with-none / add-one / restart cycle from
@@ -1028,7 +1044,86 @@ interface ResultPart {
   body: Buffer;
 }
 
-/** Split a `multipart/mixed` body into its parts, boundary from the header. */
+/**
+ * A recording's semantic stream, read off its audio by the engine's
+ * `/tokenize` route.
+ *
+ * A take this app generated carries the stream the engine produced, and a
+ * continuation is just that stream handed back. A take it did not generate —
+ * an import, or one made before the stream was kept — has none, which is why
+ * extending it used to fail with "no stream to continue from". This is how one
+ * is made: 25 codes per second of audio, the same list the request's
+ * `source_tokens` takes.
+ *
+ * Needs the tokenizer head (`TOKENIZER_FILE`) beside MERT in the weights
+ * folder; without it the engine serves no `/tokenize` at all.
+ */
+export async function tokenizeAudio(wavPath: string): Promise<string> {
+  const paths = nativeEnginePaths();
+  if (!paths) throw new ModelError("The yue2.cpp engine is not available on this machine.");
+  if (paths.missing) {
+    throw new ModelError(`yue2.cpp needs ${paths.missing} before it can read a recording.`);
+  }
+  if (!paths.tokenizer) {
+    throw new ModelError(
+      "这个声音没有自己的语义流，而本机没装音频编码器（" +
+        `${TOKENIZER_FILE}）：装到权重目录后就能从任意音频接着写。`,
+    );
+  }
+  await ensureServer(paths);
+  armExitHook();
+
+  const audio = await readFile(wavPath);
+  const boundary = `----audream${Date.now().toString(16)}`;
+  const head = Buffer.from(
+    `--${boundary}\r\nContent-Disposition: form-data; name="audio"; filename="source.wav"\r\n` +
+      "Content-Type: audio/wav\r\n\r\n",
+  );
+  const tail = Buffer.from(`\r\n--${boundary}--\r\n`);
+
+  log.info(`tokenizing ${wavPath} (${(audio.length / 1e6).toFixed(1)} MB)`);
+  const res = await fetch(`${portBase(paths.port)}/tokenize`, {
+    method: "POST",
+    headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+    body: Buffer.concat([head, audio, tail]),
+    signal: AbortSignal.timeout(300_000),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new ModelError(`yue2.cpp could not read that recording: ${text}`);
+  const id = (JSON.parse(text) as { id?: string }).id;
+  if (!id) throw new ModelError("yue2.cpp returned no job id for the recording.");
+
+  const started = Date.now();
+  for (;;) {
+    const poll = await jobState(paths.port, id);
+    if (poll.status === "done") break;
+    if (poll.status === "failed") {
+      throw new ModelError(`yue2.cpp could not read that recording: ${poll.error ?? "unknown error"}`);
+    }
+    if (poll.status === "cancelled") throw new ModelError("Reading the recording was cancelled.");
+    if (Date.now() - started > 900_000) {
+      await cancel(paths.port, id);
+      throw new ModelError("Reading the recording took longer than 15 minutes.");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+
+  const result = await fetch(
+    `${portBase(paths.port)}/job?id=${encodeURIComponent(id)}&result=1`,
+    { signal: AbortSignal.timeout(120_000) },
+  );
+  const raw = Buffer.from(await result.arrayBuffer());
+  if (!result.ok) throw new ModelError(`yue2.cpp result fetch failed: ${raw.toString("utf8")}`);
+  // The route answers one JSON part; older builds wrap it in multipart.
+  const contentType = result.headers.get("content-type") ?? "";
+  const json = contentType.includes("multipart")
+    ? splitMultipart(raw, contentType).find((part) => part.type.includes("application/json"))?.body
+    : raw;
+  const codes = json ? (JSON.parse(json.toString("utf8")) as { codes?: string }).codes : null;
+  if (!codes) throw new ModelError("yue2.cpp finished but returned no semantic stream.");
+  log.info(`tokenized: ${codes.split(",").length} codes in ${((Date.now() - started) / 1000).toFixed(0)}s`);
+  return codes;
+}/** Split a `multipart/mixed` body into its parts, boundary from the header. */
 export function splitMultipart(body: Buffer, contentType: string): ResultPart[] {
   const match = /boundary="?([^";]+)"?/i.exec(contentType);
   if (!match) throw new ModelError("yue2.cpp returned a multipart body without a boundary.");
