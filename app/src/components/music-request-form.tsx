@@ -22,6 +22,7 @@ import {
   ClipboardCopyIcon,
   DicesIcon,
   EraserIcon,
+  FileTextIcon,
   LoaderCircleIcon,
   XIcon,
   LockIcon,
@@ -58,6 +59,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { LoadingVerb } from "@/components/loading-verb";
 import { LoraSection } from "@/components/lora-section";
 import { ScoreEditorDialog } from "@/components/score-editor-dialog";
+import { ScoreFromAudioDialog } from "@/components/score-from-audio-dialog";
 import { StemChoice } from "@/components/stem-picker";
 import { COMMON_STEM_NAMES, api, errorMessage } from "@/lib/api";
 import type { EditKind, Model, ModelEngine, Project } from "@/lib/api";
@@ -521,6 +523,24 @@ export function MusicRequestForm({
   const [composingScore, setComposingScore] = useState(false);
   const [scoreError, setScoreError] = useState<string | null>(null);
   const [scoreEditorOpen, setScoreEditorOpen] = useState(false);
+  /** Reading a score off a take with the engine's own transcriber. */
+  const [readingScore, setReadingScore] = useState(false);
+  /** The .abc import lives on a hidden input that the button clicks. */
+  const scoreFilePicker = useRef<HTMLInputElement>(null);
+
+  /** Put a score in the box with the old one one click away. Every way of
+   *  getting one — composed, read off a take, imported — replaces what is
+   *  there, and losing it without a way back is the one thing that would hurt. */
+  const putScore = (next: string, message: string) => {
+    const previous = settings.score;
+    patch({ score: next });
+    toast.success(message, {
+      description: previous.trim() ? "The previous one is one click away." : undefined,
+      action: previous.trim()
+        ? { label: "Restore", onClick: () => patch({ score: previous }) }
+        : undefined,
+    });
+  };
 
   const composeScore = () => {
     const lyrics = settings.lyrics.trim();
@@ -540,17 +560,44 @@ export function MusicRequestForm({
           setScoreError("The engine returned an empty score.");
           return;
         }
-        const previous = settings.score;
-        patch({ score: res.score });
-        toast.success("A new score was written", {
-          description: previous.trim() ? "The previous one is one click away." : undefined,
-          action: previous.trim()
-            ? { label: "Restore", onClick: () => patch({ score: previous }) }
-            : undefined,
-        });
+        putScore(res.score, "A new score was written");
       })
       .catch((err: unknown) => setScoreError(errorMessage(err)))
       .finally(() => setComposingScore(false));
+  };
+
+  /** The engine listens to one take and writes the score down. It is the same
+   *  engine that sings the score, so what comes back goes straight into the
+   *  box — that is the whole point of asking it instead of audio.cpp. */
+  const readScoreFrom = (soundId: string) => {
+    if (readingScore) return;
+    setScoreError(null);
+    setReadingScore(true);
+    api
+      .scoreFromAudio({ sound_id: soundId })
+      .then((res) => {
+        if (!res.score.trim()) {
+          setScoreError("The engine returned an empty score.");
+          return;
+        }
+        putScore(res.score, "A score was read from that take");
+      })
+      .catch((err: unknown) => setScoreError(errorMessage(err)))
+      .finally(() => setReadingScore(false));
+  };
+
+  const importScoreFile = (file: File | undefined) => {
+    if (!file) return;
+    file
+      .text()
+      .then((text) => {
+        if (!text.trim()) {
+          setScoreError("That file has no score text.");
+          return;
+        }
+        putScore(text, "Score imported");
+      })
+      .catch(() => setScoreError("That file could not be read."));
   };
 
   return (
@@ -1117,6 +1164,38 @@ export function MusicRequestForm({
                   <PencilIcon />
                   Edit the score
                 </Button>
+                <ScoreFromAudioDialog
+                  onPick={readScoreFrom}
+                  disabled={composingScore || readingScore}
+                />
+                {readingScore && (
+                  <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                    <LoaderCircleIcon className="size-3.5 animate-spin" />
+                    Listening to the take…
+                  </span>
+                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="gap-1.5"
+                  disabled={composingScore || readingScore}
+                  title="Bring in a score written as ABC text"
+                  onClick={() => scoreFilePicker.current?.click()}
+                >
+                  <FileTextIcon />
+                  Import .abc
+                </Button>
+                <input
+                  ref={scoreFilePicker}
+                  type="file"
+                  accept=".abc,.txt,text/plain"
+                  className="hidden"
+                  aria-label="Score file"
+                  onChange={(e) => {
+                    importScoreFile(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
               </div>
               {scoreError && <p className="text-destructive text-xs">{scoreError}</p>}
 

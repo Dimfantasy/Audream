@@ -1,6 +1,7 @@
 /**
  * The composer's own helpers — things the music workbench asks for that are not
- * a generation: today, "write the score without singing it".
+ * a generation: today, "write the score without singing it" and "read a score
+ * off a recording you already have".
  *
  * Kept apart from `/api/enhance/*` (which is the *text* assistant) because this
  * runs the music model itself, and from `/api/generate` because nothing is
@@ -9,7 +10,7 @@
 
 import type { FastifyInstance } from "fastify";
 
-import { scoreDraftRequestSchema } from "../schemas.js";
+import { scoreDraftRequestSchema, scoreFromAudioRequestSchema } from "../schemas.js";
 import type { AudreamService } from "../service.js";
 
 export function registerMusic(app: FastifyInstance, svc: AudreamService): void {
@@ -30,5 +31,18 @@ export function registerMusic(app: FastifyInstance, svc: AudreamService): void {
       temperature: req.temperature ?? null,
       melodySeed: req.melody_seed ?? null,
     });
+  });
+
+  /**
+   * Read a score off a recording, with the same engine that would sing it.
+   *
+   * The transcriber is the yue2.cpp one (`--transcriber`), not audio.cpp's
+   * `sheetsage2` family: what comes back has to be able to go straight into a
+   * request's `abc`, and only the engine's own notation does. Reading takes
+   * about a second per six seconds of audio here, and again nothing is saved.
+   */
+  app.post("/api/music/score/from-audio", async (request) => {
+    const req = scoreFromAudioRequestSchema.parse(request.body ?? {});
+    return await svc.scoreFromAudio(req.sound_id, { melodyOnly: req.melody_only ?? false });
   });
 }

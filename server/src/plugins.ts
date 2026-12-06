@@ -262,6 +262,22 @@ export const PLUGINS: PluginSpec[] = [
     ],
   },
   {
+    // 转谱（yue2 自己的格式）：音频 → ABC 谱，出来的谱就是引擎认的谱，能直接
+    // 当请求的 `abc` 用。和编码器共用同一份 MERT（同一目录、同一量化），所以
+    // 这一条只有头；MERT 由编码器那条带来。引擎带 --transcriber 才开 /transcribe。
+    id: "yue2-sheetsage",
+    label: "YuE2 转谱（从音频取参考谱）",
+    folder: "yue2-native",
+    files: [
+      {
+        url: `${YUE2_MODELSCOPE}/SheetSage2-F32.gguf`,
+        filename: "SheetSage2-F32.gguf",
+        size_bytes: 228_738_176,
+        sha256: "4988c01b64c2812dd71eb89a9ab1937a3385ff2ba869bf495ccb69af4ec744cd",
+      },
+    ],
+  },
+  {
     id: "mel-band-roformer",
     label: "Mel-Band RoFormer 分轨权重",
     folder: "audiocpp/Mel-Band-RoFormer-GGUF",

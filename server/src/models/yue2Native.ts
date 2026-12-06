@@ -1123,7 +1123,105 @@ export async function tokenizeAudio(wavPath: string): Promise<string> {
   if (!codes) throw new ModelError("yue2.cpp finished but returned no semantic stream.");
   log.info(`tokenized: ${codes.split(",").length} codes in ${((Date.now() - started) / 1000).toFixed(0)}s`);
   return codes;
-}/** Split a `multipart/mixed` body into its parts, boundary from the header. */
+}
+
+/**
+ * A recording's ABC score, read off its audio by the engine's own
+ * `/transcribe` route — the SheetSage2 head plus the MERT GGUF beside it.
+ *
+ * This is the same engine's idea of a score, which is the point: what comes
+ * back is accepted verbatim as a request's `abc`, so "listen to this, then
+ * write more like it" is one hop. The audio.cpp transcriber in
+ * `audio/scoreTranscribe.ts` is a different feature — it reads a score to look
+ * at, and its output never goes back into a generation.
+ *
+ * Needs `TRANSCRIBER_FILE` beside MERT; without it the engine serves no
+ * `/transcribe` at all.
+ */
+export async function transcribeAudio(
+  wavPath: string,
+  options: { melodyOnly?: boolean } = {},
+): Promise<string> {
+  const paths = nativeEnginePaths();
+  if (!paths) throw new ModelError("The yue2.cpp engine is not available on this machine.");
+  if (paths.missing) {
+    throw new ModelError(`yue2.cpp needs ${paths.missing} before it can read a score off a recording.`);
+  }
+  if (!paths.transcriber) {
+    throw new ModelError(
+      "本机没装转谱权重（" +
+        `${TRANSCRIBER_FILE}）：「设置 → 插件 → YuE2 转谱」装上，就能从音频取一份参考谱。`,
+    );
+  }
+  await ensureServer(paths);
+  armExitHook();
+
+  const audio = await readFile(wavPath);
+  const boundary = `----audream${Date.now().toString(16)}`;
+  const head = Buffer.from(
+    `--${boundary}\r\nContent-Disposition: form-data; name="audio"; filename="source.wav"\r\n` +
+      "Content-Type: audio/wav\r\n\r\n",
+  );
+  // Presence is what matters to the engine: any field named `melody_only` drops
+  // the chord symbols from the score it writes.
+  const melody = options.melodyOnly
+    ? Buffer.from(
+        `\r\n--${boundary}\r\nContent-Disposition: form-data; name="melody_only"\r\n\r\n1`,
+      )
+    : Buffer.alloc(0);
+  const tail = Buffer.from(`\r\n--${boundary}--\r\n`);
+
+  log.info(`transcribing ${wavPath} (${(audio.length / 1e6).toFixed(1)} MB)`);
+  const res = await fetch(`${portBase(paths.port)}/transcribe`, {
+    method: "POST",
+    headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+    body: Buffer.concat([head, audio, melody, tail]),
+    signal: AbortSignal.timeout(600_000),
+  });
+  // The route only exists when the engine was started with `--transcriber`, so a
+  // server kept alive from before the weights landed answers 404 here.
+  if (res.status === 404) {
+    throw new ModelError("引擎是在装转谱权重之前启动的：重启 Audream 后再试一次。");
+  }
+  const text = await res.text();
+  if (!res.ok) throw new ModelError(`yue2.cpp could not read a score from that recording: ${text}`);
+  const id = (JSON.parse(text) as { id?: string }).id;
+  if (!id) throw new ModelError("yue2.cpp returned no job id for the recording.");
+
+  const started = Date.now();
+  for (;;) {
+    const poll = await jobState(paths.port, id);
+    if (poll.status === "done") break;
+    if (poll.status === "failed") {
+      throw new ModelError(
+        `yue2.cpp could not read a score from that recording: ${poll.error ?? "unknown error"}`,
+      );
+    }
+    if (poll.status === "cancelled") throw new ModelError("Reading the score was cancelled.");
+    if (Date.now() - started > 1_200_000) {
+      await cancel(paths.port, id);
+      throw new ModelError("Reading the score took longer than 20 minutes.");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+
+  const result = await fetch(
+    `${portBase(paths.port)}/job?id=${encodeURIComponent(id)}&result=1`,
+    { signal: AbortSignal.timeout(120_000) },
+  );
+  const raw = Buffer.from(await result.arrayBuffer());
+  if (!result.ok) throw new ModelError(`yue2.cpp result fetch failed: ${raw.toString("utf8")}`);
+  const contentType = result.headers.get("content-type") ?? "";
+  const json = contentType.includes("multipart")
+    ? splitMultipart(raw, contentType).find((part) => part.type.includes("application/json"))?.body
+    : raw;
+  const score = json ? (JSON.parse(json.toString("utf8")) as { abc?: string }).abc : null;
+  if (!score?.trim()) throw new ModelError("yue2.cpp finished but returned no score.");
+  log.info(`transcribed: ${score.length} chars in ${((Date.now() - started) / 1000).toFixed(0)}s`);
+  return score;
+}
+
+/** Split a `multipart/mixed` body into its parts, boundary from the header. */
 export function splitMultipart(body: Buffer, contentType: string): ResultPart[] {
   const match = /boundary="?([^";]+)"?/i.exec(contentType);
   if (!match) throw new ModelError("yue2.cpp returned a multipart body without a boundary.");

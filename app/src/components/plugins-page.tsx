@@ -113,6 +113,17 @@ const CARDS: CardSpec[] = [
     meta: "2.7 GB · ModelScope · yue2.cpp format",
   },
   {
+    pluginId: "yue2-sheetsage",
+    title: "Read a score from audio · YuE2 transcriber",
+    badge: "Weights needed",
+    lines: [
+      "让唱谱的那个引擎自己听一遍音频，把谱写下来：出来的谱就是引擎认的谱，能直接当参考谱去出歌。",
+      "它读的 MERT 和上面那张编码器是同一份，所以先装编码器；这一条只多 218 MB。",
+      "在哪用：音乐表单谱框旁边的「从音频取谱」。读出来的谱只进谱框、不进作品库——要和作品一起留着看的谱，用上面起谱那张（audio.cpp）。",
+    ],
+    meta: "218 MB · ModelScope · yue2.cpp format",
+  },
+  {
     pluginId: "moss-music",
     title: "Understand audio · MOSS-Music",
     badge: "Weights needed",

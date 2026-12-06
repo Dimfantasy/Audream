@@ -28,6 +28,7 @@ import type {
   EnhanceResponse,
   ScoreDraftRequest,
   ScoreDraftResponse,
+  ScoreFromAudioRequest,
   Model,
   GenerateRequest,
   HealthStatus,
@@ -4414,6 +4415,19 @@ export const mockApi: AudreamApi = {
         `X:1\nT:${first.trim().slice(0, 40)}\nM:4/4\nL:1/16\nQ:1/4=96\nK:D\n` +
         `% verse\nV: Vocal\n${notes.map((n) => `"D"${n}|`).join("")}\n` +
         `V: Ins\n${notes.map(() => "Z4|").join("")}\n`,
+    };
+  },
+
+  async scoreFromAudio(req: ScoreFromAudioRequest): Promise<ScoreDraftResponse> {
+    await wait(900);
+    // What a transcription looks like coming back: header, two voices, chords
+    // on the melody line unless the melody alone was asked for.
+    const chord = req.melody_only ? "" : '"D"';
+    const bars = Array.from({ length: 4 }, () => `${chord}D2d2f3a3|`).join("");
+    return {
+      score:
+        `X:1\nT:\nM:4/4\nL:1/16\nQ:1/4=96\nV: Vocal clef=treble name="Vocal Melody"\n` +
+        `K:D\nV: Vocal\n${bars}\nV: Ins\nZ4|\n`,
     };
   },
 

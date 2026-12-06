@@ -73,6 +73,7 @@ import {
   spliceNativeExtend,
   stopNativeEngine,
   tokenizeAudio,
+  transcribeAudio,
 } from "./models/yue2Native.js";
 import {
   LORA_CATALOG,
@@ -5552,6 +5553,27 @@ export class AudreamService {
       cot: input.cot,
       temperature: input.temperature ?? undefined,
       melodySeed: input.melodySeed ?? undefined,
+    });
+    return { score };
+  }
+
+  /**
+   * A score read off a recording the user already has — the native engine's
+   * own transcriber, so the ABC that comes back is the notation a request's
+   * `abc` takes. Nothing is stored: this is a reference score to look at and
+   * then compose from, not a transcription kept beside a take (that is
+   * `submitScoreTranscription`, which runs audio.cpp and shows the score in the
+   * sound's panel).
+   */
+  async scoreFromAudio(
+    soundId: string,
+    options: { melodyOnly?: boolean } = {},
+  ): Promise<{ score: string }> {
+    const sound = this.db.getSound(soundId);
+    if (sound === null) throw new ModelError("Sound not found.");
+    const filename = this.db.getFilename(soundId)!; // getSound just succeeded
+    const score = await transcribeAudio(join(this.config.paths.sounds, filename), {
+      melodyOnly: options.melodyOnly ?? false,
     });
     return { score };
   }

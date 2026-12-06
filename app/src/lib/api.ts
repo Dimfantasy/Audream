@@ -993,6 +993,14 @@ export interface ScoreDraftResponse {
   score: string;
 }
 
+/** A score read off a recording — the yue2 engine's own transcriber, so the
+ *  ABC it returns can go straight back into a request. */
+export interface ScoreFromAudioRequest {
+  sound_id: string;
+  /** Drop the chord symbols and keep the melody alone. */
+  melody_only?: boolean;
+}
+
 export interface Sound {
   id: string;
   created_at: string;
@@ -2732,6 +2740,10 @@ export interface AudreamApi {
    *  engine; throws `ApiError` (400) with an actionable message when it is
    *  not installed. */
   draftScore(req: ScoreDraftRequest): Promise<ScoreDraftResponse>;
+  /** Read a score off a take, with the same engine that would sing it: the ABC
+   *  comes back in the notation a request's score box takes. Needs the yue2
+   *  transcriber weights (设置 → 插件 → YuE2 转谱). */
+  scoreFromAudio(req: ScoreFromAudioRequest): Promise<ScoreDraftResponse>;
   /** One turn of the studio assistant — the multi-turn chat that explains
    *  the models and writes a prompt with you. Needs the prompt assistant on,
    *  like `enhancePrompt`. */
@@ -3626,6 +3638,12 @@ export const httpApi: AudreamApi = {
 
   draftScore: (req) =>
     request<ScoreDraftResponse>("/api/music/score", {
+      method: "POST",
+      body: JSON.stringify(req),
+    }),
+
+  scoreFromAudio: (req) =>
+    request<ScoreDraftResponse>("/api/music/score/from-audio", {
       method: "POST",
       body: JSON.stringify(req),
     }),

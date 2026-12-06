@@ -1943,6 +1943,13 @@ export const scoreDraftRequestSchema = z.object({
   melody_seed: z.number().int().nullish(),
 });
 
+/** POST /api/music/score/from-audio — the yue2 transcriber reading one take,
+ *  for a score to feed back into a request. `melody_only` drops the chords. */
+export const scoreFromAudioRequestSchema = z.object({
+  sound_id: z.string().min(1),
+  melody_only: z.boolean().optional(),
+});
+
 /** POST /api/enhance/lyrics — writing the actual song, not the one-line
  *  caption. See `llm/enhance.ts`'s `buildLyricsMessages`. */
 export const enhanceLyricsRequestSchema = z.object({
