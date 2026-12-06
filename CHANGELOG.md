@@ -15,6 +15,7 @@ to follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 - **The performance card is more responsive.** It no longer shows minutes-old numbers as if they were live: five seconds without an answer and it dims and says so.
+- **An update is one zip.** The app unpacks the release asset and runs the setup inside it, so a release no longer carries the exe beside the zip.
 
 ### Fixed
 - **One take no longer piles up whole-clip scores.** A second read asks first, and replacing it leaves the section scores alone.

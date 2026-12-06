@@ -372,7 +372,16 @@ function ps(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
 }
 
-function detachScript(opts: {
+/**
+ * The script that finishes an update once the app has closed.
+ *
+ * `setup` is normally the NSIS installer. It can also be the `.zip` the release
+ * publishes instead — the asset people download without a browser warning — in
+ * which case the first thing the script does is unpack it and point `$setup` at
+ * the installer inside. That runs *before* the old files are touched: a zip that
+ * cannot be read must leave a working install behind, not none.
+ */
+export function detachScript(opts: {
   root: string;
   setup: string;
   relaunch: string;
@@ -384,6 +393,27 @@ function detachScript(opts: {
     "# Written by Audream to finish an update after the app has closed.",
     "$ErrorActionPreference = 'SilentlyContinue'",
     "Start-Sleep -Seconds 2",
+    `$setup = ${ps(setup)}`,
+    // A zip asset is unpacked here, before anything is removed. Two attempts:
+    // a virus scanner holding the file open for a second is the usual failure.
+    `if ($setup -like '*.zip') {`,
+    `  $unpacked = Join-Path (Split-Path -Parent $setup) 'unpacked'`,
+    `  Remove-Item -LiteralPath $unpacked -Recurse -Force -ErrorAction SilentlyContinue`,
+    `  $ok = $false`,
+    `  foreach ($attempt in 1, 2) {`,
+    `    try { Expand-Archive -LiteralPath $setup -DestinationPath $unpacked -Force -ErrorAction Stop; $ok = $true; break } catch { Start-Sleep -Seconds 2 }`,
+    `  }`,
+    `  $inner = if ($ok) { Get-ChildItem -LiteralPath $unpacked -Filter '*.exe' -Recurse | Select-Object -First 1 }`,
+    `  $setup = if ($inner) { $inner.FullName } else { $null }`,
+    `  if (-not $setup) {`,
+    // Nothing was removed yet, so the app that is there still runs. Say so by
+    // starting it again rather than leaving a closed window behind.
+    `    if (Test-Path ${ps(relaunch)}) { Start-Process -FilePath ${ps(relaunch)} }`,
+    `    schtasks.exe /Delete /TN ${ps(task)} /F | Out-Null`,
+    `    Remove-Item -LiteralPath $PSCommandPath -Force`,
+    `    exit 1`,
+    `  }`,
+    `}`,
     // Only our own processes: a machine may be running other Node apps.
     `Get-Process | Where-Object { $_.Path -like ${ps(`${root}\\*`)} } | Stop-Process -Force`,
     "Start-Sleep -Seconds 2",
@@ -409,7 +439,7 @@ function detachScript(opts: {
     `}`,
     "Start-Sleep -Seconds 1",
     // `/D=` must be last and unquoted; it is the NSIS install-directory switch.
-    `Start-Process -FilePath ${ps(setup)} -ArgumentList '/S', ${ps(`/D=${root}`)} -Wait`,
+    `Start-Process -FilePath $setup -ArgumentList '/S', ${ps(`/D=${root}`)} -Wait`,
     `for ($i = 0; $i -lt 90; $i++) { if (Test-Path ${ps(relaunch)}) { break }; Start-Sleep -Seconds 1 }`,
     "Start-Sleep -Seconds 2",
     `if (Test-Path ${ps(relaunch)}) { Start-Process -FilePath ${ps(relaunch)} }`,

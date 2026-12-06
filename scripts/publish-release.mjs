@@ -155,16 +155,19 @@ try {
   fail(`no installer at ${installerPath}: build it first`);
 }
 
-const installerBytes = readFileSync(installerPath);
+/** The exe is only a build product now: it is what the zip is made of, and the
+ *  release does not carry it. Kept as a guard so publishing cannot pick up a
+ *  zip made from an older build by accident. */
 
 /**
- * The zip that people actually download.
+ * The zip that everyone downloads, the updater included.
  *
  * Edge and Chrome put their own warning in front of an .exe download, so the
- * installer is handed out zipped; the setup itself stays an asset because the
- * updater installs the exe directly. Written by `scripts/pack-installer.mjs`
- * into the NSIS bundle directory and copied to `安装包` beside the repo — both
- * are checked here so a zip built by hand still publishes.
+ * installer is handed out zipped — and it is the *only* asset now: the update
+ * unpacks it and runs the setup inside (see `server/src/updateInstall.ts`).
+ * Written by `scripts/pack-installer.mjs` into the NSIS bundle directory and
+ * copied to `安装包` beside the repo; either is accepted so a zip built by hand
+ * still publishes.
  */
 const zipName = installerName.replace(/\.exe$/, ".zip");
 const zipPath = [
@@ -177,6 +180,8 @@ const zipPath = [
     return false;
   }
 });
+if (!zipPath) fail(`no ${zipName}: pack the installer first (the release carries the zip, not the exe)`);
+const zipBytes = readFileSync(zipPath);
 const notesZh = changelogNotesZh(v);
 const manifest = {
   version: v,
@@ -187,17 +192,17 @@ const manifest = {
   ...(notesZh ? { notes_zh: notesZh } : {}),
   downloads: [
     {
-      label: "Windows 10/11 x64",
-      url: `https://github.com/${slug}/releases/download/v${v}/${installerName}`,
-      sha256: createHash("sha256").update(installerBytes).digest("hex"),
-      size: installerBytes.length,
+      label: "Windows 10/11 x64 (zip)",
+      url: `https://github.com/${slug}/releases/download/v${v}/${zipName}`,
+      sha256: createHash("sha256").update(zipBytes).digest("hex"),
+      size: zipBytes.length,
     },
   ],
 };
 const latestText = JSON.stringify(manifest, null, 2) + "\n";
 
 console.log(`${slug} v${v}`);
-console.log(`  installer ${installerName} — ${(installerBytes.length / 1024 / 1024).toFixed(1)} MB`);
+console.log(`  installer ${zipName} — ${(zipBytes.length / 1024 / 1024).toFixed(1)} MB`);
 console.log(`  sha256    ${manifest.downloads[0].sha256}`);
 
 // Kept beside the build whether or not the upload runs: a failed publish leaves
@@ -230,13 +235,10 @@ if (dryRun) {
   process.exit(0);
 }
 
-const zipLine = zipPath
-  ? `[ZIP ${zipName}](https://github.com/${slug}/releases/download/v${v}/${zipName}) — extract, then run the setup; browsers do not warn on a zip`
-  : null;
-
 const body = [
-  `Windows 10/11 x64 — [${installerName}](https://github.com/${slug}/releases/download/v${v}/${installerName})`,
-  ...(zipLine ? [zipLine] : []),
+  `Windows 10/11 x64 — [${zipName}](https://github.com/${slug}/releases/download/v${v}/${zipName}) — extract, then run the setup; browsers do not warn on a zip`,
+  "",
+  "The app's own **Update** button reads `latest.json` and installs this same zip.",
   "",
   "Where GitHub is slow, put `https://ghfast.top/` in front of the download link.",
   "",
@@ -293,8 +295,7 @@ try {
     }
   }
 
-  await upload(auth, release.upload_url, installerName, installerPath);
-  if (zipPath) await upload(auth, release.upload_url, zipName, zipPath);
+  await upload(auth, release.upload_url, zipName, zipPath);
   await upload(auth, release.upload_url, "latest.json", latestPath);
   // The changelog itself, in both languages: the app reads these two files from
   // `releases/latest/download/` to learn what a version newer than its own
