@@ -6,9 +6,6 @@ to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Added
-- **An instrumental can carry a section script.** ACE-Step never sings a `[Intro]`-style tag, it reads it as a section, so an instrumental with nothing in the lyrics box loops one motif. The box stays open in instrumental mode, a button inserts a six-section skeleton, and the line under each tag says how that section is played.
-
 ### Fixed
 - **A locked seed now pins the takes.** Locking the seed with an empty box still drew a fresh number on every run, and a multi-take request gave the extra takes random seeds nobody could reproduce. Locking mints a seed when the box is empty, and the takes walk up from it — seed, seed + 1, seed + 2 — so the set can be asked for again take by take.
 
