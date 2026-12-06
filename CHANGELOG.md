@@ -8,17 +8,14 @@ to follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 - **The update page shows what each release changed.** Five versions, one row each; the history travels with the release, in both languages.
-- **A score can be made without reading music.** 纯音乐 composes its score before rendering; `Read a score from audio` reads any music take back into the score box; the reader is audio.cpp's SheetSage2 or yue2's own transcriber, and only the yue2 one can be sung back.
-- **The chord plan is a choice.** Three more progressions — 卡农进行, 六十年代, 爵士收尾 — and three strengths, plus a switch that follows the lyrics' sections.
+- **Scoring and the chord plan come with the new yue2 engine.** It composes against a chord plan and audio codes: 纯音乐 writes its score before rendering, `Read a score from audio` reads any music take back into the score box, and the plan offers 卡农进行, 六十年代 and 爵士收尾 with three strengths and an option to follow the lyrics' sections.
 - **The audio-codes stage has its controls.** Temperature, top-p, top-k, repetition penalty, penalty window and minimum tokens; that penalty is the one that quiets a looping instrumental.
-- **The engine's two tools are one install.** Transcriber and audio coder share one MERT: one card, 2.9 GB, three files.
 
 ### Changed
-- **The composer's advanced settings follow the order things happen.** Steps, style adherence, melody freedom, seed, melody seed, section chords, audio codes; 起谱引擎 moved to 常规 → 声音与文件.
-- **The performance card says how old its numbers are.** Five seconds without an answer and it dims and says so; the bars turn amber at 60% and red at 80%.
+- **The performance card is more responsive.** It no longer shows minutes-old numbers as if they were live: five seconds without an answer and it dims and says so.
 
 ### Fixed
-- **A second whole-clip score read asks before replacing the old one.**
+- **One take no longer piles up whole-clip scores.** A second read asks first, and replacing it leaves the section scores alone.
 - **A locked seed pins the takes** — seed, seed + 1, seed + 2 — instead of drawing a new number each run.
 - **「已是最新版本」 closes its bracket.**
 
