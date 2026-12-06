@@ -37,6 +37,8 @@ import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { formatRelative } from "@/lib/format";
+import { ChevronDownIcon } from "@/lib/icons";
+import { cn } from "@/lib/utils";
 import {
   useCheckForUpdate,
   useDownloadUpdate,
@@ -48,7 +50,7 @@ import {
   useUpdateSettings,
   useUpdateStatus,
 } from "@/lib/queries";
-import type { UpdateStatus } from "@/lib/api";
+import type { ChangelogEntry, UpdateStatus } from "@/lib/api";
 
 /** The switch itself: what the setting is, and the one thing that turns it off. */
 export function UpdateCheckSwitch() {
@@ -203,7 +205,7 @@ export function UpdateCheckDetails() {
                 {status.current}.
               </>
             ) : status.latest ? (
-              <>You are on the latest version ({status.current}).</>
+              <>{`You are on the latest version (${status.current}).`}</>
             ) : (
               <span className="text-muted-foreground">
                 {status.error ? "The last check did not go through." : "Not checked yet."}
@@ -211,11 +213,11 @@ export function UpdateCheckDetails() {
             )}
           </p>
 
-          {status.available && status.notes && (
-            <div className="bg-muted/40 ring-border/60 max-h-48 overflow-y-auto rounded-md p-3 text-xs leading-relaxed whitespace-pre-wrap ring-1 ring-inset">
-              {status.notes}
-            </div>
-          )}
+          <Changelog
+            pending={status.available && status.notes ? status.notes : null}
+            pendingVersion={status.latest}
+            history={status.changelog ?? []}
+          />
 
           {installer && installer.phase !== "idle" && (
             <div className="space-y-1.5">
@@ -446,4 +448,140 @@ function hostOf(url: string): string {
   } catch {
     return url;
   }
+}
+
+
+/**
+ * The release history, as rows rather than as prose.
+ *
+ * A version that is available but not installed is one more row at the top,
+ * tinted — not a separate panel, not a second scroll box. Every row is a line
+ * until you open it, and only one row is open at a time: five versions read as
+ * a list of names, and the one you care about takes up the space.
+ */
+function Changelog({
+  pending,
+  pendingVersion,
+  history,
+}: {
+  pending: string | null;
+  pendingVersion: string | null;
+  history: ChangelogEntry[];
+}) {
+  const pendingNotes = pending ? splitNotes(pending) : [];
+  const [openVersion, setOpenVersion] = useState<string | null>(
+    pendingNotes.length > 0 ? pendingVersion : null,
+  );
+  if (pendingNotes.length === 0 && history.length === 0) return null;
+  const toggle = (version: string) =>
+    setOpenVersion((current) => (current === version ? null : version));
+  return (
+    <div className="space-y-1">
+      <p className="text-muted-foreground text-xs font-medium">Changelog</p>
+      <div className="border-border/60 rounded-lg border">
+        {pendingNotes.length > 0 && (
+          <VersionRow
+            version={pendingVersion ?? ""}
+            date={null}
+            notes={pendingNotes}
+            pending
+            open={openVersion === pendingVersion}
+            onToggle={() => toggle(pendingVersion ?? "")}
+          />
+        )}
+        {history.map((entry) => (
+          <VersionRow
+            key={entry.version}
+            version={entry.version}
+            date={entry.date}
+            notes={entry.notes}
+            open={openVersion === entry.version}
+            onToggle={() => toggle(entry.version)}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function VersionRow({
+  version,
+  date,
+  notes,
+  pending = false,
+  open,
+  onToggle,
+}: {
+  version: string;
+  date: string | null;
+  notes: string[];
+  /** A version this build does not have yet: the row the page is about. */
+  pending?: boolean;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <div
+      className={cn(
+        "border-border/60 border-t first:border-t-0",
+        pending && "bg-accent/30",
+      )}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onToggle}
+        className="flex w-full items-center gap-2 px-2.5 py-2 text-left"
+      >
+        <span className="text-xs font-medium tabular-nums">{version}</span>
+        {pending && (
+          <span className="bg-(--accent-strong) text-(--accent-on) rounded-full px-1.5 py-0.5 text-[10px] leading-none">
+            New
+          </span>
+        )}
+        {date && <span className="text-muted-foreground text-[11px] tabular-nums">{date}</span>}
+        <ChevronDownIcon
+          className={cn(
+            "text-muted-foreground ms-auto size-3.5 shrink-0 transition-transform",
+            open && "rotate-180",
+          )}
+        />
+      </button>
+      {open && (
+        <ul data-i18n-skip className="space-y-1.5 px-2.5 pb-2.5">
+          {notes.map((note, index) => (
+            <li key={index} className="text-muted-foreground text-xs leading-relaxed">
+              {withBold(plainMarkdown(note))}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** "**Fixed.** The thing." → a bold run and a plain one. */
+function withBold(text: string) {
+  return text.split("**").map((part, index) =>
+    index % 2 === 1 ? (
+      <strong key={index} className="text-foreground font-medium">
+        {part}
+      </strong>
+    ) : (
+      <span key={index}>{part}</span>
+    ),
+  );
+}
+
+/** A link in a release note reads as its text: the page already has one link. */
+function plainMarkdown(text: string): string {
+  return text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+}
+
+/** One note per line, bullets stripped; release manifests are written that way. */
+function splitNotes(text: string): string[] {
+  return text
+    .split(/\r?\n+/)
+    .map((line) => line.replace(/^[-*]\s+/, "").trim())
+    .filter(Boolean);
 }

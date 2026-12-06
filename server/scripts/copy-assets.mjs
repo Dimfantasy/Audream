@@ -18,7 +18,7 @@
  * current (this script), never stale.
  */
 
-import { copyFile, mkdir } from "node:fs/promises";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -37,3 +37,14 @@ for (const rel of ASSETS) {
   await copyFile(join(root, "src", rel), to);
   console.log(`copied ${rel}`);
 }
+
+/**
+ * The release history, parsed out of the repository's `CHANGELOG.md` so the app
+ * carries it offline. The parser itself is compiled code (`dist/changelog.js`)
+ * rather than a copy here: one implementation, exercised by the unit test.
+ */
+const changelogSource = join(root, "..", "CHANGELOG.md");
+const { parseChangelog } = await import("../dist/changelog.js");
+const entries = parseChangelog(await readFile(changelogSource, "utf8"));
+await writeFile(join(root, "dist", "changelog.json"), `${JSON.stringify(entries, null, 1)}\n`, "utf8");
+console.log(`changelog: ${entries.length} versions (${entries[0]?.version ?? "none"} newest)`);

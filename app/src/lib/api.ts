@@ -1876,6 +1876,17 @@ export interface UpdateStatus {
   /** Where the app is installed, for the migration note. Null off a desktop
    *  install. */
   install_dir: string | null;
+  /** The released history this build carries, newest first. Its notes are the
+   *  ones written when each release was cut. */
+  changelog?: ChangelogEntry[];
+}
+
+/** One released version, as the update page lists it. */
+export interface ChangelogEntry {
+  version: string;
+  date: string | null;
+  /** One string per change; `**bold**` marks the sentence that names it. */
+  notes: string[];
 }
 
 /** `hf_token` is write-only — the server never echoes it back. */

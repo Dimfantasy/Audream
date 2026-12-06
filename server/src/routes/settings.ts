@@ -6,6 +6,7 @@ import type { FastifyInstance } from "fastify";
 import { basename } from "node:path";
 
 import type { SettingsData } from "../config.js";
+import { CHANGELOG_SHOWN, readChangelog } from "../changelog.js";
 import { envVar } from "../env.js";
 
 import { logKeepDays } from "../logging.js";
@@ -42,6 +43,9 @@ export function registerSettings(app: FastifyInstance, svc: AudreamService): voi
     ...svc.updates.status(),
     installer: svc.installer.state(),
     install_dir: svc.installer.installDirectory(),
+    // The released history travels with the build (see `changelog.ts`); the
+    // page puts the notes of a version newer than this build above these row.
+    changelog: readChangelog().slice(0, CHANGELOG_SHOWN),
   }));
 
   /** Ask now (the "Check now" button). Does nothing when the check is off. */
