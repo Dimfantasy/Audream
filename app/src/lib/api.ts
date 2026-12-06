@@ -1161,6 +1161,14 @@ export interface GenerateRequest {
   abc_temperature?: number | null;
   /** Composition seed, separate from `seed` (the performance). */
   melody_seed?: number | null;
+  /** The chords the composed score is held to: section name to the symbols it
+   *  cycles, `"*"` for every section without a list, plus the strength against
+   *  a section copying the previous one's opening. */
+  harmony?: {
+    chords?: Record<string, string[]> | null;
+    section_strength?: number | null;
+    follow?: string[] | null;
+  } | null;
   /** Edit an existing library sound instead of rendering from scratch.
    *  Needs `edit`; the model must declare `supports.<edit>`. The result
    *  comes back as a new sound whose `parent_id` is this one. */

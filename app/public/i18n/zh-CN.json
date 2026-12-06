@@ -4330,5 +4330,15 @@
   "，或者": "，或者",
   "，指标发到": "，指标发到",
   "，由你自行下载。": "，由你自行下载。",
-  "：查看详情": "：查看详情"
+  "：查看详情": "：查看详情",
+  "Section chords": "段落和弦",
+  "Hide section chords": "收起段落和弦",
+  "Section variety": "段落差异化",
+  "One chord per beat group, cycled. Symbols start on their root — Fm, Bb, Cmaj7, Bb/D. An empty row leaves that section to the planner.": "和弦按小节循环使用。和弦以根音开头——Fm、Bb、Cmaj7、Bb/D。留空则由模型自行决定。",
+  "0 is off. Higher pushes each section away from opening on the previous section's chords, which is the “the chorus is the verse again” loop.": "0 为关闭。数值越高，越不容易让一段开在和上一段相同的和弦上——也就是「副歌和主歌一样」的重复。",
+  "Intro section": "前奏",
+  "Verse section": "主歌",
+  "Chorus section": "副歌",
+  "Outro section": "尾奏",
+  "Any other section": "其他段落"
 }

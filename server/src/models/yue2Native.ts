@@ -869,11 +869,33 @@ function armExitHook(): void {
 
 /* ------------------------------------------------------------- job plumbing */
 
+/**
+ * The chord plan the composer is held to, in the engine's own shape.
+ *
+ * Only chord *symbols* are constrained — every note, where a symbol stands and
+ * how often it is written stay the planner's — which is what makes this a
+ * lever on the arrangement rather than on the tune. Measured on this machine:
+ * a four-section plan came back with exactly the requested chords and none of
+ * the model's own loop.
+ */
+export interface HarmonyRequest {
+  /** Section name (as the plan's `% name` comment writes it, lower case) to
+   *  the chord symbols it cycles. `"*"` covers sections with no list. */
+  chords?: Record<string, string[]>;
+  /** Logits against a section opening on the previous section's chords. */
+  section_strength?: number;
+  /** Section names the plan must write, in order. */
+  follow?: string[];
+}
+
 interface SynthRequest {
   style: string;
   lyrics: string;
   abc?: string;
   cot: "full" | "melody" | "off";
+  /** Chord plan for the composition stage. Ignored when `abc` is supplied,
+   *  since that score is already written. */
+  harmony?: HarmonyRequest;
   /** LoRAs stacked on the backbone, by the name the engine scanned them as
    *  (the adapters folder's subfolder name). */
   adapters?: { name: string; scale: number }[];
@@ -1073,6 +1095,45 @@ export interface ScoreDraft {
   temperature?: number;
   /** Composition-stage seed, so the same words can be re-rolled or held. */
   melodySeed?: number;
+  /** Chord plan, when the composer should be held to one. */
+  harmony?: HarmonyRequest | null;
+}
+
+/** A chord symbol the engine accepts, i.e. one that opens on its own root. */
+const CHORD_SYMBOL = /^[A-G]/;
+
+/**
+ * The chord plan in the engine's shape, or null when there is nothing to hold
+ * the composer to.
+ *
+ * A symbol the engine's parser would refuse is dropped here rather than
+ * failing a render minutes in, and a section left with no symbol goes with it:
+ * the engine rejects the whole request ("a symbol starting with its root A-G")
+ * rather than skipping the entry.
+ */
+export function harmonyForRequest(
+  input:
+    | { chords?: Record<string, string[]> | null; sectionStrength?: number | null; follow?: string[] | null }
+    | null
+    | undefined,
+): HarmonyRequest | null {
+  if (!input) return null;
+  const out: HarmonyRequest = {};
+  const chords: Record<string, string[]> = {};
+  for (const [rawName, list] of Object.entries(input.chords ?? {})) {
+    const name = rawName.trim().toLowerCase();
+    if (!name) continue;
+    const symbols = (list ?? []).map((s) => s.trim()).filter((s) => CHORD_SYMBOL.test(s));
+    if (symbols.length) chords[name] = symbols;
+  }
+  if (Object.keys(chords).length) out.chords = chords;
+  // Zero is the engine's own "off", so it is left out rather than sent.
+  if (input.sectionStrength != null && input.sectionStrength > 0) {
+    out.section_strength = input.sectionStrength;
+  }
+  const follow = (input.follow ?? []).map((s) => s.trim().toLowerCase()).filter(Boolean);
+  if (follow.length) out.follow = follow;
+  return Object.keys(out).length ? out : null;
 }
 
 export async function draftNativeScore(draft: ScoreDraft): Promise<string> {
@@ -1098,6 +1159,7 @@ export async function draftNativeScore(draft: ScoreDraft): Promise<string> {
     output_format: "wav16",
   };
   if (draft.melodySeed != null && draft.melodySeed >= 0) body.lm_seed = draft.melodySeed;
+  if (draft.harmony) body.harmony = draft.harmony;
   if (draft.temperature != null) {
     body.abc_sampling = {
       temperature: draft.temperature,
@@ -1233,6 +1295,9 @@ export async function generateNative(
 
   const { progress } = options;
   const lyrics = (options.lyrics ?? "").trim();
+  // The chord plan, already sanitised: it only ever reaches a stage that is
+  // writing a score of its own.
+  const harmony = harmonyForRequest(options.harmony ?? null);
   // A continuation does not plan anything: the stream it is handed already
   // decides the melody, and the engine itself forces the score mode off when a
   // supplied stream has no score beside it (pipeline.h). Sending one anyway
@@ -1254,7 +1319,9 @@ export async function generateNative(
     // `cot: off` sends no score at all, so there would be nothing to silence.
     if (cot === "off") cot = "full";
     progress?.(0.02, "Planning the score");
-    score = blankVocalVoice(score ?? (await draftNativeScore({ style: prompt, lyrics, cot })));
+    score = blankVocalVoice(
+      score ?? (await draftNativeScore({ style: prompt, lyrics, cot, harmony })),
+    );
   }
   // 纯音乐 also carries the instrumental adapter when it is on disk — see
   // `instrumentalAdapter`. A continuation has no score to blank, so there the
@@ -1278,6 +1345,10 @@ export async function generateNative(
     cot,
     output_format: "wav16",
   };
+  // A supplied score is already written, so the plan means nothing here; with
+  // no score the engine composes inside this same request, which is where the
+  // chord plan has to ride along.
+  if (harmony && !(cot !== "off" && score)) body.harmony = harmony;
   // No `duration` at all is the engine's "you decide": it sings the whole
   // composition instead of cutting it to a requested length.
   if (!options.autoDuration) body.duration = durationS;

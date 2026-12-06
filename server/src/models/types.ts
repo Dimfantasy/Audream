@@ -78,6 +78,25 @@ export interface GenerateOptions {
   /** Composition temperature (native YuE2's `abc_sampling.temperature`): how
    *  adventurous the planned melody is. */
   abcTemperature?: number | null;
+  /**
+   * The chord plan the composer is held to (native YuE2's `harmony`).
+   *
+   * Only chord symbols are constrained: where a symbol stands, how often it is
+   * written and every note stay the planner's, which is why this moves the
+   * arrangement without touching the tune. Measured here, a four-section plan
+   * came back with exactly the requested chords and none of the model's own
+   * one-progression loop.
+   */
+  harmony?: {
+    /** Section name (as the plan's `% name` line spells it, lower case) to the
+     *  chord symbols it cycles through. `"*"` covers every section that has no
+     *  list of its own. */
+    chords?: Record<string, string[]> | null;
+    /** Logits against a section opening on the previous section's chords. */
+    sectionStrength?: number | null;
+    /** Section names the plan must write, in order. */
+    follow?: string[] | null;
+  } | null;
   /** Seed for the composition stage, separate from `seed` (the performance):
    *  the same melody can be sung by a different take. */
   melodySeed?: number | null;

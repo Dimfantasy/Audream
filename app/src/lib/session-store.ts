@@ -55,6 +55,14 @@ export interface ComposerSettings {
   /** Seed for the composition stage. Null is random; locking it keeps the
    *  melody while `seed` changes the singing. */
   melodySeed: number | null;
+  /** The chords the composed score is held to, by section name (the name the
+   *  plan's `% name` line uses, lower case; `"*"` for every other section).
+   *  A space separated list of symbols; an empty entry leaves that section to
+   *  the planner. */
+  harmonyChords: Record<string, string>;
+  /** How hard the composer is pushed away from opening a section on the
+   *  previous section's chords. 0 is off. */
+  sectionStrength: number;
   duration: number;
   seed: number | null;
   seedLocked: boolean;
@@ -213,6 +221,8 @@ const EMPTY_SETTINGS: ComposerSettings = {
   autoDuration: false,
   melodyFreedom: null,
   melodySeed: null,
+  harmonyChords: {},
+  sectionStrength: 0,
   duration: 5,
   seed: null,
   seedLocked: false,

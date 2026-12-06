@@ -1648,6 +1648,15 @@ export class AudreamService {
               autoDuration: autoDuration && info.auto_duration === "engine",
               abcTemperature: nativeRun ? req.abc_temperature : null,
               melodySeed: nativeRun ? req.melody_seed : null,
+              // The chord plan only means something to a stage that writes a
+              // score, which is the native engine and nothing else.
+              harmony: nativeRun
+                ? {
+                    chords: req.harmony?.chords ?? null,
+                    sectionStrength: req.harmony?.section_strength ?? null,
+                    follow: req.harmony?.follow ?? null,
+                  }
+                : null,
               // The adapters mounted in the composer, resolved against what
               // is actually on disk: a folder deleted behind the app's back
               // is skipped rather than failing the render.

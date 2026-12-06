@@ -4330,5 +4330,15 @@
   "，或者": ", or",
   "，指标发到": ", metrics to",
   "，由你自行下载。": ", which you download yourself.",
-  "：查看详情": ": show details"
+  "：查看详情": ": show details",
+  "Section chords": "Section chords",
+  "Hide section chords": "Hide section chords",
+  "Section variety": "Section variety",
+  "One chord per beat group, cycled. Symbols start on their root — Fm, Bb, Cmaj7, Bb/D. An empty row leaves that section to the planner.": "One chord per beat group, cycled. Symbols start on their root — Fm, Bb, Cmaj7, Bb/D. An empty row leaves that section to the planner.",
+  "0 is off. Higher pushes each section away from opening on the previous section's chords, which is the “the chorus is the verse again” loop.": "0 is off. Higher pushes each section away from opening on the previous section's chords, which is the “the chorus is the verse again” loop.",
+  "Intro section": "Intro section",
+  "Verse section": "Verse section",
+  "Chorus section": "Chorus section",
+  "Outro section": "Outro section",
+  "Any other section": "Any other section"
 }

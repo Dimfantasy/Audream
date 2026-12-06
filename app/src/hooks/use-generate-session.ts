@@ -85,6 +85,35 @@ export function estimateDurationS(model: Model | undefined, variations: number):
 }
 
 /**
+ * The composer's chord plan as the API takes it, or null when nothing is set.
+ *
+ * One text box per section, symbols separated by spaces or commas. A box left
+ * empty is dropped, so an untouched form sends no `harmony` at all and the
+ * composer behaves exactly as it did before. `sectionStrength` on its own is
+ * enough to steer: it only stops a section opening on the previous section's
+ * chords, and never asks for specific ones.
+ */
+export function harmonyFromSettings(
+  chords: Record<string, string>,
+  sectionStrength: number,
+): { chords?: Record<string, string[]>; section_strength?: number } | null {
+  const sections: Record<string, string[]> = {};
+  for (const [name, text] of Object.entries(chords)) {
+    const symbols = text
+      .split(/[\s,]+/)
+      .map((symbol) => symbol.trim())
+      .filter(Boolean);
+    if (symbols.length) sections[name] = symbols;
+  }
+  const strength = sectionStrength > 0 ? sectionStrength : 0;
+  if (!Object.keys(sections).length && strength === 0) return null;
+  return {
+    ...(Object.keys(sections).length ? { chords: sections } : {}),
+    ...(strength > 0 ? { section_strength: strength } : {}),
+  };
+}
+
+/**
  * The family knobs this request should carry, filtered to what the model
  * actually accepts.
  *
@@ -244,6 +273,11 @@ export function buildRequest(
         : null,
     abc_temperature: model?.engines?.length ? settings.melodyFreedom : null,
     melody_seed: model?.engines?.length ? settings.melodySeed : null,
+    // The chord plan, only on the engine that plans a score. An untouched form
+    // sends null, which leaves the composer exactly as it was.
+    harmony: model?.engines?.length
+      ? harmonyFromSettings(settings.harmonyChords, settings.sectionStrength)
+      : null,
     seed: settings.seedLocked ? settings.seed : null,
     steps: model?.supports.steps ? settings.steps : null,
     // Clamped here too, not just in the control's onBlur: settings can carry
@@ -716,6 +750,10 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
       autoDuration: false,
       melodyFreedom: null,
       melodySeed: null,
+      // A reused prompt carries the words and the knobs that shaped the take,
+      // not a chord plan: that is a decision about this render.
+      harmonyChords: {},
+      sectionStrength: 0,
       duration: prefill.duration_s,
       seed: prefill.seed,
       seedLocked: prefill.seed !== null,
@@ -981,6 +1019,10 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
         autoDuration: Boolean(r.auto_duration),
         melodyFreedom: r.abc_temperature ?? null,
         melodySeed: r.melody_seed ?? null,
+        harmonyChords: Object.fromEntries(
+          Object.entries(r.harmony?.chords ?? {}).map(([name, list]) => [name, list.join(" ")]),
+        ),
+        sectionStrength: r.harmony?.section_strength ?? 0,
         duration: r.duration_s,
         seed: r.seed ?? null,
         seedLocked: r.seed !== null && r.seed !== undefined,

@@ -163,6 +163,22 @@ const SCORE_MODES = [
   { id: "off", label: "No score" },
 ] as const;
 
+/**
+ * The sections the chord plan can name.
+ *
+ * The keys are the names the composer writes after `%` in the score, which is
+ * how the engine matches a plan to a section; `"*"` is its wildcard for every
+ * section that has no list of its own. Anything else in the box would never be
+ * matched, so the form only offers these.
+ */
+const HARMONY_SECTIONS = [
+  { key: "intro", label: "Intro section", placeholder: "Cm Ab" },
+  { key: "verse", label: "Verse section", placeholder: "Fm Db Ab Eb" },
+  { key: "chorus", label: "Chorus section", placeholder: "Db Ab Eb Fm" },
+  { key: "outro", label: "Outro section", placeholder: "Cm Ab" },
+  { key: "*", label: "Any other section", placeholder: "Bb F Gm Eb" },
+] as const;
+
 /** What the engine picker calls each engine. Ids come from the server (see
  *  `ModelEngine`); a name it has never heard of shows its id rather than
  *  disappearing. Kept to the engine's own name — the one-liner under the
@@ -293,6 +309,9 @@ export function MusicRequestForm({
    *  otherwise). */
   const aceShift = model?.params?.find((p) => p.name === "shift") ?? null;
   const aceShiftValue = Number(settings.requestOptions?.shift ?? aceShift?.default ?? 3);
+  /** Filled chord rows, for the collapsed summary. */
+  const harmonyCount = Object.values(settings.harmonyChords).filter((text) => text.trim()).length;
+  const harmonySummary = harmonyCount ? `${harmonyCount} set` : null;
   /** The second cover knob (ACE only): how much of the source melody survives. */
   const coverNoise = model?.params?.find((p) => p.name === "cover_noise_strength") ?? null;
   // Instrumental is its own state rather than `lyrics === ""`, so clearing
@@ -399,6 +418,7 @@ export function MusicRequestForm({
   // length (the server refuses anything at or below it).
   const durationMin = edit === "extend" && source ? Math.min(Math.ceil(source.duration_s) + 1, durationMax) : 1;
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [harmonyOpen, setHarmonyOpen] = useState(false);
 
   /* ----------------------------------------------------------- the score */
   /** Writing the score on its own: the native engine's composition stage, with
@@ -1289,6 +1309,82 @@ export function MusicRequestForm({
                 changes who sings it.
               </p>
             </>
+          )}
+
+          {/* The chords the composed score is held to. Only chord symbols are
+              steered: where a symbol stands, how often it is written and every
+              note stay the planner's, so the arrangement moves and the tune
+              does not. Measured on this engine — a four-section plan came back
+              with exactly those chords and none of the model's own loop. */}
+          {scoreEngine && (
+            <Collapsible open={harmonyOpen} onOpenChange={setHarmonyOpen}>
+              <CollapsibleTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-muted-foreground -mb-1 w-full justify-start px-1"
+                >
+                  <ChevronDownIcon
+                    className={cn("transition-transform", harmonyOpen && "rotate-180")}
+                  />
+                  {harmonyOpen ? "Hide section chords" : "Section chords"}
+                  {harmonySummary && (
+                    <span className="text-muted-foreground/70 ms-auto font-mono text-xs">
+                      {harmonySummary}
+                    </span>
+                  )}
+                </Button>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="space-y-3">
+                {HARMONY_SECTIONS.map((section) => (
+                  <div key={section.key} className="flex items-center gap-3">
+                    <Label htmlFor={`harmony-${section.key}`} className="w-20 shrink-0">
+                      {section.label}
+                    </Label>
+                    <Input
+                      id={`harmony-${section.key}`}
+                      value={settings.harmonyChords[section.key] ?? ""}
+                      placeholder={section.placeholder}
+                      onChange={(e) =>
+                        patch({
+                          harmonyChords: {
+                            ...settings.harmonyChords,
+                            [section.key]: e.target.value,
+                          },
+                        })
+                      }
+                      className="h-8 font-mono text-xs"
+                    />
+                  </div>
+                ))}
+                <p className="text-muted-foreground text-xs leading-relaxed">
+                  One chord per beat group, cycled. Symbols start on their root — Fm, Bb, Cmaj7,
+                  Bb/D. An empty row leaves that section to the planner.
+                </p>
+
+                <div className="space-y-2">
+                  <div className="flex items-baseline justify-between">
+                    <Label htmlFor="section-strength">Section variety</Label>
+                    <span className="text-muted-foreground font-(family-name:--font-log) text-xs tabular-nums">
+                      {settings.sectionStrength.toFixed(1)}
+                    </span>
+                  </div>
+                  <Slider
+                    id="section-strength"
+                    min={0}
+                    max={8}
+                    step={0.5}
+                    value={[settings.sectionStrength]}
+                    onValueChange={([v]) => patch({ sectionStrength: v })}
+                  />
+                  <p className="text-muted-foreground text-xs leading-relaxed">
+                    0 is off. Higher pushes each section away from opening on the previous
+                    section&apos;s chords, which is the &ldquo;the chorus is the verse again&rdquo;
+                    loop.
+                  </p>
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
           )}
 
           {/* ACE-Step's time-step bending. It is the one sampler knob that

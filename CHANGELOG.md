@@ -6,6 +6,9 @@ to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **A composed score can be held to a chord plan.** The composer loops one progression over a whole instrumental, and its sampling knobs cannot break that loop without breaking the score first — a repetition penalty of 1.15 already collapsed the plan to three bars. `Section chords` now names the chords for the intro, verse, chorus, outro or any other section, and the composer writes those; a `Section variety` strength pushes each section away from opening on the previous section's chords. Measured on this machine, a four-section plan came back with exactly the requested chords and none of the model's own.
+
 ### Fixed
 - **A locked seed now pins the takes.** Locking the seed with an empty box still drew a fresh number on every run, and a multi-take request gave the extra takes random seeds nobody could reproduce. Locking mints a seed when the box is empty, and the takes walk up from it — seed, seed + 1, seed + 2 — so the set can be asked for again take by take.
 

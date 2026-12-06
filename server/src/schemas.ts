@@ -894,6 +894,26 @@ export const generateRequestSchema = z.object({
   /** Seed for the composition stage, separate from `seed` (the performance):
    *  lock it to keep the melody while a new seed changes the singing. */
   melody_seed: z.number().int().min(0).max(2 ** 31 - 1).nullish(),
+  /**
+   * The chords the composed score is held to (yue2.cpp's `harmony`).
+   *
+   * Only chord symbols are steered — every note, and where a symbol stands,
+   * stay the planner's. `chords` maps a section name, as the plan's `% name`
+   * line spells it, to the symbols that section cycles; `"*"` covers sections
+   * with no list of their own. The engine refuses a symbol that does not open
+   * on its own root, so the model layer drops those before sending.
+   */
+  harmony: z
+    .object({
+      chords: z
+        .record(z.string().max(40), z.array(z.string().max(24)).max(64))
+        .nullish(),
+      /** Logits against a section copying the previous section's opening. */
+      section_strength: z.number().min(0).max(64).nullish(),
+      /** Section names the plan must write, in order. */
+      follow: z.array(z.string().max(40)).max(64).nullish(),
+    })
+    .nullish(),
   /** An existing library sound to edit rather than render from scratch.
    *  Requires `edit`; the model must declare `supports.<edit>`. The result is
    *  stored as a new sound with `parent_id` pointing back here. */
