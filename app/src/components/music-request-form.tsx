@@ -62,6 +62,12 @@ import { StemChoice } from "@/components/stem-picker";
 import { COMMON_STEM_NAMES, api, errorMessage } from "@/lib/api";
 import type { EditKind, Model, ModelEngine, Project } from "@/lib/api";
 import { formatDuration } from "@/lib/format";
+import {
+  HARMONY_CUSTOM,
+  HARMONY_NONE,
+  HARMONY_PRESETS,
+  presetById,
+} from "@/lib/harmony";
 import { readStyleFields, writeStyleField, keyOptions, TIME_SIGNATURES } from "@/lib/style-fields";
 import { separators } from "@/lib/separators";
 import { useModels } from "@/lib/queries";
@@ -178,6 +184,41 @@ const HARMONY_SECTIONS = [
   { key: "outro", label: "Outro section", placeholder: "Cm Ab" },
   { key: "*", label: "Any other section", placeholder: "Bb F Gm Eb" },
 ] as const;
+
+/** One of the engine's three harmony strengths: a 0–8 slider with a hint. */
+function HarmonySlider({
+  id,
+  label,
+  value,
+  onChange,
+  hint,
+}: {
+  id: string;
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+  hint: string;
+}) {
+  return (
+    <div className="space-y-2">
+      <div className="flex items-baseline justify-between">
+        <Label htmlFor={id}>{label}</Label>
+        <span className="text-muted-foreground font-(family-name:--font-log) text-xs tabular-nums">
+          {value.toFixed(1)}
+        </span>
+      </div>
+      <Slider
+        id={id}
+        min={0}
+        max={8}
+        step={0.5}
+        value={[value]}
+        onValueChange={([next]) => onChange(next ?? 0)}
+      />
+      <p className="text-muted-foreground text-xs leading-relaxed">{hint}</p>
+    </div>
+  );
+}
 
 /** What the engine picker calls each engine. Ids come from the server (see
  *  `ModelEngine`); a name it has never heard of shows its id rather than
@@ -310,7 +351,11 @@ export function MusicRequestForm({
   const aceShift = model?.params?.find((p) => p.name === "shift") ?? null;
   const aceShiftValue = Number(settings.requestOptions?.shift ?? aceShift?.default ?? 3);
   /** Filled chord rows, for the collapsed summary. */
-  const harmonyCount = Object.values(settings.harmonyChords).filter((text) => text.trim()).length;
+  const harmonyPreset = presetById(settings.harmonyPreset);
+  const harmonyCount =
+    harmonyPreset?.id
+      ? 2
+      : Object.values(settings.harmonyChords).filter((text) => text.trim()).length;
   const harmonySummary = harmonyCount ? `${harmonyCount} set` : null;
   /** The second cover knob (ACE only): how much of the source melody survives. */
   const coverNoise = model?.params?.find((p) => p.name === "cover_noise_strength") ?? null;
@@ -1336,52 +1381,102 @@ export function MusicRequestForm({
                 </Button>
               </CollapsibleTrigger>
               <CollapsibleContent className="space-y-3">
-                {HARMONY_SECTIONS.map((section) => (
-                  <div key={section.key} className="flex items-center gap-3">
-                    <Label htmlFor={`harmony-${section.key}`} className="w-20 shrink-0">
-                      {section.label}
-                    </Label>
-                    <Input
-                      id={`harmony-${section.key}`}
-                      value={settings.harmonyChords[section.key] ?? ""}
-                      placeholder={section.placeholder}
-                      onChange={(e) =>
-                        patch({
-                          harmonyChords: {
-                            ...settings.harmonyChords,
-                            [section.key]: e.target.value,
-                          },
-                        })
-                      }
-                      className="h-8 font-mono text-xs"
-                    />
-                  </div>
-                ))}
-                <p className="text-muted-foreground text-xs leading-relaxed">
-                  One chord per beat group, cycled. Symbols start on their root — Fm, Bb, Cmaj7,
-                  Bb/D. An empty row leaves that section to the planner.
-                </p>
+                <div className="space-y-1.5">
+                  <Label htmlFor="harmony-preset">Chord progression</Label>
+                  <Select
+                    value={settings.harmonyPreset || HARMONY_NONE}
+                    onValueChange={(value) => patch({ harmonyPreset: value })}
+                  >
+                    <SelectTrigger id="harmony-preset" className="h-8 w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={HARMONY_NONE}>Let the model choose</SelectItem>
+                      {HARMONY_PRESETS.map((preset) => (
+                        <SelectItem key={preset.id} value={preset.id}>
+                          {preset.label} · {preset.degrees}
+                        </SelectItem>
+                      ))}
+                      <SelectItem value={HARMONY_CUSTOM}>Custom chords…</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {harmonyPreset && (
+                    <p className="text-muted-foreground font-mono text-xs">
+                      {harmonyPreset.chords.join(" ")}
+                    </p>
+                  )}
+                </div>
 
-                <div className="space-y-2">
-                  <div className="flex items-baseline justify-between">
-                    <Label htmlFor="section-strength">Section variety</Label>
-                    <span className="text-muted-foreground font-(family-name:--font-log) text-xs tabular-nums">
-                      {settings.sectionStrength.toFixed(1)}
-                    </span>
-                  </div>
-                  <Slider
-                    id="section-strength"
-                    min={0}
-                    max={8}
-                    step={0.5}
-                    value={[settings.sectionStrength]}
-                    onValueChange={([v]) => patch({ sectionStrength: v })}
-                  />
+                {settings.harmonyPreset === HARMONY_CUSTOM &&
+                  HARMONY_SECTIONS.map((section) => (
+                    <div key={section.key} className="flex items-center gap-3">
+                      <Label htmlFor={`harmony-${section.key}`} className="w-20 shrink-0">
+                        {section.label}
+                      </Label>
+                      <Input
+                        id={`harmony-${section.key}`}
+                        value={settings.harmonyChords[section.key] ?? ""}
+                        placeholder={section.placeholder}
+                        onChange={(e) =>
+                          patch({
+                            harmonyChords: {
+                              ...settings.harmonyChords,
+                              [section.key]: e.target.value,
+                            },
+                          })
+                        }
+                        className="h-8 font-mono text-xs"
+                      />
+                    </div>
+                  ))}
+                {settings.harmonyPreset === HARMONY_CUSTOM && (
                   <p className="text-muted-foreground text-xs leading-relaxed">
-                    0 is off. Higher pushes each section away from opening on the previous
-                    section&apos;s chords, which is the &ldquo;the chorus is the verse again&rdquo;
-                    loop.
+                    One chord per bar group, cycled. Symbols start on their root — Fm, Bb, Cmaj7,
+                    Bb/D. An empty row leaves that section to the planner.
                   </p>
+                )}
+                {harmonyPreset && (
+                  <p className="text-muted-foreground text-xs leading-relaxed">
+                    The chords are written in C, so the piece lands in that key. The verse and the
+                    chorus get these; the intro and the outro are still the model&apos;s.
+                  </p>
+                )}
+
+                <HarmonySlider
+                  id="chord-variety"
+                  label="Chord variety"
+                  value={settings.chordVariety}
+                  onChange={(value) => patch({ chordVariety: value })}
+                  hint="0 is off. Higher makes the model move off a chord the last bars already used, instead of looping one progression."
+                />
+                <HarmonySlider
+                  id="outside-chords"
+                  label="Outside chords"
+                  value={settings.outsideChords}
+                  onChange={(value) => patch({ outsideChords: value })}
+                  hint="0 is off. Higher rewards one chord from outside the key now and then."
+                />
+                <HarmonySlider
+                  id="section-strength"
+                  label="Section variety"
+                  value={settings.sectionStrength}
+                  onChange={(value) => patch({ sectionStrength: value })}
+                  hint="0 is off. Higher pushes each section away from opening on the previous section's chords, which is the “the chorus is the verse again” loop."
+                />
+
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <Label htmlFor="follow-sections">Follow the lyric sections</Label>
+                    <p className="text-muted-foreground text-xs leading-relaxed">
+                      The plan writes the sections the lyrics name, in that order, and ends only
+                      after the last one.
+                    </p>
+                  </div>
+                  <Switch
+                    id="follow-sections"
+                    checked={settings.followSections}
+                    onCheckedChange={(value) => patch({ followSections: value })}
+                  />
                 </div>
               </CollapsibleContent>
             </Collapsible>

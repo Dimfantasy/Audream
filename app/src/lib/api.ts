@@ -1166,6 +1166,8 @@ export interface GenerateRequest {
    *  a section copying the previous one's opening. */
   harmony?: {
     chords?: Record<string, string[]> | null;
+    strength?: number | null;
+    outside_bonus?: number | null;
     section_strength?: number | null;
     follow?: string[] | null;
   } | null;

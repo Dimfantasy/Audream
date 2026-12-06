@@ -882,6 +882,11 @@ export interface HarmonyRequest {
   /** Section name (as the plan's `% name` comment writes it, lower case) to
    *  the chord symbols it cycles. `"*"` covers sections with no list. */
   chords?: Record<string, string[]>;
+  /** Logits against a chord heard among the recent changes being written
+   *  again — the one-progression loop. */
+  strength?: number;
+  /** Logits for a chord root outside the key the plan is in. */
+  outside_bonus?: number;
   /** Logits against a section opening on the previous section's chords. */
   section_strength?: number;
   /** Section names the plan must write, in order. */
@@ -1113,7 +1118,13 @@ const CHORD_SYMBOL = /^[A-G]/;
  */
 export function harmonyForRequest(
   input:
-    | { chords?: Record<string, string[]> | null; sectionStrength?: number | null; follow?: string[] | null }
+    | {
+        chords?: Record<string, string[]> | null;
+        strength?: number | null;
+        outsideBonus?: number | null;
+        sectionStrength?: number | null;
+        follow?: string[] | null;
+      }
     | null
     | undefined,
 ): HarmonyRequest | null {
@@ -1127,9 +1138,14 @@ export function harmonyForRequest(
     if (symbols.length) chords[name] = symbols;
   }
   if (Object.keys(chords).length) out.chords = chords;
-  // Zero is the engine's own "off", so it is left out rather than sent.
-  if (input.sectionStrength != null && input.sectionStrength > 0) {
-    out.section_strength = input.sectionStrength;
+  // Zero is the engine's own "off", so it is left out rather than sent; the
+  // ceiling is the engine's own (0-64).
+  for (const [key, value] of [
+    ["strength", input.strength],
+    ["outside_bonus", input.outsideBonus],
+    ["section_strength", input.sectionStrength],
+  ] as const) {
+    if (value != null && value > 0) out[key] = Math.min(value, 64);
   }
   const follow = (input.follow ?? []).map((s) => s.trim().toLowerCase()).filter(Boolean);
   if (follow.length) out.follow = follow;

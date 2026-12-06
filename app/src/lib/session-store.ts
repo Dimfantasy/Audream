@@ -58,11 +58,21 @@ export interface ComposerSettings {
   /** The chords the composed score is held to, by section name (the name the
    *  plan's `% name` line uses, lower case; `"*"` for every other section).
    *  A space separated list of symbols; an empty entry leaves that section to
-   *  the planner. */
+   *  the planner. Only read when `harmonyPreset` is `"custom"`. */
   harmonyChords: Record<string, string>;
+  /** A named progression the composer is held to (see `lib/harmony.ts`), the
+   *  id `"custom"` for the raw rows, or empty for none. */
+  harmonyPreset: string;
+  /** How hard the composer is pushed away from re-using a recent chord. 0 is
+   *  off. */
+  chordVariety: number;
+  /** How hard it is pushed towards a root outside the key. 0 is off. */
+  outsideChords: number;
   /** How hard the composer is pushed away from opening a section on the
    *  previous section's chords. 0 is off. */
   sectionStrength: number;
+  /** Make the plan write the sections the lyrics name, in that order. */
+  followSections: boolean;
   duration: number;
   seed: number | null;
   seedLocked: boolean;
@@ -222,7 +232,11 @@ const EMPTY_SETTINGS: ComposerSettings = {
   melodyFreedom: null,
   melodySeed: null,
   harmonyChords: {},
+  harmonyPreset: "",
+  chordVariety: 0,
+  outsideChords: 0,
   sectionStrength: 0,
+  followSections: false,
   duration: 5,
   seed: null,
   seedLocked: false,

@@ -29,6 +29,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { sanitizeOmniInstruct } from "@/lib/omnivoice";
+import { buildHarmony, presetIdFromChords, type HarmonyRequest } from "@/lib/harmony";
 import { voiceReferenceError } from "@/lib/voice-reference";
 
 import { useJobStreams } from "@/hooks/use-job-stream";
@@ -87,30 +88,22 @@ export function estimateDurationS(model: Model | undefined, variations: number):
 /**
  * The composer's chord plan as the API takes it, or null when nothing is set.
  *
- * One text box per section, symbols separated by spaces or commas. A box left
- * empty is dropped, so an untouched form sends no `harmony` at all and the
- * composer behaves exactly as it did before. `sectionStrength` on its own is
- * enough to steer: it only stops a section opening on the previous section's
- * chords, and never asks for specific ones.
+ * Kept separate from the screen's own shape (a named progression, three
+ * strengths, a section-order switch) because that is a presentation choice: the
+ * request carries the engine's fields, not the labels the screen happens to
+ * use. See `lib/harmony.ts` for the mapping itself — an untouched form sends no
+ * `harmony` at all, so the composer behaves exactly as it did before.
  */
-export function harmonyFromSettings(
-  chords: Record<string, string>,
-  sectionStrength: number,
-): { chords?: Record<string, string[]>; section_strength?: number } | null {
-  const sections: Record<string, string[]> = {};
-  for (const [name, text] of Object.entries(chords)) {
-    const symbols = text
-      .split(/[\s,]+/)
-      .map((symbol) => symbol.trim())
-      .filter(Boolean);
-    if (symbols.length) sections[name] = symbols;
-  }
-  const strength = sectionStrength > 0 ? sectionStrength : 0;
-  if (!Object.keys(sections).length && strength === 0) return null;
-  return {
-    ...(Object.keys(sections).length ? { chords: sections } : {}),
-    ...(strength > 0 ? { section_strength: strength } : {}),
-  };
+export function harmonyFromSettings(settings: ComposerSettings): HarmonyRequest | null {
+  return buildHarmony({
+    preset: settings.harmonyPreset,
+    customChords: settings.harmonyChords,
+    chordVariety: settings.chordVariety,
+    outsideChords: settings.outsideChords,
+    sectionStrength: settings.sectionStrength,
+    followSections: settings.followSections,
+    lyrics: settings.lyrics,
+  });
 }
 
 /**
@@ -275,9 +268,7 @@ export function buildRequest(
     melody_seed: model?.engines?.length ? settings.melodySeed : null,
     // The chord plan, only on the engine that plans a score. An untouched form
     // sends null, which leaves the composer exactly as it was.
-    harmony: model?.engines?.length
-      ? harmonyFromSettings(settings.harmonyChords, settings.sectionStrength)
-      : null,
+    harmony: model?.engines?.length ? harmonyFromSettings(settings) : null,
     seed: settings.seedLocked ? settings.seed : null,
     steps: model?.supports.steps ? settings.steps : null,
     // Clamped here too, not just in the control's onBlur: settings can carry
@@ -753,7 +744,11 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
       // A reused prompt carries the words and the knobs that shaped the take,
       // not a chord plan: that is a decision about this render.
       harmonyChords: {},
+      harmonyPreset: "none",
+      chordVariety: 0,
+      outsideChords: 0,
       sectionStrength: 0,
+      followSections: false,
       duration: prefill.duration_s,
       seed: prefill.seed,
       seedLocked: prefill.seed !== null,
@@ -1022,7 +1017,11 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
         harmonyChords: Object.fromEntries(
           Object.entries(r.harmony?.chords ?? {}).map(([name, list]) => [name, list.join(" ")]),
         ),
+        harmonyPreset: presetIdFromChords(r.harmony?.chords),
+        chordVariety: r.harmony?.strength ?? 0,
+        outsideChords: r.harmony?.outside_bonus ?? 0,
         sectionStrength: r.harmony?.section_strength ?? 0,
+        followSections: Boolean(r.harmony?.follow?.length),
         duration: r.duration_s,
         seed: r.seed ?? null,
         seedLocked: r.seed !== null && r.seed !== undefined,

@@ -4340,5 +4340,20 @@
   "Verse section": "主歌",
   "Chorus section": "副歌",
   "Outro section": "尾奏",
-  "Any other section": "其他段落"
+  "Any other section": "其他段落",
+  "Chord progression": "和弦走向",
+  "Let the model choose": "让模型自己决定",
+  "Custom chords…": "自定义和弦…",
+  "Chord variety": "和弦多样性",
+  "Outside chords": "调外和弦",
+  "Follow the lyric sections": "按歌词段落",
+  "0 is off. Higher makes the model move off a chord the last bars already used, instead of looping one progression.": "0 为关闭。数值越高，模型越不容易反复用刚刚用过的和弦，也就不容易整首循环同一套走向。",
+  "0 is off. Higher rewards one chord from outside the key now and then.": "0 为关闭。数值越高，越鼓励偶尔出现一个调外和弦。",
+  "One chord per bar group, cycled. Symbols start on their root — Fm, Bb, Cmaj7, Bb/D. An empty row leaves that section to the planner.": "和弦按小节循环使用。和弦以根音开头——Fm、Bb、Cmaj7、Bb/D。留空则由模型自行决定。",
+  "The chords are written in C, so the piece lands in that key. The verse and the chorus get these; the intro and the outro are still the model's.": "这些和弦写在 C 调，所以整首会落在 C 调。主歌与副歌用它，前奏与尾奏仍由模型决定。",
+  "The plan writes the sections the lyrics name, in that order, and ends only after the last one.": "乐谱按歌词里写明的段落顺序写出，且只有在最后一段之后才结束。",
+  "温柔抒情": "温柔抒情",
+  "叙事民谣": "叙事民谣",
+  "明亮流行": "明亮流行",
+  "忧郁小调": "忧郁小调"
 }

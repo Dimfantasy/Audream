@@ -908,6 +908,10 @@ export const generateRequestSchema = z.object({
       chords: z
         .record(z.string().max(40), z.array(z.string().max(24)).max(64))
         .nullish(),
+      /** Logits against a chord the recent bars already used. */
+      strength: z.number().min(0).max(64).nullish(),
+      /** Logits for a chord root outside the key the plan is in. */
+      outside_bonus: z.number().min(0).max(64).nullish(),
       /** Logits against a section copying the previous section's opening. */
       section_strength: z.number().min(0).max(64).nullish(),
       /** Section names the plan must write, in order. */

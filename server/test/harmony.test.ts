@@ -48,6 +48,14 @@ describe("harmonyForRequest", () => {
     expect(harmonyForRequest({ sectionStrength: 2 })).toEqual({ section_strength: 2 });
   });
 
+  it("carries the two chord strengths, and clamps them to the engine's ceiling", () => {
+    expect(harmonyForRequest({ strength: 3, outsideBonus: 1.5 })).toEqual({
+      strength: 3,
+      outside_bonus: 1.5,
+    });
+    expect(harmonyForRequest({ strength: 99 })).toEqual({ strength: 64 });
+  });
+
   it("cleans the follow list", () => {
     expect(harmonyForRequest({ follow: [" Intro", "VERSE ", ""] })).toEqual({
       follow: ["intro", "verse"],

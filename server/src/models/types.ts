@@ -92,6 +92,10 @@ export interface GenerateOptions {
      *  chord symbols it cycles through. `"*"` covers every section that has no
      *  list of its own. */
     chords?: Record<string, string[]> | null;
+    /** Logits against a chord the recent bars already used. */
+    strength?: number | null;
+    /** Logits for a chord root outside the key the plan is in. */
+    outsideBonus?: number | null;
     /** Logits against a section opening on the previous section's chords. */
     sectionStrength?: number | null;
     /** Section names the plan must write, in order. */

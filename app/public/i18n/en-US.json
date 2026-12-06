@@ -4340,5 +4340,20 @@
   "Verse section": "Verse section",
   "Chorus section": "Chorus section",
   "Outro section": "Outro section",
-  "Any other section": "Any other section"
+  "Any other section": "Any other section",
+  "Chord progression": "Chord progression",
+  "Let the model choose": "Let the model choose",
+  "Custom chords…": "Custom chords…",
+  "Chord variety": "Chord variety",
+  "Outside chords": "Outside chords",
+  "Follow the lyric sections": "Follow the lyric sections",
+  "0 is off. Higher makes the model move off a chord the last bars already used, instead of looping one progression.": "0 is off. Higher makes the model move off a chord the last bars already used, instead of looping one progression.",
+  "0 is off. Higher rewards one chord from outside the key now and then.": "0 is off. Higher rewards one chord from outside the key now and then.",
+  "One chord per bar group, cycled. Symbols start on their root — Fm, Bb, Cmaj7, Bb/D. An empty row leaves that section to the planner.": "One chord per bar group, cycled. Symbols start on their root — Fm, Bb, Cmaj7, Bb/D. An empty row leaves that section to the planner.",
+  "The chords are written in C, so the piece lands in that key. The verse and the chorus get these; the intro and the outro are still the model's.": "The chords are written in C, so the piece lands in that key. The verse and the chorus get these; the intro and the outro are still the model's.",
+  "The plan writes the sections the lyrics name, in that order, and ends only after the last one.": "The plan writes the sections the lyrics name, in that order, and ends only after the last one.",
+  "温柔抒情": "Warm and lyrical",
+  "叙事民谣": "Storytelling folk",
+  "明亮流行": "Bright pop",
+  "忧郁小调": "Moody minor"
 }

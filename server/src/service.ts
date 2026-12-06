@@ -1653,6 +1653,8 @@ export class AudreamService {
               harmony: nativeRun
                 ? {
                     chords: req.harmony?.chords ?? null,
+                    strength: req.harmony?.strength ?? null,
+                    outsideBonus: req.harmony?.outside_bonus ?? null,
                     sectionStrength: req.harmony?.section_strength ?? null,
                     follow: req.harmony?.follow ?? null,
                   }
