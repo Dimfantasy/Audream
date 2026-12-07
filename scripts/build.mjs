@@ -10,7 +10,7 @@
  */
 
 import { execSync } from "node:child_process";
-import { cpSync, existsSync, rmSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -44,7 +44,21 @@ if (!existsSync(dist)) {
 rmSync(target, { recursive: true, force: true });
 cpSync(dist, target, { recursive: true });
 
-console.log(`\nStaged UI -> ${target}`);
+// What this build's page needs, one file name per entry, inside `assets/`.
+//
+// The installer uses it as the answer to "which of these files are from a build
+// that is no longer here": every chunk name carries a content hash, so an
+// in-place upgrade leaves the previous set beside the new one. Writing the list
+// at build time is what lets the clean-up run *after* the install has put the
+// new files in place — an installer that dies half-way then leaves a working
+// page with some extra files, never a page whose assets are gone.
+const assetsDir = join(target, "assets");
+const manifest = existsSync(assetsDir)
+  ? readdirSync(assetsDir).filter((name) => statSync(join(assetsDir, name)).isFile())
+  : [];
+writeFileSync(join(target, "assets-manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+
+console.log(`\nStaged UI -> ${target} (${manifest.length} assets)`);
 
 run("npm run build", serverDir);
 
