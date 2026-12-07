@@ -1766,6 +1766,34 @@ export class AudioCppModel {
           removed = true;
         }
       }
+      // "Delete all" also has to take the parts downloaded on their own and the
+      // assembled `mix` folder. Both sit at the package root under names no
+      // precision folder lists, and `mix` holds a hard link of every part — so
+      // deleting just the precision folders freed nothing at all (measured on
+      // this machine: 38 GB still on disk after the dialog said it was gone).
+      // A single-variant delete leaves them alone: they are shared by the mix.
+      if (variantId === null && this.spec.mix) {
+        const mix = this.spec.mix;
+        const mixDir = this.mixDirPath();
+        if (mixDir && existsSync(mixDir)) {
+          await rm(mixDir, { recursive: true, force: true }).catch(() => {});
+          removed = true;
+        }
+        for (const component of mix.components) {
+          for (const option of component.options) {
+            for (const stem of [
+              join(root, ...option.file.split("/")),
+              join(root, ...mix.quants_dir.split("/"), ...option.file.split("/")),
+            ]) {
+              for (const suffix of ["", ".part", ".part.meta"]) {
+                if (!existsSync(`${stem}${suffix}`)) continue;
+                await rm(`${stem}${suffix}`, { force: true }).catch(() => {});
+                removed = true;
+              }
+            }
+          }
+        }
+      }
       return removed;
     }
     const match = rglobMatcher(this.variantGlobs(variantId));

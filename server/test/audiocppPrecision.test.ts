@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { AudioCppModel, catalogById } from "../src/models/audiocpp.js";
 import type { ModelSpec } from "../src/models/audiocpp.js";
+import { parseMix } from "../src/models/mix.js";
 
 let root: string;
 
@@ -80,6 +81,31 @@ function spec(): ModelSpec {
 
 function model(): AudioCppModel {
   return new AudioCppModel(spec(), join(root, "unused"), null, root);
+}
+
+/** The same package with a per-part precision, shaped like MiniMax's. */
+function mixSpec(): ModelSpec {
+  const mix = parseMix({
+    dir: "mix",
+    quants_dir: "mix/quants",
+    components: [
+      {
+        key: "lm",
+        base: "language_model_q4_0.gguf",
+        options: [
+          { id: "q4_0", label: "Q4_0", file: "language_model_q4_0.gguf" },
+          { id: "q8_0", label: "Q8_0", file: "language_model_q8_0.gguf" },
+        ],
+      },
+      {
+        key: "cond",
+        base: "condition_encoder.gguf",
+        options: [{ id: "f32", label: "F32", file: "condition_encoder.gguf" }],
+      },
+    ],
+  });
+  if (!mix) throw new Error("mix spec did not parse");
+  return { ...spec(), mix };
 }
 
 async function materialize(dir: string, names: string[]): Promise<void> {
@@ -175,6 +201,41 @@ describe("package precisions", () => {
     expect(await m.hasPartialFor("q4_0")).toBe(false);
     expect(await m.removePartial("q8_0")).toBeGreaterThan(0);
     expect(existsSync(part)).toBe(false);
+  });
+
+  it("takes the per-part files and the assembled mix when everything goes", async () => {
+    // The mix holds a hard link of every part, and a part downloaded on its own
+    // sits at the package root under a name no precision folder lists. Deleting
+    // only the precision folders therefore freed nothing: the bytes survived
+    // through `mix\` (measured in this project: 38 GB left after "delete all").
+    const m = new AudioCppModel(mixSpec(), join(root, "unused"), null, root);
+    const dir = m.weightsDir();
+    await materialize(dir, CANON);
+    await materialize(dir, ["language_model_q8_0.gguf"]);
+    await materialize(join(dir, "mix"), [
+      "language_model_q4_0.gguf",
+      "condition_encoder.gguf",
+      "config.json",
+    ]);
+
+    expect(await m.removeWeightFiles(null)).toBe(true);
+    expect(existsSync(join(dir, "mix"))).toBe(false);
+    expect(existsSync(join(dir, "language_model_q8_0.gguf"))).toBe(false);
+    expect(existsSync(join(dir, "language_model_q4_0.gguf"))).toBe(false);
+    // The folder itself may stay; nothing that holds bytes may.
+    expect(existsSync(join(dir, "transformer_q4_0.gguf"))).toBe(false);
+  });
+
+  it("keeps the other precision's files when only one is deleted", async () => {
+    const m = new AudioCppModel(mixSpec(), join(root, "unused"), null, root);
+    const dir = m.weightsDir();
+    await materialize(dir, ["language_model_q8_0.gguf"]);
+    await materialize(join(dir, "mix"), ["language_model_q4_0.gguf"]);
+
+    await m.removeWeightFiles("q8_0");
+    // A per-variant delete must not sweep the parts the mix may still need.
+    expect(existsSync(join(dir, "language_model_q8_0.gguf"))).toBe(true);
+    expect(existsSync(join(dir, "mix"))).toBe(true);
   });
 });
 
