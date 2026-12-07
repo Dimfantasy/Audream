@@ -1324,11 +1324,13 @@ export function MusicRequestForm({
           </div>
           {autoMode && settings.autoDuration ? (
             <p className="text-muted-foreground text-xs leading-relaxed">
-              {scoreEngine
-                ? "The model decides: it writes the score and sings all of it, so the length follows the words and the styles. The finished take can be any length up to six minutes."
-                : autoMode === "estimate"
-                  ? "The model decides from the words: it is given a length budget estimated from the lyrics — a few seconds per line, plus an intro and an outro — so a longer lyric makes a longer take. An instrumental is asked for the model's own instrumental length, shown beside the toggle."
-                  : "The model decides: its planner sets the length from the words and the styles, so there is no number to pick here."}
+              {autoInstrumentalS !== null
+                ? "An instrumental is asked for this length outright — the model's own instrumental default, shown beside the switch. Lyrics still decide their own length; switch to Fixed to pick another number."
+                : scoreEngine
+                  ? "The model decides: it writes the score and sings all of it, so the length follows the words and the styles. The finished take can be any length up to six minutes."
+                  : autoMode === "estimate"
+                    ? "The model decides from the words: it is given a length budget estimated from the lyrics — a few seconds per line, plus an intro and an outro — so a longer lyric makes a longer take. An instrumental is asked for the model's own instrumental length, shown beside the toggle."
+                    : "The model decides: its planner sets the length from the words and the styles, so there is no number to pick here."}
             </p>
           ) : (
             <Slider

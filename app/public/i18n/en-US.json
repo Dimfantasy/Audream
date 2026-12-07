@@ -16,6 +16,7 @@
   "-left-[5px]": "-left-[5px]",
   "-right-[5px]": "-right-[5px]",
   "-rotate-90": "-rotate-90",
+  "An instrumental is asked for this length outright — the model's own instrumental default, shown beside the switch. Lyrics still decide their own length; switch to Fixed to pick another number.": "An instrumental is asked for this length outright — the model's own instrumental default, shown beside the switch. Lyrics still decide their own length; switch to Fixed to pick another number.",
   "Could not clear the cache": "Could not clear the cache",
   "The engine stopped answering": "The engine stopped answering",
   "The model decides from the words: it is given a length budget estimated from the lyrics — a few seconds per line, plus an intro and an outro — so a longer lyric makes a longer take. An instrumental is asked for the model's own instrumental length, shown beside the toggle.": "The model decides from the words: it is given a length budget estimated from the lyrics — a few seconds per line, plus an intro and an outro — so a longer lyric makes a longer take. An instrumental is asked for the model's own instrumental length, shown beside the toggle.",

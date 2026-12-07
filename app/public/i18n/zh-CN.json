@@ -16,6 +16,7 @@
   "-left-[5px]": "-left-[5px]",
   "-right-[5px]": "-right-[5px]",
   "-rotate-90": "-rotate-90",
+  "An instrumental is asked for this length outright — the model's own instrumental default, shown beside the switch. Lyrics still decide their own length; switch to Fixed to pick another number.": "纯音乐直接按这个长度去生成——用的是模型自带的器乐默认值，就显示在开关旁边。有歌词时仍按词定长度；想自己指定就切到「固定」。",
   "Could not clear the cache": "无法清除缓存",
   "The engine stopped answering": "引擎没有响应",
   "The model decides from the words: it is given a length budget estimated from the lyrics — a few seconds per line, plus an intro and an outro — so a longer lyric makes a longer take. An instrumental is asked for the model's own instrumental length, shown beside the toggle.": "模型按词定长度：它会拿到一个按歌词估出的预算——每行几秒，加上前奏和尾奏——所以词越长、成品越长。纯音乐则直接按模型自带的器乐时长来，秒数显示在开关旁边。",
