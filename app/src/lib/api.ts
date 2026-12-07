@@ -1898,6 +1898,31 @@ export interface InstalledVersion {
   bytes: number;
 }
 
+/** An installer still sitting under `data/updates` for a version already on
+ *  disk — what 设置 → 常规 → 清除缓存 can reclaim. */
+export interface InstallerLeftover {
+  version: string;
+  bytes: number;
+}
+
+/** What that button would remove: the waveform/preview caches, and the
+ *  installers of versions this build already has. */
+export interface CacheUsage {
+  cache_bytes: number;
+  cache_files: number;
+  installers: InstallerLeftover[];
+  installer_bytes: number;
+  total_bytes: number;
+  /** Folders kept on purpose (a newer version, a transfer still running). */
+  kept: string[];
+}
+
+export interface CacheClearResult {
+  freed_bytes: number;
+  files: number;
+  kept: string[];
+}
+
 /** What the daily update check knows. See Settings → Updates. */
 export interface UpdateStatus {
   /** False when the check is off, unconfigured, or AUDREAM_UPDATE_CHECK=0. */
@@ -2807,6 +2832,10 @@ export interface AudreamApi {
   listInstalledVersions(): Promise<{ versions: InstalledVersion[]; install_root: boolean }>;
   /** Put one of them back and restart. */
   rollbackUpdate(stamp: string): Promise<{ started: boolean; script: string | null }>;
+  /** What 清除缓存 would free, before it frees it. */
+  getCacheUsage(): Promise<CacheUsage>;
+  /** Delete the caches and the finished installers; answer what went. */
+  clearCache(): Promise<CacheClearResult>;
   listProfiles(): Promise<ProfileList>;
   /** Creates without switching — making a library and opening it are separate
    *  decisions. */
@@ -3704,6 +3733,10 @@ export const httpApi: AudreamApi = {
       method: "POST",
       body: JSON.stringify({ stamp }),
     }),
+
+  getCacheUsage: () => request<CacheUsage>("/api/cache"),
+
+  clearCache: () => request<CacheClearResult>("/api/cache/clear", { method: "POST" }),
 
   listProfiles: () => request<ProfileList>("/api/profiles"),
 

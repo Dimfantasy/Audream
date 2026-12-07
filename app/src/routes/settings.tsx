@@ -51,12 +51,15 @@ import { useOutputStore } from "@/lib/audio-output";
 import { applyLanguage, useUiPrefs } from "@/lib/ui-prefs";
 import {
   useAudioCppRuntime,
+  useCacheUsage,
+  useClearCache,
   useHealth,
   useLlmStatus,
   useMcpStatus,
   useSettings,
   useUpdateStatus,
 } from "@/lib/queries";
+import { formatBytes } from "@/lib/format";
 import type { Settings } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -600,6 +603,10 @@ function StorageGroup({ settings }: { settings: Settings }) {
     runtime?.models_dir_default ?? `${settings.data_dir}${sep}models${sep}audiocpp`;
   const [weightsDir, setWeightsDir] = useDraft(settings.audiocpp_models_dir);
   const [weightsPicking, setWeightsPicking] = useState(false);
+  // Sizes only, read once: the row says how much there is to clear before the
+  // button is pressed, so the choice is made with the number in view.
+  const { data: cache } = useCacheUsage();
+  const clearCache = useClearCache();
 
   function saveSounds(next: string) {
     if (next === settings.sounds_dir) return;
@@ -726,6 +733,27 @@ function StorageGroup({ settings }: { settings: Settings }) {
           下载的模型权重放哪。空着就用 Audream 自己的目录；填你在别的 audio.cpp 里那个 models 目录，两个程序共用同一份下载。
         </p>
       </SettingRow>
+
+      <SettingRow
+        id="clear-cache"
+        control={
+          <div className="flex items-center gap-2">
+            {cache && cache.total_bytes > 0 ? (
+              <span className="readout text-muted-foreground">{formatBytes(cache.total_bytes)}</span>
+            ) : null}
+            <ConfirmAction
+              label="清除缓存"
+              title="清除缓存？"
+              description="删除波形与试听缓存，以及已经装完的更新包。波形会在下次用到时重新测量；作品、模型和设置都不会动。"
+              confirmLabel="清除"
+              disabled={clearCache.isPending || !cache || cache.total_bytes === 0}
+              onConfirm={() =>
+                clearCache.mutate(undefined, { onSuccess: () => toast.success("缓存已清空") })
+              }
+            />
+          </div>
+        }
+      />
     </SettingsGroup>
   );
 }

@@ -255,6 +255,13 @@ export const SETTINGS: SettingMeta[] = [
     description: "Shared by every profile, and the largest thing here. Point it at your own audio.cpp folder to share one set of downloads.",
     keywords: ["path", "disk", "size", "audio.cpp", "models folder"],
   },
+  {
+    id: "clear-cache",
+    group: "storage",
+    label: "清除缓存",
+    description: "波形和试听的缓存随时可以重建；已经装完的更新包也在这里清掉。作品、模型和设置都不动。",
+    keywords: ["cache", "disk", "space", "waveform", "installer", "缓存", "清理", "空间"],
+  },
   // Interface
   {
     id: "language",

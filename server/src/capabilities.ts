@@ -275,6 +275,10 @@ export const UNGUARDED_ROUTES: readonly string[] = [
   "DELETE /api/sessions/:session_id",
   "GET /api/settings",
   "PATCH /api/settings",
+  // Clearing the waveform/preview caches and finished installers: files in this
+  // data directory, like deleting a take, so no host access is implied.
+  "GET /api/cache",
+  "POST /api/cache/clear",
   "POST /api/speak",
   "POST /api/speak/stream",
   "GET /api/sounds",

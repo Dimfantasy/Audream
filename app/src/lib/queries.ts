@@ -82,6 +82,8 @@ import {
   type SoundsPage,
   type SpeakRequest,
   type StemSelection,
+  type CacheClearResult,
+  type CacheUsage,
   type ConvertRequest,
   type TagCount,
   type Voice,
@@ -95,6 +97,7 @@ export const qk = {
   health: ["health"] as const,
   update: ["update"] as const,
   updateVersions: ["update", "versions"] as const,
+  cache: ["cache"] as const,
   jobs: ["jobs"] as const,
   models: ["models"] as const,
   audiocppCatalog: ["audiocpp-catalog"] as const,
@@ -244,6 +247,20 @@ export function useRollbackUpdate() {
     mutationFn: (stamp) => api.rollbackUpdate(stamp),
     onError: fail("Could not start the rollback"),
     onSuccess: () => void qc.invalidateQueries({ queryKey: qk.updateVersions }),
+  });
+}
+
+/** Sizes only — the row shows how much 清除缓存 would free before it is pressed. */
+export function useCacheUsage(): UseQueryResult<CacheUsage> {
+  return useQuery({ queryKey: qk.cache, queryFn: () => api.getCacheUsage(), retry: false });
+}
+
+export function useClearCache() {
+  const qc = useQueryClient();
+  return useMutation<CacheClearResult, Error, void>({
+    mutationFn: () => api.clearCache(),
+    onError: fail("Could not clear the cache"),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: qk.cache }),
   });
 }
 

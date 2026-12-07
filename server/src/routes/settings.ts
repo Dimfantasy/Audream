@@ -10,6 +10,7 @@ import { CHANGELOG_SHOWN, readChangelog } from "../changelog.js";
 import { envVar } from "../env.js";
 
 import { logKeepDays } from "../logging.js";
+import { cacheUsage, clearCache } from "../maintenance.js";
 import { settingsPatchSchema } from "../schemas.js";
 import type { AudreamService } from "../service.js";
 import { HttpError, intQuery } from "./helpers.js";
@@ -104,4 +105,12 @@ export function registerSettings(app: FastifyInstance, svc: AudreamService): voi
       file: basename(envVar("AUDREAM_LOG_FILE") ?? "audream.log"),
     };
   });
+
+  /** What 清除缓存 would remove, before it removes anything: the waveform and
+   *  preview caches, and the installers of versions already on disk. */
+  app.get("/api/cache", async () => cacheUsage(svc.config.paths));
+
+  /** Do it. Only what `cacheUsage` reported as removable is touched — an
+   *  installer for a newer version, or a half-finished download, stays. */
+  app.post("/api/cache/clear", async () => clearCache(svc.config.paths));
 }

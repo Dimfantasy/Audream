@@ -4230,6 +4230,17 @@ export const mockApi: AudreamApi = {
     return { started: false, script: null };
   },
 
+  async getCacheUsage() {
+    await wait(60);
+    // The demo library has no cache directory to measure.
+    return { cache_bytes: 0, cache_files: 0, installers: [], installer_bytes: 0, total_bytes: 0, kept: [] };
+  },
+
+  async clearCache() {
+    await wait(150);
+    return { freed_bytes: 0, files: 0, kept: [] };
+  },
+
   async updateSettings(patch: SettingsPatch) {
     await wait(160);
     // Write-only keys are stripped and turned into their `*_set` booleans, the
