@@ -20,6 +20,7 @@ to follow [Semantic Versioning](https://semver.org/).
 - **The model list has one source.** The installer's seed is the only copy the app reads; a build now fails if the mirror in `patches` has drifted from it, instead of the two quietly disagreeing.
 - **The upgrade check compares the model list field by field**, not just the ids, so "same id, different entry" no longer passes.
 - **Every PowerShell script is checked for its encoding at build time** — non-ASCII text without a BOM breaks 5.1's parser.
+- **A held note in the score preview no longer gets cut off.** The piano sprite keeps six seconds per note instead of three, so a whole note at a slow tempo rings out instead of stopping mid-decay; the file doubles in size.
 
 ## [0.6.8] - 2026-12-06
 

@@ -296,7 +296,7 @@ function schedulePiano(aud: Audition, notes: ScoreNote[]) {
     // amount of music the playhead has already passed.
     const skip = Math.max(0, from - note.at);
     const left = Math.min(note.dur - skip, pick.dur / rate - skip);
-    // Nothing usable left of a three-second sample.
+    // Nothing usable left of a six-second sample.
     if (left <= 0.03) continue;
     const startAt = startedAt + Math.max(0, note.at - from);
     const stopAt = startAt + left;

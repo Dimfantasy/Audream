@@ -4,152 +4,152 @@
   {
    "midi": 21,
    "offset": 0,
-   "dur": 3
+   "dur": 6
   },
   {
    "midi": 24,
-   "offset": 3,
-   "dur": 3
+   "offset": 6,
+   "dur": 6
   },
   {
    "midi": 27,
-   "offset": 6,
-   "dur": 3
+   "offset": 12,
+   "dur": 6
   },
   {
    "midi": 30,
-   "offset": 9,
-   "dur": 3
+   "offset": 18,
+   "dur": 6
   },
   {
    "midi": 33,
-   "offset": 12,
-   "dur": 3
+   "offset": 24,
+   "dur": 6
   },
   {
    "midi": 36,
-   "offset": 15,
-   "dur": 3
+   "offset": 30,
+   "dur": 6
   },
   {
    "midi": 39,
-   "offset": 18,
-   "dur": 3
+   "offset": 36,
+   "dur": 6
   },
   {
    "midi": 42,
-   "offset": 21,
-   "dur": 3
+   "offset": 42,
+   "dur": 6
   },
   {
    "midi": 45,
-   "offset": 24,
-   "dur": 3
+   "offset": 48,
+   "dur": 6
   },
   {
    "midi": 48,
-   "offset": 27,
-   "dur": 3
+   "offset": 54,
+   "dur": 6
   },
   {
    "midi": 51,
-   "offset": 30,
-   "dur": 3
+   "offset": 60,
+   "dur": 6
   },
   {
    "midi": 54,
-   "offset": 33,
-   "dur": 3
+   "offset": 66,
+   "dur": 6
   },
   {
    "midi": 57,
-   "offset": 36,
-   "dur": 3
+   "offset": 72,
+   "dur": 6
   },
   {
    "midi": 60,
-   "offset": 39,
-   "dur": 3
+   "offset": 78,
+   "dur": 6
   },
   {
    "midi": 63,
-   "offset": 42,
-   "dur": 3
+   "offset": 84,
+   "dur": 6
   },
   {
    "midi": 66,
-   "offset": 45,
-   "dur": 3
+   "offset": 90,
+   "dur": 6
   },
   {
    "midi": 69,
-   "offset": 48,
-   "dur": 3
+   "offset": 96,
+   "dur": 6
   },
   {
    "midi": 72,
-   "offset": 51,
-   "dur": 3
+   "offset": 102,
+   "dur": 6
   },
   {
    "midi": 75,
-   "offset": 54,
-   "dur": 3
+   "offset": 108,
+   "dur": 6
   },
   {
    "midi": 78,
-   "offset": 57,
-   "dur": 3
+   "offset": 114,
+   "dur": 6
   },
   {
    "midi": 81,
-   "offset": 60,
-   "dur": 3
+   "offset": 120,
+   "dur": 6
   },
   {
    "midi": 84,
-   "offset": 63,
-   "dur": 3
+   "offset": 126,
+   "dur": 6
   },
   {
    "midi": 87,
-   "offset": 66,
-   "dur": 3
+   "offset": 132,
+   "dur": 6
   },
   {
    "midi": 90,
-   "offset": 69,
-   "dur": 3
+   "offset": 138,
+   "dur": 6
   },
   {
    "midi": 93,
-   "offset": 72,
-   "dur": 3
+   "offset": 144,
+   "dur": 6
   },
   {
    "midi": 96,
-   "offset": 75,
-   "dur": 3
+   "offset": 150,
+   "dur": 6
   },
   {
    "midi": 99,
-   "offset": 78,
-   "dur": 3
+   "offset": 156,
+   "dur": 6
   },
   {
    "midi": 102,
-   "offset": 81,
-   "dur": 3
+   "offset": 162,
+   "dur": 6
   },
   {
    "midi": 105,
-   "offset": 84,
-   "dur": 3
+   "offset": 168,
+   "dur": 6
   },
   {
    "midi": 108,
-   "offset": 87,
-   "dur": 3
+   "offset": 174,
+   "dur": 6
   }
  ]
 }
