@@ -6,6 +6,8 @@ to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.9] - 2026-12-07
+
 ### Added
 - **A package model can run a mix of precisions, one part at a time.** MiniMax Music 3's language model, flow transformer and rhythm decoder each take their own quantisation; the parts are hard-linked into the folder the loader opens, so switching costs no extra disk and no part is downloaded twice.
 - **yue2.cpp's weight package can be deleted.** It sits outside the model's own weights, so the delete action never reached it and 7 GB had no way out.
@@ -517,7 +519,8 @@ Initial public release, MIT-licensed. Everything below is new.
   `SOUNDBOX_ALLOWED_HOSTS`), and requires JSON or an `X-Soundbox` header on
   mutating API requests.
 
-[Unreleased]: https://github.com/Dimfantasy/Audream/compare/v0.6.8...HEAD
+[Unreleased]: https://github.com/Dimfantasy/Audream/compare/v0.6.9...HEAD
+[0.6.9]: https://github.com/Dimfantasy/Audream/compare/v0.6.8...v0.6.9
 [0.6.8]: https://github.com/Dimfantasy/Audream/compare/v0.6.7...v0.6.8
 [0.6.8]: https://github.com/Dimfantasy/Audream/compare/v0.6.7...v0.6.8
 [0.6.7]: https://github.com/Dimfantasy/Audream/compare/v0.6.6...v0.6.7
