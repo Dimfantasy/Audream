@@ -63,7 +63,7 @@ import {
   type EditSpec,
 } from "./models/audiocpp.js";
 import { effectiveDownloadSource } from "./models/hubSource.js";
-import { estimateSongLength } from "./models/autoDuration.js";
+import { autoTargetDuration } from "./models/autoDuration.js";
 import {
   blankVocalVoice,
   draftNativeScore,
@@ -1654,30 +1654,37 @@ export class AudreamService {
 
     // How long the piece is. Three answers, in order of authority:
     //   - the caller states it (the normal case);
+    //   - an instrumental has a length of its own. Neither estimator has
+    //     anything to work with when there are no words — ACE-Step planned a
+    //     nine-second phrase, MiniMax fell back to 20 s — so a family that
+    //     names one is asked for it outright (see `instrumental_default_s`);
     //   - the family plans it. ACE-Step's length option documents "non-positive
-    //     lets the planner choose", so the request simply carries none and the
-    //     adapter leaves the field out (see `autoDuration` in genBody);
+    //     lets the planner choose", so the request simply carries none;
     //   - the words imply it. MiniMax Music 3 needs a positive budget and has
     //     no auto mode, so the estimate in models/autoDuration.ts supplies one.
     // An edit always carries a target of its own, so auto does not apply there.
     const autoDuration =
       !req.edit && Boolean(req.auto_duration) && info.auto_duration !== null;
-    const targetDurationS =
-      autoDuration && info.auto_duration === "estimate"
-        ? estimateSongLength({
-            lyrics: info.supports.lyrics ? req.lyrics : null,
-            fallbackS: info.defaults.duration_s ?? req.duration_s,
-            maxS: info.max_duration_s,
-          })
-        : req.duration_s;
+    const autoSeconds = autoTargetDuration({
+      auto: autoDuration,
+      mode: info.auto_duration ?? null,
+      instrumentalDefaultS: info.instrumental_default_s,
+      lyrics: info.supports.lyrics ? req.lyrics : null,
+      fallbackS: info.defaults.duration_s ?? req.duration_s,
+      maxS: info.max_duration_s,
+    });
+    const targetDurationS = autoSeconds ?? req.duration_s;
     if (autoDuration) {
       // One line, because "why is this take a different length than I asked
       // for" is a question the log should answer without a debugger.
+      const noWords = !(req.lyrics ?? "").trim();
       log.info(
         `${info.id}: auto length — ` +
-          (info.auto_duration === "estimate"
-            ? `budget ${targetDurationS}s, estimated from ${req.lyrics?.trim() ? "the lyrics" : "the model default (no lyrics)"}`
-            : "none sent, the model plans it"),
+          (autoSeconds === null
+            ? "none sent, the model plans it"
+            : `budget ${autoSeconds}s, ${
+                noWords ? "the instrumental default (no lyrics)" : "estimated from the lyrics"
+              }`),
       );
     }
 
@@ -1807,7 +1814,7 @@ export class AudreamService {
               // "engine" reading reaches the adapter — the "estimate" one
               // has already become a number above, because the family in
               // question requires one.
-              autoDuration: autoDuration && info.auto_duration === "engine",
+              autoDuration: autoDuration && autoSeconds === null && info.auto_duration === "engine",
               abcTemperature: nativeRun ? req.abc_temperature : null,
               melodySeed: nativeRun ? req.melody_seed : null,
               // The chord plan only means something to a stage that writes a

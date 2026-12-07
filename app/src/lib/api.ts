@@ -369,6 +369,9 @@ export interface Model {
    *                lyrics before rendering.
    */
   auto_duration?: "engine" | "estimate" | null;
+  /** Seconds "auto" asks for on a piece with no lyrics; absent when the family
+   *  plans the length itself (a score engine) or has no auto mode. */
+  instrumental_default_s?: number | null;
   /** Our default pick for its task kind — see `ModelInfo.preferred` on the
    *  server. Absent from an older server, and false for a model we don't
    *  recommend as a starting point. */

@@ -98,3 +98,50 @@ function clamp(seconds: number, maxS: number): number {
   // never looks more precise than the estimate is.
   return Math.min(ceiling, Math.max(floor, Math.round(seconds * 2) / 2));
 }
+
+export interface AutoDurationInput {
+  /** The caller asked for "auto". */
+  auto: boolean;
+  /** The family's own way of doing it; null when the caller must state one. */
+  mode: "engine" | "estimate" | null;
+  /**
+   * What a piece with no lyrics should last, from the catalogue — see
+   * `ModelSpec.instrumental_default_s`. Absent on families where "auto" already
+   * means something for an instrumental (yue2.cpp plans a score, so its length
+   * follows the score).
+   */
+  instrumentalDefaultS?: number | null;
+  lyrics?: string | null;
+  /** The length to use when nothing else can supply one. */
+  fallbackS: number;
+  maxS: number;
+}
+
+/**
+ * The length an "auto" request should ask for, or null to leave the field out
+ * and let the engine plan.
+ *
+ * The rule that matters here is the instrumental one. Without lyrics there is
+ * nothing to estimate from, and the two families answered that question badly
+ * in opposite ways: ACE-Step, left to plan, returns a nine-second phrase; MiniMax,
+ * which must be given a positive frame budget, fell back to its 20-second
+ * default. Both read as "the render is broken" rather than "the piece is
+ * short", so a model that has an instrumental default is asked for it outright.
+ * With lyrics, nothing changes: the words still decide.
+ */
+export function autoTargetDuration({
+  auto,
+  mode,
+  instrumentalDefaultS,
+  lyrics,
+  fallbackS,
+  maxS,
+}: AutoDurationInput): number | null {
+  if (!auto || mode === null) return null;
+  const instrumental = !(lyrics ?? "").replace(SECTION_TAG, "").trim();
+  if (instrumental && typeof instrumentalDefaultS === "number" && instrumentalDefaultS > 0) {
+    return clamp(instrumentalDefaultS, maxS);
+  }
+  if (mode === "estimate") return estimateSongLength({ lyrics, fallbackS, maxS });
+  return null;
+}

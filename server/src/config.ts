@@ -819,6 +819,56 @@ export function refreshSeededEntries(modelsDir: string): void {
   }
 }
 
+/**
+ * Curated fields a build owns, merged into the copy a machine already has.
+ *
+ * `seedCustomCatalog` writes `custom.json` once, so a catalogue added to the
+ * installer never reaches an install that has started before — which is how
+ * `instrumental_default_s` would have shipped to nobody. The model editor
+ * cannot change these two, so taking them from the seed cannot overwrite a
+ * user's decision: they are curation, like the description above.
+ */
+function mergeSeedStructure(modelsDir: string, install: string | null): void {
+  if (!install) return;
+  const seedPath = join(install, "app", "server", "seed", "custom.json");
+  const target = join(modelsDir, "custom.json");
+  if (!existsSync(seedPath) || !existsSync(target)) return;
+
+  type Entry = { id?: string; auto_duration?: unknown; instrumental_default_s?: unknown };
+  let seed: { models?: Entry[] };
+  let catalog: { models?: Entry[] };
+  try {
+    seed = JSON.parse(readFileSync(seedPath, "utf-8")) as typeof seed;
+    catalog = JSON.parse(readFileSync(target, "utf-8")) as typeof catalog;
+  } catch {
+    return;
+  }
+
+  const wanted = new Map((seed.models ?? []).filter((m) => m.id).map((m) => [m.id!, m]));
+  let changed = false;
+  for (const entry of catalog.models ?? []) {
+    const source = entry.id ? wanted.get(entry.id) : undefined;
+    if (!source) continue;
+    for (const field of ["auto_duration", "instrumental_default_s"] as const) {
+      const next = source[field];
+      if (next === undefined || next === null) continue;
+      if (entry[field] === next) continue;
+      entry[field] = next;
+      changed = true;
+    }
+  }
+  if (!changed) return;
+  try {
+    writeFileSync(target, `${JSON.stringify(catalog, null, 2)}\n`, "utf-8");
+  } catch (exc) {
+    console.warn(
+      `seed catalog: could not merge curated fields into ${target} — ${
+        exc instanceof Error ? exc.message : String(exc)
+      }`,
+    );
+  }
+}
+
 export class Config {
   /**
    * Not `readonly`: switching profile replaces this in place.
@@ -848,6 +898,8 @@ export class Config {
     this.paths.ensure();
     seedCustomCatalog(this.paths.models);
     refreshSeededEntries(this.paths.models);
+    // The seed lives beside the program, not in the data directory.
+    mergeSeedStructure(this.paths.models, desktopInstallRoot());
     this.settings = this.loadSettings();
     // Settings live inside `paths`, so the first build cannot know about the
     // `sounds_dir` they carry. Rebuilding once they are loaded is what folds

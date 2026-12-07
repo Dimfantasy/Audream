@@ -431,6 +431,17 @@ export interface ModelSpec {
    * composer offers no Auto control.
    */
   auto_duration: "engine" | "estimate" | null;
+  /**
+   * What "auto" should ask for on a piece with **no lyrics**, from the
+   * catalogue. Null means there is no such number: either the family already
+   * plans a length for an instrumental (yue2.cpp composes a score first, so
+   * the score decides) or "auto" only exists for songs.
+   *
+   * Needed because "no words" is exactly the case where neither estimator has
+   * anything to go on: ACE-Step left to plan returns a nine-second phrase, and
+   * MiniMax fell back to its 20-second default. Both look like a broken render.
+   */
+  instrumental_default_s: number | null;
   /** Our pick for the default model of its task kind. See
    *  `ModelInfo.preferred`. Curation order can't carry this: the list is
    *  grouped by family, so a newly installed model can outrank the one that
@@ -549,6 +560,9 @@ interface RawEntry {
   cfg_option?: string;
   /** "engine" or "estimate" — see `ModelSpec.auto_duration`. */
   auto_duration?: "engine" | "estimate";
+  /** Seconds to ask for when an auto request has no lyrics — see
+   *  `ModelSpec.instrumental_default_s`. */
+  instrumental_default_s?: number;
   prompt_option?: string;
   native_engine?: "yue2";
   edit_routes?: Partial<Record<EditKind, string>>;
@@ -779,6 +793,12 @@ function readUseCases(raw: RawEntry["use_cases"]): string[] {
         : entry.native_engine === "yue2"
           ? "engine"
           : null,
+    // Only meaningful for a family that offers "auto" at all; a number on an
+    // entry without one is ignored rather than becoming a hidden default.
+    instrumental_default_s:
+      typeof entry.instrumental_default_s === "number" && entry.instrumental_default_s > 0
+        ? entry.instrumental_default_s
+        : null,
     prompt_option: entry.prompt_option ?? null,
     native_engine: entry.native_engine ?? null,
     native_only: (entry.native_engine ?? null) !== null,
@@ -1972,6 +1992,7 @@ export class AudioCppModel {
       native_only: this.spec.native_only,
       native_package: this.spec.native_engine === "yue2" ? nativePackageInfo() : undefined,
       auto_duration: this.spec.auto_duration,
+      instrumental_default_s: this.spec.instrumental_default_s,
       preferred: this.spec.preferred,
     };
   }

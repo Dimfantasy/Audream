@@ -422,6 +422,11 @@ export function MusicRequestForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only on entering an edit
   }, [edit, source?.id]);
   const vocal = canSing && !instrumental;
+  /** The length an auto instrumental is actually asked for, when the model
+   *  names one (ACE-Step 60 s, MiniMax 90 s — see `instrumental_default_s`).
+   *  Shown beside the Auto/Fixed toggle so "auto" is never a mystery number. */
+  const autoInstrumentalS =
+    model?.instrumental_default_s && !vocal && settings.autoDuration ? model.instrumental_default_s : null;
 
   const toggleInstrumental = (on: boolean) => {
     setInstrumental(on);
@@ -1301,15 +1306,19 @@ export function MusicRequestForm({
                 ))}
               </div>
             )}
-            {(!autoMode || !settings.autoDuration) && (
+            {(!autoMode || !settings.autoDuration || autoInstrumentalS !== null) && (
               <span className="text-muted-foreground font-(family-name:--font-log) text-xs tabular-nums">
                 {/* Seconds while short — the slider moves in halves and 0.5s
                     matters for an SFX-length clip — then m:ss, because a
                     music model's ceiling is minutes now and "300.0s" is a
-                    number you divide in your head. */}
-                {settings.duration < 60
-                  ? `${settings.duration.toFixed(1)}s`
-                  : formatDuration(settings.duration)}
+                    number you divide in your head. In auto mode on an
+                    instrumental this is the length the model will be asked
+                    for, not a number the user picked. */}
+                {autoInstrumentalS !== null && settings.autoDuration
+                  ? `${autoInstrumentalS}s`
+                  : settings.duration < 60
+                    ? `${settings.duration.toFixed(1)}s`
+                    : formatDuration(settings.duration)}
               </span>
             )}
           </div>
@@ -1318,7 +1327,7 @@ export function MusicRequestForm({
               {scoreEngine
                 ? "The model decides: it writes the score and sings all of it, so the length follows the words and the styles. The finished take can be any length up to six minutes."
                 : autoMode === "estimate"
-                  ? "The model decides from the words: it is given a length budget estimated from the lyrics — a few seconds per line, plus an intro and an outro — so a longer lyric makes a longer take. An instrumental falls back to the model's own default."
+                  ? "The model decides from the words: it is given a length budget estimated from the lyrics — a few seconds per line, plus an intro and an outro — so a longer lyric makes a longer take. An instrumental is asked for the model's own instrumental length, shown beside the toggle."
                   : "The model decides: its planner sets the length from the words and the styles, so there is no number to pick here."}
             </p>
           ) : (

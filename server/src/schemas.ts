@@ -438,6 +438,12 @@ export interface ModelInfo {
    */
   auto_duration?: "engine" | "estimate" | null;
   /**
+   * What "auto" asks for on a piece with no lyrics, in seconds — see
+   * `ModelSpec.instrumental_default_s`. Absent when the family plans its own
+   * length for an instrumental (yue2.cpp composes the score first).
+   */
+  instrumental_default_s?: number | null;
+  /**
    * Our pick for the default model of its task kind (`"preferred": true` in
    * custom.json). Catalogue order cannot express it: the list is grouped by
    * family, and a model installed later can sit above the one that actually
