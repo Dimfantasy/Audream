@@ -1,4 +1,4 @@
-# Audream: collect everything needed to tell why the desktop app shows a black
+﻿# Audream: collect everything needed to tell why the desktop app shows a black
 # window on a machine. Run it on that machine (scripts\audream-diag.cmd is the
 # double-click wrapper) and send the audream-diag.txt it writes.
 #
