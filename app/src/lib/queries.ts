@@ -188,7 +188,11 @@ export function useCheckForUpdate() {
   return useMutation<UpdateStatus, Error, void>({
     mutationFn: () => api.checkForUpdate(),
     onError: fail("Could not check for updates"),
-    onSuccess: (next) => qc.setQueryData(qk.update, next),
+    // Merge, do not replace: the check answers with the status fields only, and
+    // `changelog` (the version list) comes from the page's own GET. Replacing
+    // wiped it, so the list vanished from the moment you pressed the button.
+    onSuccess: (next) =>
+      qc.setQueryData(qk.update, (prev: UpdateStatus | undefined) => ({ ...(prev ?? {}), ...next })),
   });
 }
 

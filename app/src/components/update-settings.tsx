@@ -484,6 +484,12 @@ function Changelog({
   if (pendingNotes.length === 0 && history.length === 0) return null;
   const toggle = (version: string) =>
     setOpenVersion((current) => (current === version ? null : version));
+  // The available version is shown as its own row above; it is also in the
+  // history once the release's changelog has been fetched, so drop it there or
+  // the page lists 0.6.9 twice ("new" and dated).
+  const past = pendingVersion
+    ? history.filter((entry) => entry.version !== pendingVersion)
+    : history;
   return (
     <div className="space-y-1">
       <p className="text-muted-foreground text-xs font-medium">Changelog</p>
@@ -498,7 +504,7 @@ function Changelog({
             onToggle={() => toggle(pendingVersion ?? "")}
           />
         )}
-        {history.map((entry) => (
+        {past.map((entry) => (
           <VersionRow
             key={entry.version}
             version={entry.version}
