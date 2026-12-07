@@ -172,6 +172,51 @@ export interface ModelDefaults {
   cfg?: number | null;
 }
 
+/** One component of a package model and the quantisations it can run at. */
+export interface ModelMixOptionInfo {
+  id: string;
+  label: string;
+  size_bytes: number | null;
+}
+
+export interface ModelMixComponentInfo {
+  /** `lm` | `dit` | `depth` — what the save request names. */
+  key: string;
+  /** "Language model": the component's role, not its file name. */
+  label: string;
+  /** One sentence on what it decides. */
+  hint: string;
+  choice: string | null;
+  options: ModelMixOptionInfo[];
+}
+
+export interface ModelMixInfo {
+  dir: string;
+  /** Every component has a pick, so the mix runs instead of a whole precision. */
+  active: boolean;
+  /**
+   * Every component has bytes on disk, so the assembled mix can run. This, not
+   * a complete whole-package precision, is "downloaded" for a package model.
+   */
+  ready: boolean;
+  components: ModelMixComponentInfo[];
+}
+
+/** `GET /api/models/:id/mix`: the same, plus what is actually on disk. */
+export interface ModelMixState {
+  dir: string;
+  active: boolean;
+  components: (Omit<ModelMixComponentInfo, "options"> & {
+    options: (ModelMixOptionInfo & {
+      available: boolean;
+      own?: boolean;
+      /** Being fetched right now (server-side job, survives a page switch). */
+      active?: boolean;
+      progress?: number | null;
+    })[];
+  })[];
+}
+
 /** One quantisation of a model's weights — the chips on the model page. */
 export interface ModelVariantStatus {
   id: string;
@@ -296,6 +341,10 @@ export interface Model {
   /** Quantisations the repo publishes, smallest first — the chips read as the
    *  trade they describe. Absent or empty for a model with one file. */
   variants?: ModelVariantStatus[];
+  /** Per-component precision, for a package model whose parts can be mixed
+   *  (MiniMax Music 3). Absent everywhere else. Whether each option's bytes are
+   *  on disk comes from `getModelMix()`. */
+  mix?: ModelMixInfo;
   /** The engines this model can run on, when it has more than one. Absent
    *  means audio.cpp is the only one — see `ModelEngine`. */
   engines?: ModelEngine[];
@@ -2474,9 +2523,24 @@ export interface AudreamApi {
   /** 重连 a connected folder: re-read it, and say what is wrong when it is. */
   reconnectLocalModel(id: string): Promise<{ ok: boolean; detail: string }>;
   downloadModel(id: string, variant?: string): Promise<JobRef>;
+  /** Per-component precision of a package model (MiniMax Music 3), with which
+   *  options have bytes on disk. */
+  getModelMix(id: string): Promise<ModelMixState>;
+  /** Save the whole mix at once; `null` returns to the package precision. */
+  setModelMix(id: string, choice: Record<string, string> | null): Promise<Model>;
+  /** Fetch part quantisations on their own (no whole precision needed). */
+  /** Delete one part's own file; precision folders are untouched. */
+  deleteMixComponent(id: string, key: string, option: string): Promise<void>;
+  downloadMixComponent(
+    id: string,
+    files: { key: string; option: string }[],
+  ): Promise<JobRef>;
+  /** Delete one part's downloaded file; it becomes a download button again. */
   /** The weight package of a dedicated engine (yue2.cpp), with its running
    *  download when there is one. Not a model: it has no loader of its own. */
   getNativePackage(): Promise<NativePackage>;
+
+  deleteNativePackage(): Promise<void>;
   /** `urls` are direct links pasted through the user's own accelerator; the
    *  two file names are checked server-side. */
   downloadNativePackage(urls?: string[], backbone?: string): Promise<JobRef>;
@@ -3032,6 +3096,26 @@ export const httpApi: AudreamApi = {
       { method: "POST", body: "{}" },
     ),
 
+  getModelMix: (id) => request<ModelMixState>(`/api/models/${encodeURIComponent(id)}/mix`),
+
+  setModelMix: (id, choice) =>
+    request<Model>(`/api/models/${encodeURIComponent(id)}/mix`, {
+      method: "PUT",
+      body: JSON.stringify({ choice }),
+    }),
+
+  downloadMixComponent: (id, files) =>
+    request<JobRef>(`/api/models/${encodeURIComponent(id)}/mix/download`, {
+      method: "POST",
+      body: JSON.stringify({ files }),
+    }),
+
+  deleteMixComponent: (id, key, option) =>
+    request<void>(
+      `/api/models/${encodeURIComponent(id)}/mix?key=${encodeURIComponent(key)}&option=${encodeURIComponent(option)}`,
+      { method: "DELETE" },
+    ),
+
   downloadModel: (id, variant) =>
     request<JobRef>(`/api/models/${encodeURIComponent(id)}/download`, {
       method: "POST",
@@ -3060,6 +3144,10 @@ export const httpApi: AudreamApi = {
       method: "POST",
       body: JSON.stringify({ remove_partial: removePartial }),
     }),
+
+  /** Remove the native engine's weights (backbones + VAE); the binary stays. */
+  deleteNativePackage: () =>
+    request<void>("/api/models/yue2/native-package", { method: "DELETE" }),
 
   selfTestModel: (id) =>
     request<ModelSelfTest>(`/api/models/${encodeURIComponent(id)}/selftest`, { method: "POST" }),

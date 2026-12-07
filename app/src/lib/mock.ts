@@ -30,6 +30,7 @@ import type {
   ScoreDraftResponse,
   ScoreFromAudioRequest,
   Model,
+  ModelMixState,
   GenerateRequest,
   HealthStatus,
   UpdateStatus,
@@ -2798,6 +2799,30 @@ export const mockApi: AudreamApi = {
     ];
   },
 
+  async getModelMix(): Promise<ModelMixState> {
+    await wait(30);
+    // The mock has no package model, so the dialog never opens against it.
+    return { dir: "mix", active: false, components: [] };
+  },
+
+  async setModelMix(id): Promise<Model> {
+    await wait(30);
+    const all = await mockApi.listModels();
+    const model = all.find((m) => m.id === id);
+    if (!model) throw new Error(`No model ${id}`);
+    return model;
+  },
+
+  async deleteMixComponent(): Promise<void> {
+    await wait(20);
+  },
+
+  async downloadMixComponent(id, key): Promise<JobRef> {
+    await wait(30);
+    const job = newJob("download", { model: id, component: key });
+    return { job_id: job.id };
+  },
+
   async downloadModel(id): Promise<JobRef> {
     await wait(60);
     const job = newJob("download", { model: id });
@@ -2838,6 +2863,10 @@ export const mockApi: AudreamApi = {
 
   async abortNativePackageDownload() {
     await wait(20);
+  },
+
+  async deleteNativePackage() {
+    await wait(30);
   },
 
   async selfTestModel(id) {

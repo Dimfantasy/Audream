@@ -1917,6 +1917,63 @@
           ]
         }
       ],
+      "mix": {
+        "dir": "mix",
+        "quants_dir": "mix/quants",
+        "components": [
+          {
+            "key": "lm",
+            "label": "Language model",
+            "hint": "Decides what is sung: structure and melody. The engine's own notes say do not go below Q5 here — this is the half that quality lives in.",
+            "base": "language_model_q4_0.gguf",
+            "options": [
+              { "id": "q4_0", "label": "Q4_0", "file": "language_model_q4_0.gguf", "src": "language_model_q4_0.gguf", "size_bytes": 6006866496 },
+              { "id": "q8_0", "label": "Q8_0", "file": "language_model_q8_0.gguf", "src": "language_model_q8_0.gguf", "size_bytes": 9889350208 },
+              { "id": "bf16", "label": "BF16", "file": "language_model_bf16.gguf", "src": "language_model_bf16.gguf", "size_bytes": 17169013056 }
+            ]
+          },
+          {
+            "key": "dit",
+            "label": "Flow transformer",
+            "hint": "Decides timbre and detail. Measured here: BF16 against Q8 changes the waveform by 1.5% — a difference nobody hears, for 12% more time.",
+            "base": "transformer_q4_0.gguf",
+            "options": [
+              { "id": "q4_0", "label": "Q4_0", "file": "transformer_q4_0.gguf", "src": "transformer_q4_0.gguf", "size_bytes": 1396392768 },
+              { "id": "q8_0", "label": "Q8_0", "file": "transformer_q8_0.gguf", "src": "transformer_q8_0.gguf", "size_bytes": 2606842688 },
+              { "id": "bf16", "label": "BF16", "file": "transformer_bf16.gguf", "src": "transformer_bf16.gguf", "size_bytes": 9727687200 }
+            ]
+          },
+          {
+            "key": "depth",
+            "label": "Rhythm decoder",
+            "hint": "Turns the plan into the seven audio codebooks per frame: rhythm, groove, fine detail.",
+            "base": "rvq_depth_decoder_q8_0.gguf",
+            "options": [
+              { "id": "q8_0", "label": "Q8_0", "file": "rvq_depth_decoder_q8_0.gguf", "src": "rvq_depth_decoder_q8_0.gguf", "size_bytes": 714028960 },
+              { "id": "bf16", "label": "BF16", "file": "rvq_depth_decoder_bf16.gguf", "src": "rvq_depth_decoder_bf16.gguf", "size_bytes": 1292062336 }
+            ]
+          }
+,
+          {
+            "key": "cond",
+            "label": "Condition encoder",
+            "hint": "Turns the caption into the conditioning the flow transformer reads. One precision only — it is small, and the checkpoints ship F32.",
+            "base": "condition_encoder.gguf",
+            "options": [
+              { "id": "f32", "label": "F32", "file": "condition_encoder.gguf", "src": "condition_encoder.gguf", "size_bytes": 100678368 }
+            ]
+          },
+          {
+            "key": "vocoder",
+            "label": "Vocoder",
+            "hint": "The last stage: latent to 44.1 kHz stereo. One precision only, F32.",
+            "base": "vocoder.gguf",
+            "options": [
+              { "id": "f32", "label": "F32", "file": "vocoder.gguf", "src": "vocoder.gguf", "size_bytes": 216705376 }
+            ]
+          }
+        ]
+      },
       "license": {
         "name": "MiniMax-Music3 Community License",
         "commercial": "conditional",

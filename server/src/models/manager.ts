@@ -72,6 +72,8 @@ export class ModelManager {
   /** model id -> chosen quantisation, from Settings. Applied to the models
    *  built from now on and to the live instances, like `hfToken`. */
   variantSelection: Record<string, string> = {};
+  /** Per-component precision per model id, from Settings.model_mixes. */
+  modelMixes: Record<string, Record<string, string>> = {};
   /** Where audio.cpp packages are installed. Mutable because switching between
    *  managed and external is a settings change, not a restart. */
   audiocppRoot: string;
@@ -175,6 +177,7 @@ export class ModelManager {
         this.localLinks.get(spec.id) ?? null,
       );
       model.selectedVariant = this.variantSelection[spec.id] ?? null;
+      model.setMixChoice(this.modelMixes[spec.id] ?? {});
       try {
         if (await model.isDownloaded()) present.add(spec.id);
       } catch {
@@ -211,6 +214,7 @@ export class ModelManager {
       this.localLinks.get(entry.spec.id) ?? null,
     );
     model.selectedVariant = this.variantSelection[entry.spec.id] ?? null;
+    model.setMixChoice(this.modelMixes[entry.spec.id] ?? {});
     return model;
   }
 
@@ -380,6 +384,23 @@ export class ModelManager {
   }
 
   /**
+   * Per-component precision for package models (MiniMax Music 3), from
+   * Settings.model_mixes. Applies to live instances the same way the variant
+   * selection does: a resident model must be dropped, because its weights are
+   * the directory it was loaded from.
+   */
+  setModelMixes(mixes: Record<string, Record<string, string>>): void {
+    this.modelMixes = { ...mixes };
+    for (const [id, model] of this.instances) {
+      if (!(model instanceof AudioCppModel)) continue;
+      const before = JSON.stringify(model.mixChoiceOf());
+      model.setMixChoice(mixes[id] ?? {});
+      if (before === JSON.stringify(model.mixChoiceOf())) continue;
+      if (this._resident === id) void this.unloadInner(id);
+    }
+  }
+
+  /**
    * Rebuild the registry after Settings.enabled_audiocpp_models changes.
    *
    * Toggling a catalog model on or off takes effect immediately — no restart,
@@ -429,8 +450,7 @@ export class ModelManager {
 
   async download(
     modelId: string,
-    variant?: string | null,
-    progress?: ProgressFn,
+    variant?: string | null,    progress?: ProgressFn,
     signal?: AbortSignal,
   ): Promise<ModelInfo> {
     const model = this.get(modelId);
@@ -443,6 +463,22 @@ export class ModelManager {
     // profile from here on — not just the one that happened to download it.
     await this.adoptDownloaded();
     return await model.status();
+  }
+
+  /** One component's quantisation, for a model that can run a mix. */
+  async downloadMixComponent(
+    modelId: string,
+    key: string,
+    optionId: string,
+    progress?: ProgressFn,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const model = this.get(modelId);
+    if (!(model instanceof AudioCppModel)) {
+      throw new ModelError(`${model.describe().name} has no per-component precision.`);
+    }
+    await model.downloadComponent(key, optionId, progress, signal);
+    await this.adoptDownloaded();
   }
 
   /**

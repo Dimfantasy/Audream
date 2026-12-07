@@ -84,6 +84,12 @@ export function registerModels(app: FastifyInstance, svc: AudreamService): void 
     return reply.code(204).send();
   });
 
+  /** Delete the package's weights (backbones + VAE), keeping the engine binary. */
+  app.delete("/api/models/yue2/native-package", async (_request, reply) => {
+    await svc.deleteNativePackage();
+    return reply.code(204).send();
+  });
+
   /** The yue2.cpp engine itself: which build is on disk, and what the GitHub
    *  release offers. The installer already ships a Vulkan build, so this is
    *  the update path (and the CUDA build's only route in). */
@@ -137,6 +143,59 @@ export function registerModels(app: FastifyInstance, svc: AudreamService): void 
       if (exc instanceof ModelError) throw new HttpError(404, exc.message);
       throw exc;
     }
+  });
+
+  /**
+   * Per-component precision (MiniMax Music 3): which parts have bytes on disk,
+   * and which of them the mix currently uses.
+   */
+  app.get<IdParams>("/api/models/:model_id/mix", async (request) => {
+    try {
+      return await svc.modelMix(request.params.model_id);
+    } catch (exc) {
+      if (exc instanceof ModelError) throw new HttpError(404, exc.message);
+      throw exc;
+    }
+  });
+
+  /** Save the whole mix at once; `{ choice: null }` restores the package precision. */
+  app.put<IdParams>("/api/models/:model_id/mix", async (request) => {
+    const body = (request.body ?? {}) as { choice?: unknown };
+    try {
+      return await svc.setModelMix(request.params.model_id, body.choice ?? {});
+    } catch (exc) {
+      if (exc instanceof ModelError) throw new HttpError(400, exc.message);
+      throw exc;
+    }
+  });
+
+  /** Delete one part's own file, so its chip becomes a download again. */
+  app.delete<{ Params: { model_id: string }; Querystring: { key?: string; option?: string } }>(
+    "/api/models/:model_id/mix",
+    async (request) => {
+      const { key, option } = request.query;
+      if (!key || !option) throw new HttpError(400, "key and option are required");
+      try {
+        return await svc.deleteMixComponent(request.params.model_id, key, option);
+      } catch (exc) {
+        if (exc instanceof ModelError) throw new HttpError(400, exc.message);
+        throw exc;
+      }
+    },
+  );
+
+  /** Download part quantisations: one (`key`+`option`) or several (`files`). */
+  app.post<IdParams>("/api/models/:model_id/mix/download", async (request, reply) => {
+    const body = (request.body ?? {}) as {
+      key?: string;
+      option?: string;
+      files?: { key?: string; option?: string }[];
+    };
+    const targets = (body.files ?? (body.key && body.option ? [{ key: body.key, option: body.option }] : []))
+      .filter((t): t is { key: string; option: string } => Boolean(t.key && t.option));
+    if (!targets.length) throw new HttpError(400, "key+option, or files[], are required");
+    const job = svc.submitMixDownload(request.params.model_id, targets);
+    return reply.code(202).send({ job_id: job.id });
   });
 
   app.post<IdParams>("/api/models/:model_id/download", async (request, reply) => {

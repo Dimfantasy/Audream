@@ -105,6 +105,9 @@ export interface SettingsData {
    *  quantisations stores which file to run; absent means "the entry's
    *  default", falling back to the largest file on disk. */
   model_variants: Record<string, string>;
+  /** model id -> { component -> option id }: per-component precision for a
+   *  package model (MiniMax Music 3). Absent means the whole-package precision. */
+  model_mixes: Record<string, Record<string, string>>;
   /** Absolute path to the folder audio.cpp packages are installed under, or
    *  null for the managed default (`<base>/models/audiocpp`). Only meaningful
    *  in "external" mode — this is what lets Audream and a standalone
@@ -234,6 +237,7 @@ const DEFAULT_SETTINGS: SettingsData = {
   score_engine: "audiocpp" as ScoreEngine,
   weights_source: "modelscope",
   model_variants: {},
+  model_mixes: {},
   audiocpp_models_dir: null,
   local_model_dirs: {} ,
   lora_yue2: [],
@@ -287,10 +291,12 @@ export interface PublicSettings {
   weights_source: DownloadSource;
   /** model id -> variant id, as the user picked them. */
   model_variants: Record<string, string>;
+  /** model id -> { component -> option id }: per-component precision for a
+   *  package model (MiniMax Music 3). Absent means the whole-package precision. */
+  model_mixes: Record<string, Record<string, string>>;
   /** Always the path actually in force, resolved — never null — so the UI can
    *  show where weights land without repeating the default here. */
-  audiocpp_models_dir: string;
-  /** model id → the outside folder its weights are read from, as saved. Empty
+  audiocpp_models_dir: string;  /** model id → the outside folder its weights are read from, as saved. Empty
    *  for every model Audream downloaded itself. */
   local_model_dirs: Record<string, string>;
   /** The accelerator prefix in force, or "" when none is set. */
@@ -357,6 +363,7 @@ export class Settings {
   score_engine: ScoreEngine = DEFAULT_SETTINGS.score_engine;
   weights_source: DownloadSource = DEFAULT_SETTINGS.weights_source;
   model_variants: Record<string, string> = {};
+  model_mixes: Record<string, Record<string, string>> = {};
   audiocpp_models_dir: string | null = DEFAULT_SETTINGS.audiocpp_models_dir;
   local_model_dirs: Record<string, string> = {};
   lora_yue2: LoraMountSetting[] = [];
@@ -446,6 +453,9 @@ export class Settings {
       score_engine: this.score_engine,
       weights_source: this.weights_source,
       model_variants: { ...this.model_variants },
+      model_mixes: Object.fromEntries(
+        Object.entries(this.model_mixes).map(([id, mix]) => [id, { ...mix }]),
+      ),
       audiocpp_models_dir: this.effectiveAudiocppModelsDir(paths),
       local_model_dirs: { ...this.local_model_dirs },
       accelerator_prefix: this.accelerator_prefix,
@@ -530,6 +540,7 @@ export class Settings {
       score_engine: this.score_engine,
       weights_source: this.weights_source,
       model_variants: this.model_variants,
+      model_mixes: this.model_mixes,
       audiocpp_models_dir: this.audiocpp_models_dir,
       local_model_dirs: this.local_model_dirs,
       lora_yue2: this.lora_yue2.map((mount) => ({ ...mount })),

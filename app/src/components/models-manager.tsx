@@ -35,6 +35,9 @@ import {
 } from "@/lib/icons";
 
 import { LicenseChip } from "@/components/license-badge";
+import { ModelMixInline } from "@/components/model-mix-inline";
+import { ModelMixDeleteDialog } from "@/components/model-mix-delete";
+import { NativePackageDeleteDialog } from "@/components/native-package-delete";
 import { NativePackageRow } from "@/components/native-package-row";
 import { Yue2EngineRow } from "@/components/yue2-engine-row";
 import { UnverifiedTag } from "@/components/model-detail-panel";
@@ -126,6 +129,9 @@ interface Row {
  * user was trying to press 暂停 or 继续.
  */
 function hasWeights(row: Row): boolean {
+  // A package model's weights are its parts: every component having something
+  // on disk is a runnable model, even with no whole-package precision done.
+  if (row.model.mix?.ready === true) return true;
   const variants = row.model.variants ?? [];
   if (variants.length > 0) return variants.some((v) => v.on_disk);
   return (
@@ -368,6 +374,8 @@ function ModelList({
 }
 
 function ModelRow({ row, canDownload }: { row: Row; canDownload: boolean }) {
+  const [mixDeleteOpen, setMixDeleteOpen] = useState(false);
+  const [nativeDeleteOpen, setNativeDeleteOpen] = useState(false);
   const open = useModelDetailStore((s) => s.open);
   const setJob = useModelDetailStore((s) => s.setJob);
   const { save } = useSettingSave();
@@ -384,20 +392,29 @@ function ModelRow({ row, canDownload }: { row: Row; canDownload: boolean }) {
    *  largest quant that is. */
   const inUse = variants.find((v) => v.in_use) ?? (picked?.on_disk ? picked : null);
   const target = picked ?? inUse ?? variants[0] ?? null;
-  const anyOnDisk = variants.length
+  /**
+   * A package model's weights are its parts, not one quantisation: when every
+   * part has something on disk the server can assemble the mix and run it, so
+   * the row must read as installed even though no whole precision is complete.
+   */
+  const mixReady = model.mix?.ready === true;
+  const anyOnDisk = mixReady || (variants.length
     ? variants.some((v) => v.on_disk)
-    : ON_DISK.has(model.status);
-  const usable = variants.length ? inUse !== null : anyOnDisk;
+    : ON_DISK.has(model.status));
+  const usable = mixReady || (variants.length ? inUse !== null : anyOnDisk);
   /** A pick whose file is not here while another one is: the row offers to
    *  fetch it and says what it runs meanwhile. */
   const stale = picked !== null && !picked.on_disk && inUse !== null;
-  const paused = model.status === "incomplete";
   /** A paused transfer of *another* build, while one is installed: the model's
    *  status stays `installed` (it can still run), so the download queue is the
    *  only thing that knows the transfer was paused — without it the row went
-   *  back to saying "下载 Q8" and the 已暂停 line never appeared. */
+   *  back to saying "下载 Q8" and the 已暂停 line never appeared.
+   *
+   *  The queue is the only source: inferring "paused" from `incomplete` made a
+   *  cancelled transfer look like a paused one, and offered 继续下载 for a
+   *  download that no longer existed. */
   const pausedRow = useDownloadRow("model", model.id).settled;
-  const resume = (paused && !model.download_failure) || pausedRow?.status === "paused";
+  const resume = pausedRow?.status === "paused";
   /** A model with a dedicated engine has two weight sets, and the native one is
    *  what makes the model run on that engine — so the row names *that* one and
    *  offers it as its download, installed or not. Downloading the model and then
@@ -513,8 +530,25 @@ function ModelRow({ row, canDownload }: { row: Row; canDownload: boolean }) {
           </div>
 
           {nativePkg && <NativePackageRow pkg={nativePkg} compact nativeOnly={model.native_only} />}
+          {model.mix && <ModelMixInline modelId={model.id} />}
+          {model.mix && (
+            <ModelMixDeleteDialog
+              modelId={model.id}
+              modelName={model.name}
+              open={mixDeleteOpen}
+              onOpenChange={setMixDeleteOpen}
+            />
+          )}
+          {nativePkg && (
+            <NativePackageDeleteDialog
+              pkg={nativePkg}
+              open={nativeDeleteOpen}
+              onOpenChange={setNativeDeleteOpen}
+            />
+          )}
 
-          {variants.length > 0 && (            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          {variants.length > 0 && !model.mix && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
               {variants.map((variant) => (
                 <button
                   key={variant.id}
@@ -592,7 +626,7 @@ function ModelRow({ row, canDownload }: { row: Row; canDownload: boolean }) {
         </div>
         <div className="pointer-events-auto z-10 flex shrink-0 items-center gap-1.5">
           {canDownload &&
-            (nativePkg ? model.audio_weights_on_disk === true : anyOnDisk) &&
+            (nativePkg ? nativePkg.installed || model.audio_weights_on_disk === true : anyOnDisk) &&
             !downloading &&
             model.local_dir == null && (
             <Button
@@ -601,7 +635,13 @@ function ModelRow({ row, canDownload }: { row: Row; canDownload: boolean }) {
               className="text-muted-foreground hover:text-danger"
               aria-label={`移除 ${model.name} 的权重`}
               title="移除权重（会先确认）"
-              onClick={() => open(model.id, "delete")}
+              onClick={() =>
+                model.mix
+                  ? setMixDeleteOpen(true)
+                  : nativePkg
+                    ? setNativeDeleteOpen(true)
+                    : open(model.id, "delete")
+              }
             >
               <Trash2Icon />
             </Button>
@@ -1178,3 +1218,4 @@ function normalizePrefix(raw: string): string {
   const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   return withScheme.replace(/\/+$/, "") + "/";
 }
+

@@ -32,7 +32,7 @@
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, statSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 
 import { concatAudio, decodeWav, frameCount, resampleAudio, trimRange, type Audio } from "../audio/dsp.js";
@@ -395,11 +395,47 @@ export function nativePackageInfo(): NativePackageInfo | null {
   };
 }
 
-export interface NativePackageProgress {
-  (fraction: number, message?: string): void;
+/**
+ * Delete the native engine's weights: every backbone, the VAE and the two
+ * optional heads. The engine binary stays — it is the app's, not a download.
+ *
+ * Files are removed by name rather than emptying `modelDir`, because the folder
+ * can be pointed anywhere with `AUDREAM_YUE2_MODEL_DIR`; only what this module
+ * knows it wrote is touched. `.part` files go too, so a cancelled transfer does
+ * not leave gigabytes with no row to find them by.
+ */
+export async function removeNativePackage(): Promise<{ files: string[]; bytes: number }> {
+  const paths = nativeEnginePaths();
+  const removed: string[] = [];
+  let bytes = 0;
+  if (!paths) return { files: removed, bytes };
+  const names = [
+    ...NATIVE_BACKBONES.map((b) => b.file),
+    VAE_FILE,
+    TRANSCRIBER_FILE,
+    TOKENIZER_FILE,
+  ];
+  for (const name of names) {
+    for (const suffix of ["", ".part", ".part.meta"]) {
+      const file = join(paths.modelDir, `${name}${suffix}`);
+      const size = sizeOnDisk(file);
+      if (size === 0) continue;
+      try {
+        await rm(file, { force: true });
+        bytes += size;
+        if (suffix === "") removed.push(name);
+      } catch {
+        // Locked by a running engine: the rest still goes, and the caller
+        // reports what was actually removed rather than claiming success.
+      }
+    }
+  }
+  return { files: removed, bytes };
 }
 
-/**
+export interface NativePackageProgress {
+  (fraction: number, message?: string): void;
+}/**
  * Where the package is fetched from, best source first.
  *
  * Three places now hold the same two files: the origin on huggingface.co, its

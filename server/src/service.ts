@@ -72,6 +72,7 @@ import {
   nativeEnginePaths,
   nativePackageInfo,
   planNativeExtend,
+  removeNativePackage,
   spliceNativeExtend,
   stopNativeEngine,
   tokenizeAudio,
@@ -102,6 +103,7 @@ import { listGpus, pickGpu } from "./gpu.js";
 import { HistoryStore } from "./history.js";
 import { DOWNLOAD_FAILURES_FILE, DownloadFailureStore } from "./models/downloadFailures.js";
 import { ModelManager } from "./models/manager.js";
+import { cleanChoice } from "./models/mix.js";
 import { probeLocalDir, type LocalProbe } from "./models/localLinks.js";
 import * as audiocppBinary from "./models/audiocppBinary.js";
 import { DOWNLOAD_TARGET, downloadSnapshot, type DownloadsSnapshot } from "./downloads.js";
@@ -170,6 +172,7 @@ import type {
   ModelSelfTest,
   AudioCppCatalogEntry,
   ModelInfo,
+  ModelMixState,
   NativePackageInfo,
   EditKind,
   GenerateRequest,
@@ -510,6 +513,10 @@ export class AudreamService {
     );
     this.models.setDownloadSource(config.settings.weights_source);
     this.models.setVariantSelection(config.settings.model_variants);
+    this.models.setModelMixes(config.settings.model_mixes);
+    // Older builds saved a preset as only the components that have several
+    // precisions; filling the rest here keeps that from meaning "no mix".
+    void this.healModelMixes();
     // Synchronous up to the first await, so every model built after this (all
     // of them are lazy) already sees the connected folders.
     void this.models.setLocalLinks(config.settings.local_model_dirs);
@@ -709,11 +716,50 @@ export class AudreamService {
           model_variants: { ...this.config.settings.model_variants, [modelId]: variant },
         });
         this.models.setVariantSelection(this.config.settings.model_variants);
+        this.models.setModelMixes(this.config.settings.model_mixes);
       }
       return { model: modelId, variant: variant ?? null };
     };
 
     return this.jobs.submit("download", { model: modelId, variant: variant ?? null }, runner);
+  }
+
+  /** Delete one part's own downloaded file, leaving every precision folder alone. */
+  async deleteMixComponent(modelId: string, key: string, option: string): Promise<void> {
+    const model = this.models.get(modelId);
+    if (!(model instanceof AudioCppModel)) {
+      throw new ModelError(`${modelId} has no per-component precision.`);
+    }
+    if (this.models.resident === modelId) await this.models.unload(modelId);
+    const gone = await model.deleteComponentFile(key, option);
+    if (!gone) throw new ModelError(`没有找到 ${key} 的 ${option} 文件，可能已经被删掉了。`);
+    // A mix choice that pointed at the file is now incomplete; the render falls
+    // back to the package precision until the part is downloaded again.
+    void this.models.setModelMixes(this.config.settings.model_mixes);
+  }
+
+  /** One or more components' quantisations (MiniMax Music 3's inline list). */
+  submitMixDownload(modelId: string, targets: { key: string; option: string }[]): Job {
+    this.models.get(modelId); // validate id before queueing
+    // One job per file, not one job for the lot: the Downloads page lists jobs,
+    // and a batch that says "downloading" for four files at once tells the user
+    // nothing about what is queued behind what.
+    const jobs = targets.map((target) =>
+      this.jobs.submit("download", { model: modelId, key: target.key, option: target.option }, async (handle: JobHandle) => {
+        handle.phase("downloading", `正在下载 ${modelId} · ${target.key}`);
+        const report = reporter(handle, 0.0, 1.0, `正在下载 ${modelId} · ${target.key}`, "downloading");
+        const cancellable = Object.assign(
+          (fraction: number, message = ""): void => {
+            handle.checkCancelled();
+            report(fraction, message);
+          },
+          { handle },
+        );
+        await this.models.downloadMixComponent(modelId, target.key, target.option, cancellable);
+        return { model: modelId, key: target.key, option: target.option };
+      }),
+    );
+    return jobs[0]!;
   }
 
   /**
@@ -956,6 +1002,25 @@ export class AudreamService {
     for (const file of info.files) {
       await rm(join(info.dir, `${file.name}.part`), { force: true }).catch(() => {});
     }
+  }
+
+  /**
+   * Delete the native engine's weight package.
+   *
+   * The model row's trash only reaches audio.cpp weights, and a native-only
+   * entry has none — so 7 GB of yue2 weights had no delete path in the UI at
+   * all. This is the one that removes them, leaving the engine binary alone.
+   */
+  async deleteNativePackage(): Promise<{ files: string[]; bytes: number }> {
+    const active = this.jobs.findActive("download", DOWNLOAD_TARGET.nativePackage);
+    if (active !== null) {
+      this.jobs.cancel(active.id);
+      await this.waitForJobStop(active.id);
+    }
+    // The engine holds the GGUFs open while it runs, and Windows will not
+    // unlink them then.
+    stopNativeEngine();
+    return removeNativePackage();
   }
 
   /* ------------------------------------------------------------ downloads */
@@ -1270,6 +1335,94 @@ export class AudreamService {
     if (!changed) return;
     this.config.updateSettings({ model_variants: picks });
     this.models.setVariantSelection(picks);
+  }
+
+  /**
+   * Per-component precision for a package model (MiniMax Music 3).
+   *
+   * Read: what the dialog needs — every component, its options, and which of
+   * them have bytes on disk (a precision folder counts, so picking the
+   * already-installed Q8 everywhere costs no download).
+   *
+   * Write: the whole choice at once, `null` to go back to the whole-package
+   * precision. Saved in settings, so it survives a restart and the next render
+   * assembles `<package>/mix` from it.
+   */
+  async modelMix(modelId: string): Promise<ModelMixState> {
+    const model = this.models.get(modelId);
+    if (!(model instanceof AudioCppModel)) {
+      throw new ModelError(`${modelId} has no per-component precision.`);
+    }
+    const state = await model.mixState();
+    if (state === null) throw new ModelError(`${modelId} has no per-component precision.`);
+    // A part that is being fetched right now is server state, not dialog state:
+    // switching pages and coming back must still show "downloading 43%".
+    const job = this.jobs.findActive("download", modelId);
+    const component = job?.request?.key;
+    const option = job?.request?.option;
+    if (job && typeof component === "string" && typeof option === "string") {
+      for (const part of state.components) {
+        for (const candidate of part.options) {
+          if (part.key === component && candidate.id === option) {
+            candidate.active = true;
+            candidate.progress = job.progress;
+          }
+        }
+      }
+    }
+    return state;
+  }
+
+
+  async setModelMix(modelId: string, choice: unknown): Promise<ModelInfo> {
+    const model = this.models.get(modelId);
+    if (!(model instanceof AudioCppModel)) {
+      throw new ModelError(`${modelId} has no per-component precision.`);
+    }
+    const spec = model.spec.mix;
+    if (!spec) throw new ModelError(`${modelId} has no per-component precision.`);
+    const cleaned = cleanChoice(spec, choice);
+    /**
+     * A client that names only some parts must not switch the mix off: the
+     * components it left out are filled from what is on disk. An empty choice
+     * is the explicit "go back to the whole precision" and stays empty.
+     */
+    const full = Object.keys(cleaned).length > 0 ? await model.completeMixChoice(cleaned) : cleaned;
+    const mixes = { ...this.config.settings.model_mixes };
+    if (Object.keys(full).length === 0) delete mixes[modelId];
+    else mixes[modelId] = full;
+    this.config.updateSettings({ model_mixes: mixes });
+    this.models.setModelMixes(mixes);
+    return this.getModel(modelId);
+  }
+
+  /**
+   * Complete a saved per-part precision that is missing components.
+   *
+   * A preset on an older build wrote only the three components that have
+   * several precisions, so the saved choice had three of five keys and the mix
+   * quietly switched itself off — the model then read as "not installed" with
+   * every part on disk. Idempotent: a complete choice comes back unchanged.
+   */
+  private async healModelMixes(): Promise<void> {
+    const saved = this.config.settings.model_mixes;
+    if (Object.keys(saved).length === 0) return;
+    const next: Record<string, Record<string, string>> = {};
+    let changed = false;
+    for (const [id, choice] of Object.entries(saved)) {
+      let full = choice;
+      try {
+        const model = this.models.get(id);
+        if (model instanceof AudioCppModel) full = await model.completeMixChoice(choice);
+      } catch {
+        // The entry left the catalogue: keep whatever was saved.
+      }
+      next[id] = full;
+      if (Object.keys(full).length !== Object.keys(choice).length) changed = true;
+    }
+    if (!changed) return;
+    this.config.updateSettings({ model_mixes: next });
+    this.models.setModelMixes(next);
   }
 
   /**
@@ -5118,6 +5271,7 @@ export class AudreamService {
     }
     if ("model_variants" in patch) {
       this.models.setVariantSelection(this.config.settings.model_variants);
+      this.models.setModelMixes(this.config.settings.model_mixes);
     }
     if ("local_model_dirs" in patch) {
       await this.models.setLocalLinks(this.config.settings.local_model_dirs);
@@ -5395,6 +5549,7 @@ export class AudreamService {
     this.models.setHfToken(this.config.settings.effectiveHfToken());
     this.models.setDownloadSource(this.config.settings.weights_source);
     this.models.setVariantSelection(this.config.settings.model_variants);
+    this.models.setModelMixes(this.config.settings.model_mixes);
     await this.models.setAudiocppEnabled(this.config.settings.enabled_audiocpp_models);
     this.models.setAudiocppRoot(
       this.config.settings.effectiveAudiocppModelsDir(this.config.paths),

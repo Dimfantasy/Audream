@@ -37,6 +37,20 @@ import {
 } from "./audiocppRuntime.js";
 import { defaultDataDir, getConfig } from "../config.js";
 import {
+  allAvailable,
+  buildMixDir,
+  cleanChoice,
+  fillMissing,
+  isComplete,
+  parseMix,
+  planMix,
+  resolveComponent,
+  resolvedChoice,
+  type MixChoice,
+  type MixSources,
+  type MixSpec,
+} from "./mix.js";
+import {
   assertDiskSpace,
   DownloadError,
   downloadToFile,
@@ -232,6 +246,11 @@ export interface ModelSpec {
   /** The quantisations this model publishes, default first. Empty for an
    *  entry that names one file — `weights_glob` is then the whole answer. */
   variants: ModelVariant[];
+  /**
+   * Per-component precision, for a package model whose parts can be mixed
+   * (MiniMax Music 3). Null everywhere else.
+   */
+  mix: MixSpec | null;
   /**
    * Whether `--model` wants a single GGUF or the directory holding a whole
    * package.
@@ -723,6 +742,7 @@ function readUseCases(raw: RawEntry["use_cases"]): string[] {
           ? [...entry.weights_glob]
           : [entry.weights_glob],
     variants: readVariants(entry.variants),
+    mix: parseMix((entry as { mix?: unknown }).mix),
     weights_layout: entry.weights_layout ?? "file",
     weights_required: [...(entry.weights_required ?? [])],
     weights_root: entry.weights_root ?? null,
@@ -1297,6 +1317,13 @@ export class AudioCppModel {
    */
   selectedVariant: string | null = null;
 
+  /**
+   * Per-component precision, from Settings.model_mixes. Empty means "use the
+   * whole-package precision like any other entry"; complete means the model
+   * runs `<package>/mix`, assembled by `buildMix()`.
+   */
+  private mixChoice: MixChoice = {};
+
   /** Weights on this machine, driven by a local binary — see `ModelProvider`. */
   readonly provider = "local" as const;
 
@@ -1425,6 +1452,246 @@ export class AudioCppModel {
     });
   }
 
+  /**
+   * Per-component precision for a package model (MiniMax Music 3).
+   *
+   * The user picks one quantisation per component; this assembles
+   * `<package>/mix` out of hard links and hands that directory to the loader,
+   * which is the only way to express a mix when the canonical filenames are
+   * compiled into the binary. Nothing is copied, so switching is instant and
+   * the picked quantisations stay the single copy on disk.
+   */
+  mixDirPath(): string | null {
+    if (!this.spec.mix) return null;
+    return join(this.weightsDir(), ...this.spec.mix.dir.split("/"));
+  }
+
+  /**
+   * Fetch one component's quantisation on its own, into
+   * `<package>/mix/quants`, so a mix never has to download a whole precision
+   * for one part.
+   */
+  async downloadComponent(
+    key: string,
+    optionId: string,
+    progress?: ProgressFn,
+    _signal?: AbortSignal,
+  ): Promise<void> {
+    const spec = this.spec.mix;
+    if (!spec) throw new ModelError(`${this.spec.name} has no per-component precision.`);
+    const component = spec.components.find((c) => c.key === key);
+    const option = component?.options.find((o) => o.id === optionId);
+    if (!component || !option) {
+      throw new ModelError(`${this.spec.name} has no ${key} option '${optionId}'.`);
+    }
+    const variant: ModelVariant = {
+      id: `mix-${key}`,
+      label: `${component.label} ${option.label}`,
+      glob: "",
+      // Straight into the package root, under the part's real name: one place
+      // for every file, however it arrived.
+      dir: "",
+      files: [{ src: option.src, dst: option.file }],
+      size_bytes: option.size_bytes,
+    };
+    progress?.(0.02, `Fetching ${option.file}`);
+    await this.fetchWeights(progress, [option.src], variant);
+    progress?.(1.0, "Download complete");
+  }
+
+  /** Delete one component's own downloaded file (the `mix/quants` copy). */
+  async deleteComponentFile(key: string, optionId: string): Promise<boolean> {
+    const spec = this.spec.mix;
+    if (!spec) return false;
+    const component = spec.components.find((c) => c.key === key);
+    const option = component?.options.find((o) => o.id === optionId);
+    if (!component || !option) return false;
+    // Its own file in mix/quants, or the copy inside a precision folder (which
+    // is the same bytes under the canonical name). Either way one file goes;
+    // a precision that loses a part simply stops being complete.
+    const places = [
+      join(this.weightsDir(), ...option.file.split("/")),
+      join(this.weightsDir(), ...spec.quants_dir.split("/"), ...option.file.split("/")),
+      ...[...this.mixTierDirs().values()].map((dir) => join(dir, ...component.base.split("/"))),
+    ];
+    // The assembled mix holds a hard link of this file under the loader's
+    // canonical name. Deleting only the original would free nothing — the
+    // bytes are still reachable through `mix` — so that link goes too, and the
+    // next build re-links whatever precision is left (or refuses).
+    const mixDir = this.mixDirPath();
+    for (const file of places) {
+      try {
+        await rm(file, { force: true });
+        if (mixDir) {
+          await rm(join(mixDir, ...component.base.split("/")), { force: true }).catch(() => {});
+        }
+        return true;
+      } catch {
+        // Try the next place this part can live.
+      }
+    }
+    return false;
+  }
+
+
+  /** Set the mix from a request body; unknown components/options are dropped. */
+  setMixChoice(choice: unknown): void {
+    this.mixChoice = this.spec.mix ? cleanChoice(this.spec.mix, choice) : {};
+  }
+
+  mixChoiceOf(): MixChoice {
+    return { ...this.mixChoice };
+  }
+
+  /**
+   * Fill the components a caller left out with what is on disk, so a partial
+   * pick (a preset that has no entry for a single-option part) still leaves the
+   * mix on. Components the caller did name are kept as named.
+   */
+  async completeMixChoice(choice: MixChoice): Promise<MixChoice> {
+    const spec = this.spec.mix;
+    if (!spec) return choice;
+    return fillMissing(spec, this.mixSources(spec), choice);
+  }
+
+  /** Every whole-package precision that is complete, by variant id. */
+  private mixTierDirs(): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const variant of this.spec.variants) {
+      if (variant.files.length === 0) continue;
+      const dir = this.variantDirPath(variant);
+      if (dir && this.packageReady(dir)) out.set(variant.id, dir);
+    }
+    return out;
+  }
+
+  /** Where every one of a mix's options could put its bytes. */
+  private mixSources(spec: MixSpec): MixSources {
+    return {
+      packageDir: this.weightsDir(),
+      quantsDir: join(this.weightsDir(), ...spec.quants_dir.split("/")),
+      tierDirs: this.mixTierDirs(),
+    };
+  }
+
+  /**
+   * Every component has at least one precision on disk, so some combination of
+   * the five loads. This is this model's "downloaded": the parts are the unit —
+   * a per-part install never finishes a whole-package precision, and judging it
+   * by one made a fully downloaded model read as not installed.
+   */
+  async mixAvailable(): Promise<boolean> {
+    const spec = this.spec.mix;
+    if (!spec) return false;
+    return allAvailable(spec, this.mixSources(spec));
+  }
+
+  /** Where a mix's non-component files (configs, tokenizer, fixed parts) come from. */
+  private mixBaseDir(): string | null {
+    const tiers = this.mixTierDirs();
+    const picked = this.selected();
+    if (picked) {
+      const dir = this.variantDirPath(picked);
+      if (dir && tiers.get(picked.id) === dir) return dir;
+    }
+    const root = this.weightsDir();
+    if (this.packageReady(root)) return root;
+    return tiers.values().next().value ?? null;
+  }
+
+  /** What the model page's mix dialog needs: every option and whether it is on disk. */
+  async mixState(): Promise<{
+    dir: string;
+    active: boolean;
+    components: {
+      key: string;
+      label: string;
+      hint: string;
+      choice: string | null;
+      options: {
+        id: string;
+        label: string;
+        size_bytes: number | null;
+        available: boolean;
+        active?: boolean;
+        progress?: number | null;
+        own?: boolean;
+      }[];
+    }[];
+  } | null> {
+    const spec = this.spec.mix;
+    if (!spec) return null;
+    const sources = this.mixSources(spec);
+    const components = [];
+    for (const component of spec.components) {
+      const options = [];
+      for (const option of component.options) {
+        const resolved = await resolveComponent(sources, component, option.id);
+        options.push({
+          id: option.id,
+          label: option.label,
+          size_bytes: option.size_bytes,
+          available: resolved !== null,
+          // A file of its own — in the package root or a leftover quants
+          // folder — as opposed to bytes borrowed from an installed precision.
+          // Only the former can be deleted from the part's row.
+          own:
+            resolved !== null &&
+            ![...sources.tierDirs.values()].some((dir) =>
+              resolved.toLowerCase().startsWith(dir.toLowerCase()),
+            ),
+        });
+      }
+      components.push({
+        key: component.key,
+        label: component.label,
+        hint: component.hint,
+        choice: this.mixChoice[component.key] ?? null,
+        options,
+      });
+    }
+    return { dir: spec.dir, active: isComplete(spec, this.mixChoice), components };
+  }
+
+  /**
+   * The directory to hand the loader for a mix: `<package>/mix`, assembled out
+   * of hard links when it is not already complete. Null only when some
+   * component has no bytes at all.
+   *
+   * `baseDir` supplies the files that are not per-component (configs,
+   * tokenizer, the fixed parts). A per-part install never has a whole-package
+   * precision finished — that is the normal case for this model — so an already
+   * assembled `mix` is its own template: its configs are exactly what the
+   * loader preflights, and re-linking the components on top of it is all that
+   * is left to do. Requiring a complete precision here was what made a fully
+   * downloaded model read as "not installed".
+   */
+  private async buildMix(): Promise<string | null> {
+    const spec = this.spec.mix;
+    const dir = this.mixDirPath();
+    if (!spec || !dir) return null;
+    const sources = this.mixSources(spec);
+    const choice = await resolvedChoice(spec, sources, this.mixChoice);
+    if (!choice) return null;
+    const assembled = this.packageReady(dir);
+    const baseDir = this.mixBaseDir() ?? (assembled ? dir : null);
+    if (!baseDir) return null;
+    const planned = await planMix(spec, sources, choice);
+    if ("missing" in planned) return assembled ? dir : null;
+    try {
+      await buildMixDir({
+        mixDir: dir,
+        plan: planned.plan,
+        baseDir,
+        required: this.spec.weights_required,
+      });
+      return dir;
+    } catch (exc) {
+      log.error(`mix assembly failed for ${this.spec.id}: ${exc instanceof Error ? exc.message : String(exc)}`);
+      return assembled ? dir : null;
+    }
+  }
+
   /** The on-disk patterns to match for one variant, or for every variant. */
   private variantGlobs(variantId: string | null): string[] {
     if (variantId !== null) {
@@ -1528,7 +1795,27 @@ export class AudioCppModel {
       // A package precision's transfers live in its own folder, one `.part`
       // per file it names. Matching the names anywhere under the root would
       // take a sibling precision's transfer with it.
-      for (const part of this.packageParts(variantId)) {
+      const parts = [...this.packageParts(variantId)];
+      // A per-part download (the mix dialog) lands at the package root under
+      // the part's real name, which no precision folder names — so cancelling
+      // one used to leave a `.part` the next download then resumed from, and
+      // "cancel" looked exactly like "pause".
+      const mix = this.spec.mix;
+      if (mix) {
+        for (const component of mix.components) {
+          for (const option of component.options) {
+            for (const stem of [
+              join(root, ...option.file.split("/")),
+              join(root, ...mix.quants_dir.split("/"), ...option.file.split("/")),
+            ]) {
+              for (const suffix of [".part", ".part.meta"]) {
+                if (existsSync(`${stem}${suffix}`)) parts.push(`${stem}${suffix}`);
+              }
+            }
+          }
+        }
+      }
+      for (const part of parts) {
         await rm(part, { force: true }).catch(() => {});
         removed += 1;
       }
@@ -1635,6 +1922,25 @@ export class AudioCppModel {
           }))
         : undefined,
       engines: this.engineChoices(),
+      mix: s.mix
+        ? {
+            dir: s.mix.dir,
+            active: isComplete(s.mix, this.mixChoice),
+            // Settled by `status()`: whether the parts are on disk needs a scan.
+            ready: false,
+            components: s.mix.components.map((component) => ({
+              key: component.key,
+              label: component.label,
+              hint: component.hint,
+              choice: this.mixChoice[component.key] ?? null,
+              options: component.options.map((option) => ({
+                id: option.id,
+                label: option.label,
+                size_bytes: option.size_bytes,
+              })),
+            })),
+          }
+        : undefined,
       native_only: this.spec.native_only,
       native_package: this.spec.native_engine === "yue2" ? nativePackageInfo() : undefined,
       auto_duration: this.spec.auto_duration,
@@ -1725,6 +2031,13 @@ export class AudioCppModel {
      */
     const nativeReady =
       this.spec.native_engine === "yue2" && nativeEngineState().available === true;
+    /**
+     * A package model's unit is the part, not the precision: all five parts
+     * having bytes is "downloaded" even when no whole-package precision is
+     * complete, which is the normal state after downloading parts one by one.
+     */
+    const mixReady = this.spec.mix ? await this.mixAvailable() : false;
+    if (info.mix) info.mix.ready = mixReady;
     if (this.spec.native_engine === "yue2") info.engines = this.engineChoices(downloaded);
     // A native-only entry does not run on audio.cpp at all, so this package's
     // presence is not "installed" — it is leftovers from before, kept only so
@@ -1754,7 +2067,12 @@ export class AudioCppModel {
       info.status = "installed";
     } else if (usesAudioWeights && info.installed_deps) {
       info.status = "installed";
+    } else if (mixReady && info.installed_deps) {
+      // Every part is here and the runtime is too: it runs the assembled mix.
+      info.status = "installed";
     } else if (usesAudioWeights) {
+      info.status = "needs_runtime";
+    } else if (mixReady) {
       info.status = "needs_runtime";
     } else if (!this.spec.native_only && (await this.hasPartialWeights())) {
       info.status = "incomplete";
@@ -1876,6 +2194,16 @@ export class AudioCppModel {
       // A package precision lives in its own folder, complete on its own: the
       // loader looks for fixed component names inside whatever `--model` it is
       // handed, so the choice of precision *is* the choice of directory.
+      //
+      // A per-component mix outranks the precision: `mix` is itself a directory
+      // with the canonical names, assembled from whichever quantisation each
+      // part has on disk, so the loader needs no special case for it. This is
+      // also the answer when no whole precision is complete: the parts are the
+      // unit, and all five having bytes is what "downloaded" means here.
+      if (this.spec.mix) {
+        const mixed = await this.buildMix();
+        if (mixed !== null) return mixed;
+      }
       const picked = this.selected();
       const pickedDir = picked ? this.variantDirPath(picked) : null;
       if (pickedDir !== null && pickedDir !== root && this.packageReady(pickedDir)) {
@@ -3645,3 +3973,4 @@ export function asrLanguage(hint: string | null | undefined): string | null {
   }
   return ASR_LANGUAGES[key]!;
 }
+

@@ -237,6 +237,56 @@ export interface ModelVariantStatus {
   in_use: boolean;
 }
 
+export interface ModelMixOptionInfo {
+  id: string;
+  /** "Q4_0", "Q8_0", "BF16" — the chip's own words. */
+  label: string;
+  size_bytes: number | null;
+}
+
+export interface ModelMixComponentInfo {
+  /** Stable key the request body uses: `lm`, `dit`, `depth`. */
+  key: string;
+  /** "Language model" — the component's role, not its file name. */
+  label: string;
+  /** One sentence on what this component decides, shown under the row. */
+  hint: string;
+  /** The option currently picked, or null while the mix is off. */
+  choice: string | null;
+  options: ModelMixOptionInfo[];
+}
+
+export interface ModelMixInfo {
+  /** Subdirectory of the package the mix is assembled into. */
+  dir: string;
+  /** Every component has a pick. */
+  active: boolean;
+  /**
+   * Every component has bytes on disk, so the assembled mix can run. This —
+   * not a complete whole-package precision — is what "downloaded" means for a
+   * package model whose parts are fetched one at a time.
+   */
+  ready: boolean;
+  components: ModelMixComponentInfo[];
+}
+
+/** `GET /api/models/:id/mix` — the same, plus what is actually on disk. */
+export interface ModelMixState {
+  dir: string;
+  active: boolean;
+  components: (Omit<ModelMixComponentInfo, "options"> & {
+    options: (ModelMixOptionInfo & {
+      available: boolean;
+      /** Its own file under quants, so it can be deleted on its own. */
+      own?: boolean;
+      /** This option's file is being fetched right now. */
+      active?: boolean;
+      /** 0–1 during that fetch, from the server's own job. */
+      progress?: number | null;
+    })[];
+  })[];
+}
+
 export interface ModelInfo {
   id: string;
   name: string;
@@ -336,6 +386,15 @@ export interface ModelInfo {
   /** Quantisations this model publishes, for the model page's chips. Absent
    *  (or empty) for a single-file model. */
   variants?: ModelVariantStatus[];
+  /**
+   * Per-component precision, for a package model whose parts can be mixed
+   * (MiniMax Music 3). Absent for everything else, which is every other model.
+   *
+   * The components and their options come from the catalogue; whether an
+   * option's bytes are on disk is only known after a scan, so `GET
+   * /api/models/:id/mix` reports that side and this one stays static.
+   */
+  mix?: ModelMixInfo;
   /**
    * The inference engines this model can run on, when it has more than one.
    *

@@ -183,6 +183,7 @@ export const GUARDED_ROUTES: Record<string, CapabilityKey> = {
   // shape as any model, so the same capability.
   "POST /api/models/yue2/native-package/download": "downloads",
   "POST /api/models/yue2/native-package/download/abort": "downloads",
+  "DELETE /api/models/yue2/native-package": "downloads",
   "POST /api/models/yue2/engine/install": "downloads",
   "POST /api/models/lora/install": "downloads",
   "POST /api/models/lora/import": "downloads",
@@ -250,6 +251,10 @@ export const UNGUARDED_ROUTES: readonly string[] = [
   "GET /api/models/lora",
   "DELETE /api/models/lora/:family/:lora_id",
   "GET /api/models/:model_id",
+  "GET /api/models/:model_id/mix",
+  "PUT /api/models/:model_id/mix",
+  "DELETE /api/models/:model_id/mix",
+  "POST /api/models/:model_id/mix/download",
   "GET /api/mcp/status",
   "GET /api/mcp/calls",
   "POST /api/mcp/calls",
