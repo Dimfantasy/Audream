@@ -17,6 +17,7 @@ to follow [Semantic Versioning](https://semver.org/).
 - **Cancel stops and clears a part download.** Leftover partial files used to make the next download resume from them, so cancel looked exactly like pause; "paused" now only appears for a transfer the queue still holds.
 - **A precision preset keeps the single-option parts.** Clicking Q8_0 saved only three of five components, which quietly switched the mix off while the row still looked right.
 - **The upgrade check runs again.** Its script had no BOM (Windows PowerShell 5.1 refused to parse it), died on a merge-base it can never find, and reported the installed yue2.cpp engine as missing.
+- **The engine page stops offering an update to the build it already has.** The bundled yue2.cpp engine was rebuilt from the v2 release, but its metadata still said v1, so every install was told a newer engine existed and would have downloaded the same binaries again.
 
 ### Changed
 - **The model list has one source.** The installer's seed is the only copy the app reads; a build now fails if the mirror in `patches` has drifted from it, instead of the two quietly disagreeing.
