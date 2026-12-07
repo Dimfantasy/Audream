@@ -6,6 +6,21 @@ to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **A package model can run a mix of precisions, one part at a time.** MiniMax Music 3's language model, flow transformer and rhythm decoder each take their own quantisation; the parts are hard-linked into the folder the loader opens, so switching costs no extra disk and no part is downloaded twice.
+- **yue2.cpp's weight package can be deleted.** It sits outside the model's own weights, so the delete action never reached it and 7 GB had no way out.
+
+### Fixed
+- **Deleting a model now frees the space it says it frees.** A per-part download and the assembled `mix` folder were left behind, and that folder holds a hard link of every part — "delete all" left about 38 GB on disk.
+- **Cancel stops and clears a part download.** Leftover partial files used to make the next download resume from them, so cancel looked exactly like pause; "paused" now only appears for a transfer the queue still holds.
+- **A precision preset keeps the single-option parts.** Clicking Q8_0 saved only three of five components, which quietly switched the mix off while the row still looked right.
+- **The upgrade check runs again.** Its script had no BOM (Windows PowerShell 5.1 refused to parse it), died on a merge-base it can never find, and reported the installed yue2.cpp engine as missing.
+
+### Changed
+- **The model list has one source.** The installer's seed is the only copy the app reads; a build now fails if the mirror in `patches` has drifted from it, instead of the two quietly disagreeing.
+- **The upgrade check compares the model list field by field**, not just the ids, so "same id, different entry" no longer passes.
+- **Every PowerShell script is checked for its encoding at build time** — non-ASCII text without a BOM breaks 5.1's parser.
+
 ## [0.6.8] - 2026-12-06
 
 ### Added
