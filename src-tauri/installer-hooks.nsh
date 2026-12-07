@@ -18,4 +18,12 @@
     DetailPrint "Keeping a copy of the current version..."
     nsExec::ExecToLog `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'; $$root = Join-Path '$INSTDIR\data\versions' $$stamp; New-Item -ItemType Directory -Force -Path $$root | Out-Null; robocopy '$INSTDIR\app' (Join-Path $$root 'app') /E /NFL /NDL /NJH /NJS /NP /R:1 /W:1 | Out-Null; Copy-Item '$INSTDIR\Audream.exe' (Join-Path $$root 'Audream.exe') -Force -ErrorAction SilentlyContinue; Get-ChildItem '$INSTDIR\data\versions' -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -Skip 2 | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue"`
   ${EndIf}
+  ; Every build names the page's chunks by content hash, so an in-place upgrade
+  ; leaves the previous build's files beside the new ones - nothing references
+  ; them, and they pile up a few MB per update. The copy above already holds
+  ; them, so the folder can go; the installer writes the new set right after.
+  ${If} ${FileExists} "$INSTDIR\app\server\web\index.html"
+    DetailPrint "Removing the previous page assets..."
+    RMDir /r "$INSTDIR\app\server\web\assets"
+  ${EndIf}
 !macroend
