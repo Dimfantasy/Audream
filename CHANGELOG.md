@@ -6,7 +6,13 @@ to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.10] - 2026-12-07
+
+### Added
+- **The caches and finished installers can be cleared from Settings.** 设置 → 常规 → 存储 shows how much is sitting there and clears it when asked: the waveform and preview caches, and the installers of versions already on disk. A transfer still running, or an installer for a newer version, is left alone; takes, models and settings are not touched.
+
 ### Fixed
+- **Installing over an install no longer leaves the previous build's page files behind.** Every build names its chunks by content hash, so an in-place update kept the old ones beside the new ones — a few MB per update that nothing references. The installer now removes the old assets folder before it writes the new one.
 - **An instrumental's automatic length is a length now, not a leftover.** With no lyrics there is nothing to estimate from, so ACE-Step was left to plan and returned a nine-second phrase while MiniMax fell back to its 20-second default — a first listen to either reads as a broken render rather than a short piece. The catalogue now names an instrumental default (90 s for both ACE-Step and MiniMax), auto uses that number for a wordless request, and it is shown beside the Auto/Fixed switch instead of being invisible. Lyrics are unaffected, and a family that plans its own length from a score is left alone.
 - **A silent engine no longer reads as a broken network.** When the local audio.cpp server took a request and never answered, the five-minute fetch timeout was reported as "the server could not reach huggingface.co" with "no bytes were downloaded" — advice that sends you to your VPN while the real cause is a model bigger than the card (MiniMax Music 3 at BF16 is about 29 GB of weights on a 16 GB card). A failure is now read by what was running: a download keeps the network wording, a render that never started says the engine went quiet and points at the precision picker.
 
@@ -525,7 +531,8 @@ Initial public release, MIT-licensed. Everything below is new.
   `SOUNDBOX_ALLOWED_HOSTS`), and requires JSON or an `X-Soundbox` header on
   mutating API requests.
 
-[Unreleased]: https://github.com/Dimfantasy/Audream/compare/v0.6.9...HEAD
+[Unreleased]: https://github.com/Dimfantasy/Audream/compare/v0.6.10...HEAD
+[0.6.10]: https://github.com/Dimfantasy/Audream/compare/v0.6.9...v0.6.10
 [0.6.9]: https://github.com/Dimfantasy/Audream/compare/v0.6.8...v0.6.9
 [0.6.8]: https://github.com/Dimfantasy/Audream/compare/v0.6.7...v0.6.8
 [0.6.8]: https://github.com/Dimfantasy/Audream/compare/v0.6.7...v0.6.8
