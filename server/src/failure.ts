@@ -1,4 +1,4 @@
-/**
+﻿/**
  * One failure taxonomy for everything that can go wrong on the way to a
  * sound: a generation, a model load, a download, a runtime that will not
  * start.
@@ -37,12 +37,30 @@ interface Rule {
   /** Every pattern must match (an AND), so a rule can require both "out of
    *  memory" and a GPU word without one swallowing the host-memory case. */
   all: RegExp[];
+  /**
+   * Which half of the work this rule describes, when the same text can come
+   * from either. `"download"` is the server talking to the internet;
+   * `"run"` is the server talking to the engine on this machine.
+   *
+   * `fetch failed` is the reason this exists: undici says exactly that when a
+   * download cannot reach Hugging Face **and** when the local audio.cpp server
+   * accepts a request and never answers. The first is a network problem and
+   * the second is usually a model too big for the card, so telling them apart
+   * is the difference between "check your VPN" and "pick Q8_0".
+   */
+  stage?: "download" | "run";
   title: string;
   hint: string;
   fixes: FailureFix[];
   /** A retry with nothing changed would fail the same way. */
   terminal: boolean;
 }
+
+/** Job phases that are about a transfer, and the ones that are about a render.
+ *  `downloading` contains `load`, so the download test runs first and a
+ *  transfer is never read as a render that died while loading weights. */
+const DOWNLOAD_STAGE = /download|status|install|fetch/i;
+const RUN_STAGE = /generat|load|transcrib|listen|encod|separat|render|score|mix|preview/i;
 
 const RULES: Rule[] = [
   {
@@ -151,8 +169,30 @@ const RULES: Rule[] = [
     terminal: false,
   },
   {
+    topic: "engine_unresponsive",
+    // A generation talks to the audio.cpp server on this machine, not to the
+    // internet. Undici reports a dead local request as `fetch failed` after its
+    // five-minute header timeout, which is the same text a download gets when
+    // Hugging Face is unreachable 鈥?and the two need opposite advice. Measured
+    // on this machine: MiniMax Music 3 selected at BF16 (28.5 GB of weights on
+    // a 16 GB card) produced exactly this, twice, at 5 min 03 s.
+    stage: "run",
+    all: [/fetch failed|headers timeout|socket hang up|other side closed|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|no response/i],
+    title: "The engine stopped answering",
+    hint:
+      "The request reached the engine and nothing came back before the five-minute " +
+      "limit, so this is not a take that failed to render 鈥?it is one that never " +
+      "started. The usual cause is a model bigger than the card: MiniMax Music 3 at " +
+      "BF16 is about 29 GB of weights, and on a 16 GB card the engine never finishes " +
+      "loading. Pick a smaller precision in Models (Q8_0 or Q4_0 for MiniMax), then " +
+      "try again. If the model fits, the log under Activity has what the engine said " +
+      "before it went quiet.",
+    fixes: [FIX.models, FIX.activity],
+    terminal: false,
+  },
+  {
     topic: "hf_unreachable",
-    all: [/Could not reach|fetch failed|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|certificate|TLS|SSL/i],
+    all: [/Could not reach|fetch failed|socket hang up|other side closed|headers timeout|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|certificate|TLS|SSL/i],
     title: "The server could not reach huggingface.co",
     hint:
       "No bytes were downloaded. Check the network, a VPN or a proxy, then try " +
@@ -207,13 +247,13 @@ const RULES: Rule[] = [
     topic: "no_source_stream",
     // Raised by the native extend (see `renderNativeExtend`): the take was
     // never sung from a stream this install kept, so there is nothing to go on
-    // singing from. Matched on the message because the remedy is not a retry —
+    // singing from. Matched on the message because the remedy is not a retry 鈥?
     // it is "make a take that has one".
     all: [/has no stream to continue from/i],
     title: "This take cannot be continued",
     hint:
       "A continuation goes on from the stream the take was sung from, and only " +
-      "yue2.cpp keeps one — for takes it rendered itself. Render this take again " +
+      "yue2.cpp keeps one 鈥?for takes it rendered itself. Render this take again " +
       "on yue2.cpp, then extend the new one. Extending on ACE-Step works on any " +
       "take: it writes new music past the end instead of continuing the same one.",
     fixes: [],
@@ -229,14 +269,14 @@ const RULES: Rule[] = [
   },
   {
     topic: "voice_transcript_missing",
-    // Fish Audio, BreezeTTS, FireRedTTS3 and OmniVoice all refuse — or quietly
-    // degrade — when a cloned voice's reference clip arrives without its
+    // Fish Audio, BreezeTTS, FireRedTTS3 and OmniVoice all refuse 鈥?or quietly
+    // degrade 鈥?when a cloned voice's reference clip arrives without its
     // transcript. The remedy is not a retry: the words have to be entered once.
     all: [/requires reference_text|needs a Reference Transcript/i],
     title: "This voice has no reference transcript",
     hint:
       "A cloned voice is read from its reference clip, and these models also need " +
-      "the words spoken in that clip — without them the engine refuses the read. " +
+      "the words spoken in that clip 鈥?without them the engine refuses the read. " +
       "Open the voice in the voice library, edit it, and type exactly what the " +
       "reference clip says. Nothing else about the voice changes.",
     fixes: [],
@@ -262,7 +302,7 @@ const RULES: Rule[] = [
     title: "audio.cpp refused this request",
     hint:
       "The engine read the request and said no, naming what it did not accept. " +
-      "Its own words are under Details — usually a value a model does not take, or " +
+      "Its own words are under Details 鈥?usually a value a model does not take, or " +
       "a file it expects that is not there.",
     fixes: [],
     terminal: false,
@@ -286,10 +326,17 @@ export function failureText(exc: unknown): string {
 }
 
 /** The topic for an error or its text, or null when nothing matches. */
-export function classify(exc: unknown): FailureTopic | null {
+export function classify(exc: unknown, stage?: string | null): FailureTopic | null {
   const text = failureText(exc);
   if (!text) return null;
+  const downloading = stage != null && DOWNLOAD_STAGE.test(stage);
+  // Not "also a run stage": a download is never a render, whatever its name.
+  const running = !downloading && stage != null && RUN_STAGE.test(stage);
   for (const rule of RULES) {
+    // A stage-tagged rule only applies in its own half of the work; see the
+    // note on `Rule.stage`. Untagged rules are about the error text alone.
+    if (rule.stage === "download" && !downloading) continue;
+    if (rule.stage === "run" && !running) continue;
     if (rule.all.every((re) => re.test(text))) return rule.topic;
   }
   return null;
@@ -303,7 +350,7 @@ export function classify(exc: unknown): FailureTopic | null {
  *  click away. */
 export function buildFailure(exc: unknown, opts: { stage?: string | null } = {}): Failure {
   const detail = failureText(exc) || (exc instanceof Error ? exc.name : "Unknown error");
-  const topic = classify(detail);
+  const topic = classify(detail, opts.stage);
   const rule = topic ? RULES.find((r) => r.topic === topic)! : null;
   return {
     topic,
@@ -318,3 +365,4 @@ export function buildFailure(exc: unknown, opts: { stage?: string | null } = {})
     detail,
   };
 }
+

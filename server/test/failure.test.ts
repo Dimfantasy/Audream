@@ -13,18 +13,41 @@ describe("classify", () => {
     ["Download the weights first.", "model_not_installed"],
     ["audiocpp_cli disappeared mid-generation.", "runtime_missing"],
     ["Could not run audio.cpp: Error: spawn C:\\x\\audiocpp_cli.exe ENOENT", "runtime_missing"],
-    ["Download of https://huggingface.co/x/y stalled — no data for 60s. Check your network and try again.", "download_stalled"],
-    ["Download of https://huggingface.co/x/y ended early: got 100 of 200 bytes.", "download_truncated"],
-    ["Download of https://x is 100 bytes, expected 200. The file upstream may have changed, or the transfer was cut short.", "download_truncated"],
     ["ENOSPC: no space left on device, write", "disk_full"],
-    ["X is a gated model. Accept the licence at https://huggingface.co/x/y with your Hugging Face account", "hf_gated"],
-    ["Could not reach huggingface.co. Check your network.\n\n(TypeError: fetch failed)", "hf_unreachable"],
     ["audio.cpp did not finish within 600s.", "timeout"],
     ["audio.cpp finished but wrote no audio.\n\n<tail>", "no_audio"],
     ["gguf_init_from_file: invalid magic characters", "model_file_corrupt"],
     ["CUDA error: cudaErrorInsufficientDriver", "backend_mismatch"],
   ])("%s → %s", (text, topic) => {
     expect(classify(text)).toBe(topic);
+  });
+
+  // The download half. These read as "the internet is not there", which is why
+  // they are only claimed while a transfer is what failed.
+  it.each([
+    ["Download of https://huggingface.co/x/y stalled — no data for 60s. Check your network and try again.", "download_stalled"],
+    ["Download of https://huggingface.co/x/y ended early: got 100 of 200 bytes.", "download_truncated"],
+    ["Download of https://x is 100 bytes, expected 200. The file upstream may have changed, or the transfer was cut short.", "download_truncated"],
+    ["X is a gated model. Accept the licence at https://huggingface.co/x/y with your Hugging Face account", "hf_gated"],
+    ["Could not reach huggingface.co. Check your network.\n\n(TypeError: fetch failed)", "hf_unreachable"],
+  ])("%s → %s (downloading)", (text, topic) => {
+    expect(classify(text, "downloading")).toBe(topic);
+  });
+
+  it("reads the same fetch failure by what was being done", () => {
+    // Dragging a model through a dead download: the network.
+    expect(classify("fetch failed", "downloading")).toBe("hf_unreachable");
+    // The local engine accepting a request and never answering: not the network.
+    expect(classify("fetch failed", "generating")).toBe("engine_unresponsive");
+    // A render that was loading weights when it died.
+    expect(classify("TypeError: fetch failed", "loading")).toBe("engine_unresponsive");
+    // Nothing to go on: the download reading is the older, safer default.
+    expect(classify("fetch failed")).toBe("hf_unreachable");
+  });
+
+  it("keeps a download-stage error out of the engine rule", () => {
+    expect(classify("socket hang up", "status")).toBe("hf_unreachable");
+    expect(classify("socket hang up", "generating")).toBe("engine_unresponsive");
   });
 
   it("keeps GPU and host memory apart", () => {
@@ -78,6 +101,17 @@ describe("buildFailure", () => {
 
   it("marks what a plain retry cannot fix", () => {
     expect(buildFailure("ENOSPC: no space left on device").terminal).toBe(true);
-    expect(buildFailure("Download stalled — no data for 60s").terminal).toBe(false);
+    expect(buildFailure("Download stalled — no data for 60s", { stage: "downloading" }).terminal).toBe(false);
+  });
+
+  it("explains a silent engine as a model that does not fit", () => {
+    const f = buildFailure(new Error("fetch failed"), { stage: "generating" });
+    expect(f.topic).toBe("engine_unresponsive");
+    expect(f.title).toMatch(/engine stopped answering/);
+    // The advice has to name the actual remedy: a smaller precision.
+    expect(f.hint).toMatch(/Q8_0/);
+    expect(f.hint).toMatch(/BF16/);
+    expect(f.fixes.map((fix) => fix.to)).toEqual(["/models", "/activity"]);
+    expect(f.terminal).toBe(false);
   });
 });

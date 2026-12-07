@@ -162,7 +162,9 @@ function reason(m: string): string | null {
   if (/unknown .* request option/i.test(m)) return "模型不认识这个参数，可能是运行库版本和设备不匹配";
   if (/uses structured controls/i.test(m)) return "这个模型要用结构化参数，不能直接写指令";
   if (/could not run this request \(HTTP \d+\)/i.test(m)) return "模型运行时拒绝了这次请求";
-  if (/fetch failed|ECONNREFUSED|ETIMEDOUT|timed? ?out/i.test(m)) return "连不上外部服务";
+  // Neutral on purpose: the same text is a dead local engine and a dead
+  // connection to Hugging Face, and the log line does not say which.
+  if (/fetch failed|ECONNREFUSED|ETIMEDOUT|timed? ?out/i.test(m)) return "请求没有得到响应";
   if (/ENOENT|no such file/i.test(m)) return "找不到某个文件";
   if (/out of memory|CUDA out of memory/i.test(m)) return "显存 / 内存不够";
   return null;

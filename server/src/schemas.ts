@@ -619,7 +619,11 @@ export type FailureTopic =
   | "queue_full"
   | "voice_transcript_missing"
   | "instruct_rejected"
-  | "engine_refused";
+  | "engine_refused"
+  /** The engine on this machine accepted a request and never answered — see
+   *  the stage note in `failure.ts`. Distinct from `timeout`, which is a render
+   *  that ran and did not finish. */
+  | "engine_unresponsive";
 
 /** One way out of a failure: a label that states its effect and an app route. */
 export interface FailureFix {

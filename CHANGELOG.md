@@ -6,6 +6,9 @@ to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **A silent engine no longer reads as a broken network.** When the local audio.cpp server took a request and never answered, the five-minute fetch timeout was reported as "the server could not reach huggingface.co" with "no bytes were downloaded" — advice that sends you to your VPN while the real cause is a model bigger than the card (MiniMax Music 3 at BF16 is about 29 GB of weights on a 16 GB card). A failure is now read by what was running: a download keeps the network wording, a render that never started says the engine went quiet and points at the precision picker.
+
 ## [0.6.9] - 2026-12-07
 
 ### Added

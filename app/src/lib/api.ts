@@ -1704,7 +1704,12 @@ export type FailureTopic =
   | "timeout"
   | "no_audio"
   | "no_source_stream"
-  | "queue_full";
+  | "queue_full"
+  | "voice_transcript_missing"
+  | "instruct_rejected"
+  | "engine_refused"
+  /** The local engine took the request and never answered. */
+  | "engine_unresponsive";
 
 export interface FailureFix {
   /** States its effect: "Download it in Models". */

@@ -147,7 +147,9 @@ export function errorResponse(exc: unknown): { status: number; body: OpenAiError
     return { status: 429, body: openAiError(429, exc.message, "gpu_busy") };
   }
   if (exc instanceof ModelError) {
-    const failure = buildFailure(exc);
+    // A request that already started rendering: the engine is what failed, so
+    // the card can say so instead of blaming the network.
+    const failure = buildFailure(exc, { stage: "generating" });
     return { status: 400, body: openAiError(400, failureMessage(failure), failure.topic ?? "model_error") };
   }
   if (exc instanceof HttpError) {
@@ -960,10 +962,10 @@ async function sendStream(
     }
   } catch (exc) {
     if (!(exc instanceof CancelledJob) && !signal.aborted) {
-      const failure = buildFailure(exc);
+      const failure = buildFailure(exc, { stage: "generating" });
       log.warning(`OpenAI speech stream ${request.id} failed mid-read: ${failure.detail}`);
       // Events have a channel for it; raw audio can only stop.
-      if (opts.sse) writeEvent(res, openAiError(500, failureMessage(failure), classify(exc) ?? "generation_failed"));
+      if (opts.sse) writeEvent(res, openAiError(500, failureMessage(failure), classify(exc, "generating") ?? "generation_failed"));
     }
   } finally {
     state.finished = true;
