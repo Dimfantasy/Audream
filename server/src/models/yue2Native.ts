@@ -396,6 +396,14 @@ export function nativePackageInfo(): NativePackageInfo | null {
 }
 
 /**
+ * The transcriber head's companion: the engine opens it beside
+ * `SheetSage2-F32.gguf` by a name compiled into its own binary, so this module
+ * never passes it and no constant existed. It is still 2.4 GB of the package
+ * (its only reader is the transcriber), so deleting the weights has to take it.
+ */
+const MERT_FILE = "MERT-v2-FullSong-F32.gguf";
+
+/**
  * Delete the native engine's weights: every backbone, the VAE and the two
  * optional heads. The engine binary stays — it is the app's, not a download.
  *
@@ -413,6 +421,7 @@ export async function removeNativePackage(): Promise<{ files: string[]; bytes: n
     ...NATIVE_BACKBONES.map((b) => b.file),
     VAE_FILE,
     TRANSCRIBER_FILE,
+    MERT_FILE,
     TOKENIZER_FILE,
   ];
   for (const name of names) {
