@@ -2030,7 +2030,7 @@
       },
       "max_duration_s": 300,
       "auto_duration": "engine",
-      "instrumental_default_s": 60,
+      "instrumental_default_s": 90,
       "sample_rate": 48000,
       "channels": 2,
       "vram_estimate_mb": 8000,
