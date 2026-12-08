@@ -6,6 +6,19 @@ to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.11] - 2026-12-08
+
+### Added
+- **A take can be continued, re-sung or repainted with no prompt at all.** An edit already has its subject — the sound it was given — so the style box is optional there, and the composer says so instead of leaving the button greyed out. Measured on one bright, bassless phrase, the blank caption was the take that stayed on the source's key; a written one pulled ACE-Step a whole tone away and added 27 dB of bass the source never had. A score or a lyric sheet counts the same way: with either one, the prompt may stay empty.
+
+### Fixed
+- **ACE-Step's key and tempo are read out of the prompt on every path, not just in the composer.** Typing "A minor, 80 BPM" in the app had always filled the engine's own `keyscale`/`bpm` fields, and nothing else did: the identical prompt sent over HTTP, by an agent, or through an external endpoint reached the sampler as prose and the model picked its own key. Measured: with the key only in the text, 79% of that take's pitch energy landed in F# major's classes; with the fields filled in, 94% stayed in A minor. The parse now lives on the server and is shared with the endpoint templates; an explicit request option still wins.
+- **A request whose only content the model cannot use is refused, not rendered.** A lyric sheet sent to an effects model, or a score sent to ACE-Step, used to pass validation and then reach the engine with an empty caption — the take came back, and nothing about it said the request was the wrong shape. It now names the model and what it cannot read.
+- **Leftover words can no longer submit an empty request.** The new "content instead of a prompt" rule checks the model it is going to: lyrics count only for a family that sings, a score only for the engine that reads one, so a music draft left in the composer does not unlock an empty read on the speech page.
+
+### Changed
+- **Agents can write and read a score, not just consume one.** `audream.generate` takes `engine`, `score`, `cot`, `request_options` and a `harmony` plan; `audream.draft_score` composes an ABC score without rendering, `audream.transcribe_score` writes one down from a library sound, and a generated sound's result now carries its score back. It matters because the style text only suggests a key — asked for D minor at 70 BPM, the engine wrote G minor at 72 — while the score's `K:` line decides it.
+
 ## [0.6.10] - 2026-12-07
 
 ### Added
@@ -531,7 +544,9 @@ Initial public release, MIT-licensed. Everything below is new.
   `SOUNDBOX_ALLOWED_HOSTS`), and requires JSON or an `X-Soundbox` header on
   mutating API requests.
 
-[Unreleased]: https://github.com/Dimfantasy/Audream/compare/v0.6.10...HEAD
+[Unreleased]: https://github.com/Dimfantasy/Audream/compare/v0.6.11...HEAD
+[0.6.11]: https://github.com/Dimfantasy/Audream/compare/v0.6.10...v0.6.11
+[0.7.0]: https://github.com/Dimfantasy/Audream/compare/v0.6.10...v0.7.0
 [0.6.10]: https://github.com/Dimfantasy/Audream/compare/v0.6.9...v0.6.10
 [0.6.9]: https://github.com/Dimfantasy/Audream/compare/v0.6.8...v0.6.9
 [0.6.8]: https://github.com/Dimfantasy/Audream/compare/v0.6.7...v0.6.8
