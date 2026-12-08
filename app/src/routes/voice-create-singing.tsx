@@ -236,6 +236,36 @@ function VocalWave({
   );
 }
 
+/** What a separation is: long enough that leaving the page must not lose it.
+ *  The job keeps running on the server either way, but the page also has to
+ *  come back knowing which song, which job, and which vocal track it was
+ *  working on — otherwise 回到这一页 looks like nothing ever happened. */
+interface Memo {
+  songId: string;
+  sepModelId: string;
+  jobId: string | null;
+  vocalsId: string | null;
+  /** Decoded samples and their peaks, kept so returning re-decodes nothing. */
+  buffer: AudioBuffer | null;
+  peaks: Float32Array | null;
+  selection: { start: number; end: number };
+  name: string;
+}
+
+/** Module scope, not a store: this page is the only reader, and an app restart
+ *  is the one thing it deliberately does not survive (a fresh app has a fresh
+ *  library listing, and the vocal stem it wrote is findable in the Library). */
+const memo: Memo = {
+  songId: "",
+  sepModelId: "",
+  jobId: null,
+  vocalsId: null,
+  buffer: null,
+  peaks: null,
+  selection: { start: 0, end: 0 },
+  name: "",
+};
+
 /* ------------------------------------------------------------------ page */
 
 export function VoiceSingingCreatePage() {
@@ -247,33 +277,47 @@ export function VoiceSingingCreatePage() {
     () => (models.data ?? []).filter((m) => m.task === "sep" && isReady(m)),
     [models.data],
   );
-  const [sepModelId, setSepModelId] = useState("");
+  const [sepModelId, setSepModelId] = useState(memo.sepModelId);
   useEffect(() => {
     if (!sepModelId && sepModels[0]) setSepModelId(sepModels[0].id);
   }, [sepModels, sepModelId]);
 
   const songs = useSounds({ limit: 200 });
   const items = songs.data?.items ?? [];
-  const [songId, setSongId] = useState("");
+  const [songId, setSongId] = useState(memo.songId);
   const song = items.find((s) => s.id === songId) ?? null;
 
   const separate = useSeparateSound();
   const upload = useUploadVoice();
 
-  const [jobId, setJobId] = useState<string | null>(null);
+  const [jobId, setJobId] = useState<string | null>(memo.jobId);
   const { job } = useJobStream(jobId);
-  const [vocalsId, setVocalsId] = useState<string | null>(null);
+  const [vocalsId, setVocalsId] = useState<string | null>(memo.vocalsId);
   const vocals = useSound(vocalsId);
 
-  const [buffer, setBuffer] = useState<AudioBuffer | null>(null);
-  const [peaks, setPeaks] = useState<Float32Array | null>(null);
-  const [selection, setSelection] = useState({ start: 0, end: 0 });
-  const [name, setName] = useState("");
+  const [buffer, setBuffer] = useState<AudioBuffer | null>(memo.buffer);
+  const [peaks, setPeaks] = useState<Float32Array | null>(memo.peaks);
+  const [selection, setSelection] = useState(memo.selection);
+  const [name, setName] = useState(memo.name);
   const [decoding, setDecoding] = useState(false);
   const [saving, setSaving] = useState(false);
   const [playing, setPlaying] = useState(false);
   const audio = useRef<HTMLAudioElement>(null);
-  const loadedFor = useRef<string | null>(null);
+  // Already decoded when the page is re-entered: the memo still holds it.
+  const loadedFor = useRef<string | null>(memo.buffer ? memo.vocalsId : null);
+
+  // Every change is mirrored into the memo, so a route change is a pause
+  // rather than a reset.
+  useEffect(() => {
+    memo.songId = songId;
+    memo.sepModelId = sepModelId;
+    memo.jobId = jobId;
+    memo.vocalsId = vocalsId;
+    memo.buffer = buffer;
+    memo.peaks = peaks;
+    memo.selection = selection;
+    memo.name = name;
+  }, [songId, sepModelId, jobId, vocalsId, buffer, peaks, selection, name]);
 
   // A finished separation names the vocal sound it wrote.
   useEffect(() => {
@@ -323,6 +367,7 @@ export function VoiceSingingCreatePage() {
   if (selectedS > MAX_CLIP_S) problems.push(`选区最长 ${MAX_CLIP_S} 秒。`);
 
   const reset = () => {
+    setJobId(null);
     setVocalsId(null);
     setBuffer(null);
     setPeaks(null);
@@ -384,6 +429,10 @@ export function VoiceSingingCreatePage() {
         file: encodeWav(slice),
         purpose: "singing",
       });
+      // Saved is done: the next visit should start from a clean page rather
+      // than the stretch that is already a voice.
+      reset();
+      setSongId("");
       navigate("/voice/lab");
     } catch {
       // The mutation toasts its own failure.
@@ -496,6 +545,9 @@ export function VoiceSingingCreatePage() {
             <Progress value={Math.round((job?.progress ?? 0) * 100)} />
             <p className="readout text-muted-foreground text-xs">
               {job?.message ?? "正在分离…"}
+            </p>
+            <p className="text-muted-foreground text-xs">
+              分离在后台继续，切到别的页面再回来会接着显示。
             </p>
           </div>
         )}
