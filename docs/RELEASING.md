@@ -2,6 +2,42 @@
 
 How changes reach `main`, how the version is set, and how a release is cut.
 
+## Packing a build on this fork
+
+This fork is maintained locally, not through the workflows further down. When
+the maintainer says 打包 (pack it), these are the steps, in this order:
+
+1. **Write the notes first.** Both `CHANGELOG.md` and `CHANGELOG.zh.md` get the
+   new version's entries under `## [Unreleased]`, in the same order and the
+   same count — the app falls back to English per version when the counts
+   disagree. Release notes for GitHub stay English only.
+2. **Bump.** `node scripts/version.mjs bump X.Y.Z`. It refuses an empty
+   Unreleased section, which is the point: a version with nothing to say is a
+   mistake. It cuts both changelogs and sets every version file.
+3. **Build.** `powershell -NoProfile -File D:\Audream\scripts\build-desktop.ps1`.
+   It produces `Audream_X.Y.Z_x64-setup.exe` and the `.zip` in
+   `repo\src-tauri\target\release\bundle\nsis\`.
+4. **Pack the release folder — one folder per version, always.** Everything a
+   release consists of goes into `D:\Audream\安装包\vX.Y.Z\`:
+
+   | File | Where it comes from |
+   |---|---|
+   | `Audream_X.Y.Z_x64-setup.zip` | the build's `.zip`, moved in |
+   | `latest.json` | `node --use-system-ca scripts/publish-release.mjs --dry-run` (writes `repo\tmp\latest.json`) |
+   | `CHANGELOG.md` | this version's section only, from `repo\CHANGELOG.md` |
+   | `CHANGELOG.zh.md` | this version's section only, from `repo\CHANGELOG.zh.md` |
+
+   Nothing loose in `D:\Audream\安装包\` itself: the folder at that level is the
+   version, not a file. A `.zip` sitting beside the version folders is a
+   mistake to fix, not a copy to keep.
+5. **Check before saying it is done.** Install the built setup over
+   `D:\Audream` (`/S /D=D:\Audream`, which keeps `data\`), then confirm: the
+   version in the window title and `/api/health`, the window's minimum size,
+   the changelog the app ships, and the sha256 in `latest.json` matching the
+   zip in the version folder.
+6. **Publish only when asked.** Tag `vX.Y.Z`, upload the zip, post
+   `latest.json`, then re-check the tag, the asset's sha and the manifest.
+
 ## Branches
 
 `main` is the only long-lived branch. Every change reaches it through a pull

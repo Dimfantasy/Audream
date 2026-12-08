@@ -170,6 +170,12 @@ installers and attaches them, with `SHA256SUMS.txt`, to a draft GitHub
 Release for a maintainer to publish. Running the workflow by hand builds the
 same installers as artifacts without touching Releases.
 
+**On this fork** the build is `D:\Audream\scripts\build-desktop.ps1`, and what
+it produces is packed into `D:\Audream\安装包\vX.Y.Z\` — the zip, `latest.json`
+and that version's two changelog sections, one folder per version and nothing
+loose beside them. See
+[RELEASING.md](./RELEASING.md#packing-a-build-on-this-fork).
+
 ## What this build does and does not do
 
 **Does:** launch and supervise the server; adopt an already-running server on
