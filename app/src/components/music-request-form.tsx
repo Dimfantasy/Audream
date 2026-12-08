@@ -392,6 +392,23 @@ export function MusicRequestForm({
    *  otherwise). */
   const aceShift = model?.params?.find((p) => p.name === "shift") ?? null;
   const aceShiftValue = Number(settings.requestOptions?.shift ?? aceShift?.default ?? 3);
+  /**
+   * MiniMax Music 3's two remaining sampler knobs, declared by its loader.
+   *
+   * `guidance_scale` (the Guidance slider) steers the flow stage, which turns
+   * latents into audio; `ar_guidance_scale` steers the autoregressive stage,
+   * which is where the caption and the lyrics are actually turned into audio
+   * codes. That is the knob that decides how literally a written arrangement
+   * is followed, so it belongs on screen next to steps and guidance rather
+   * than in a hidden JSON box. `top_k` is its partner: how far each step may
+   * wander from the likeliest codes.
+   */
+  const arGuidance = model?.params?.find((p) => p.name === "ar_guidance_scale") ?? null;
+  const arGuidanceValue = Number(
+    settings.requestOptions?.ar_guidance_scale ?? arGuidance?.default ?? 1.5,
+  );
+  const topK = model?.params?.find((p) => p.name === "top_k") ?? null;
+  const topKValue = Number(settings.requestOptions?.top_k ?? topK?.default ?? 50);
   /** Filled chord rows, for the collapsed summary. */
   const harmonyPreset = presetById(settings.harmonyPreset);
   const harmonyCount =
@@ -1533,6 +1550,67 @@ export function MusicRequestForm({
                   strictly, at the cost of a stiffer delivery.
                 </p>
               )}
+            </div>
+          )}
+
+          {/* The autoregressive stage is where a caption becomes audio codes,
+              so this is the control that decides how literally the written
+              arrangement is followed. Declared by MiniMax Music 3's loader, so
+              it is offered only where that list advertises it. */}
+          {arGuidance && (
+            <div className="space-y-2">
+              <div className="flex items-baseline justify-between">
+                <Label htmlFor="ar-guidance">AR guidance</Label>
+                <span className="text-muted-foreground font-(family-name:--font-log) text-xs tabular-nums">
+                  {arGuidanceValue.toFixed(1)}
+                </span>
+              </div>
+              <Slider
+                id="ar-guidance"
+                min={Number(arGuidance.minimum ?? 0)}
+                max={Number(arGuidance.maximum ?? 10)}
+                step={Number(arGuidance.step ?? 0.1)}
+                value={[arGuidanceValue]}
+                onValueChange={([v]) =>
+                  patch({
+                    requestOptions: {
+                      ...settings.requestOptions,
+                      ar_guidance_scale: String(v),
+                    },
+                  })
+                }
+              />
+              <p className="text-muted-foreground text-xs leading-relaxed">
+                How literally the audio follows the caption and the lyrics. Higher hews closer
+                to what was written and can turn stiff or repetitive; lower lets the model
+                improvise over it. Default 1.5.
+              </p>
+            </div>
+          )}
+
+          {topK && (
+            <div className="space-y-2">
+              <div className="flex items-baseline justify-between">
+                <Label htmlFor="top-k">Top-k</Label>
+                <span className="text-muted-foreground font-(family-name:--font-log) text-xs tabular-nums">
+                  {Math.round(topKValue)}
+                </span>
+              </div>
+              <Slider
+                id="top-k"
+                min={Number(topK.minimum ?? 1)}
+                max={Number(topK.maximum ?? 1024)}
+                step={Number(topK.step ?? 1)}
+                value={[Math.round(topKValue)]}
+                onValueChange={([v]) =>
+                  patch({ requestOptions: { ...settings.requestOptions, top_k: String(v) } })
+                }
+              />
+              <p className="text-muted-foreground text-xs leading-relaxed">
+                How many of the likeliest codes each step may pick from. Lower is safer and can
+                repeat itself; higher wanders further and can lose the key or the structure.
+                Default 50.
+              </p>
             </div>
           )}
 
