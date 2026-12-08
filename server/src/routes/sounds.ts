@@ -53,6 +53,10 @@ const SOURCES: readonly Source[] = ["app", "api", "mcp"];
 export function registerSounds(app: FastifyInstance, svc: AudreamService): void {
   app.get("/api/sounds", async (request) => {
     const q = request.query as Record<string, string | string[] | undefined>;
+    // 0 means "not asked for" on both ends: a length filter is a window, and
+    // asking for "under 30 seconds" says nothing about where it starts.
+    const minDuration = intQuery(q.min_duration, "min_duration", 0, 0, 86_400);
+    const maxDuration = intQuery(q.max_duration, "max_duration", 0, 0, 86_400);
     return svc.listSounds({
       limit: intQuery(q.limit, "limit", 100, 1, 500),
       offset: intQuery(q.offset, "offset", 0, 0, Number.MAX_SAFE_INTEGER),
@@ -61,6 +65,8 @@ export function registerSounds(app: FastifyInstance, svc: AudreamService): void 
       model: strQuery(q.model),
       models: listQuery(q.models),
       favorite: boolQuery(q.favorite, "favorite"),
+      min_duration: minDuration || undefined,
+      max_duration: maxDuration || undefined,
       session_id: strQuery(q.session_id),
       project_id: strQuery(q.project_id),
       parent_id: strQuery(q.parent_id),

@@ -630,7 +630,7 @@ MCP clients use it to show recent server activity. For a full trail, `grep` the 
 
 ## Library
 
-`GET /api/sounds?limit=100&offset=0&q=door&tag=impact&favorite=true&model=...&session_id=...` → `{ "items": Sound[], "total": n }`
+`GET /api/sounds?limit=100&offset=0&q=door&tag=impact&favorite=true&model=...&min_duration=30&max_duration=180&session_id=...` → `{ "items": Sound[], "total": n }`
 ```json
 { "id": "uuid", "created_at": "iso", "model": "audiocpp-stable-audio-3-sfx",
   "prompt": "...", "negative_prompt": "...", "duration_s": 3.0, "seed": 1234,
@@ -639,6 +639,7 @@ MCP clients use it to show recent server activity. For a full trail, `grep` the 
   "favorite": false, "tags": ["door","impact"], "name": "Door slam 01",
   "size_bytes": 529244, "session_id": "uuid" | null }
 ```
+`min_duration` / `max_duration` are a length window in seconds, inclusive; either end may be left out, and `0` on either means "not asked for". The Library's Duration pill sends one side of it — `max_duration=30` for "under 30 seconds", `min_duration=180` for "over three minutes" — so the count in the header and "select all" describe the same set.
 `GET /api/sounds/{id}` → `Sound`
 `PATCH /api/sounds/{id}` `{ "name"?, "favorite"?, "tags"? }` → `Sound`
 `DELETE /api/sounds/{id}` → `204` (deletes file too)

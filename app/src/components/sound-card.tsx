@@ -791,7 +791,7 @@ export function SoundCard({
             type="checkbox"
             checked={Boolean(selected)}
             onChange={(e) => onSelect?.(e.target.checked)}
-            aria-label={`Select ${sound.name}`}
+            aria-label={`Select sound ${sound.name}`}
             className="accent-(--accent-strong) mt-3 size-4 shrink-0 cursor-pointer"
           />
         )}

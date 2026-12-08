@@ -2118,6 +2118,10 @@ export interface SoundQuery {
    *  filtering client-side, which silently drops matches once the category's
    *  sounds fall past the first page of the unfiltered list. */
   models?: string[];
+  /** Length window in seconds, inclusive. The Library's duration filter sends
+   *  one side of it ("under 30 seconds" is `max_duration: 30`). */
+  min_duration?: number;
+  max_duration?: number;
   session_id?: string;
   project_id?: string;
   /** Sibling group derived from one source (edits, stems) — not a recursive

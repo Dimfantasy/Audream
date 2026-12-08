@@ -34,6 +34,9 @@ export function FilterMenu({
 }: {
   label: string;
   value: string | null;
+  /** What the pill prints after its label once a value is chosen. Defaults to
+   *  that option's own label, so a menu whose labels are the values (a length
+   *  bucket, say) does not have to repeat them. */
   valueLabel?: string;
   anyLabel: string;
   options: { value: string; label: string; hint?: string }[];
@@ -41,16 +44,17 @@ export function FilterMenu({
   /** The same pill, shorter — for a filter row inside a narrow panel. */
   className?: string;
 }) {
+  const shown = value ? (valueLabel ?? options.find((o) => o.value === value)?.label ?? value) : undefined;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
           className={cn(PILL, value ? PILL_ON : PILL_OFF, className)}
-          aria-label={value ? `${label}: ${valueLabel ?? value}. Change.` : `Filter by ${label.toLowerCase()}`}
+          aria-label={value ? `${label}: ${shown}. Change.` : `Filter by ${label.toLowerCase()}`}
         >
           {label}
-          {value && <span className="max-w-32 truncate font-normal opacity-80">· {valueLabel ?? value}</span>}
+          {value && <span className="max-w-32 truncate font-normal opacity-80">· {shown}</span>}
           <ChevronDownIcon aria-hidden="true" />
         </button>
       </DropdownMenuTrigger>

@@ -66,6 +66,23 @@ import { api, type Model, type Project, type SoundQuery } from "@/lib/api";
 
 const ALL = "__all__";
 
+/** The Model menu's own entry for sounds no model made: an imported file or a
+ *  recording is stored with one of these as its model id (see the upload
+ *  route's `source`), which is why one entry stands for the whole local shelf
+ *  instead of three near-identical ones. */
+const LOCAL = "__local__";
+const LOCAL_MODELS = ["import", "recording", "midi"];
+
+/** Length buckets, in seconds — the unit the server filters on. A bucket may
+ *  name only one end: "under 30 seconds" says nothing about where it starts. */
+type DurationKey = "short" | "minute" | "long" | "epic";
+const DURATIONS: Record<DurationKey, { min?: number; max?: number }> = {
+  short: { max: 30 },
+  minute: { min: 30, max: 60 },
+  long: { min: 60, max: 180 },
+  epic: { min: 180 },
+};
+
 /** How many rows one request returns. `GET /api/sounds` itself caps a request
  *  at 500; the list does not cap what it shows — the next page starts loading
  *  by itself as the bottom comes into view (see the sentinel below), so a
@@ -114,6 +131,7 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
   const [q, setQ] = useState("");
   const [tag, setTag] = useState<string>(() => searchParams.get("tag") ?? ALL);
   const [modelId, setModelId] = useState<string>(ALL);
+  const [duration, setDuration] = useState<DurationKey | typeof ALL>(ALL);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [agentsOnly, setAgentsOnly] = useState(false);
 
@@ -141,8 +159,10 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
     [models],
   );
 
-  const query: SoundQuery = useMemo(
-    () => ({
+  const query: SoundQuery = useMemo(() => {
+    const localOnly = modelId === LOCAL;
+    const span = duration === ALL ? null : DURATIONS[duration];
+    return {
       limit: PAGE,
       offset: 0,
       q: q.trim() || undefined,
@@ -152,17 +172,26 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
       // in the category instead of filtering the page client-side — doing it
       // client-side silently dropped a category's sounds once they fell past
       // the first page of the *unfiltered* list.
-      model: modelId === ALL ? undefined : modelId,
-      models: modelId === ALL && listCategory ? categoryModelIds : undefined,
+      model: modelId === ALL || localOnly ? undefined : modelId,
+      // "Local files" is the one model filter that is a list rather than a
+      // name: it asks for the upload sources, and drops the category with
+      // them, because the category clause would otherwise OR every generated
+      // sound of the shelf straight back in.
+      models: localOnly
+        ? [...LOCAL_MODELS]
+        : modelId === ALL && listCategory
+          ? categoryModelIds
+          : undefined,
       // Category pages also match the sound's own stated shelf, so an imported
       // file (no model) still lands on the right page.
-      category: modelId === ALL ? listCategory : undefined,
+      category: modelId === ALL || localOnly ? listCategory : undefined,
       favorite: favoritesOnly || undefined,
+      min_duration: span?.min,
+      max_duration: span?.max,
       project_id: projectId ?? undefined,
       source: agentsOnly ? "mcp" : undefined,
-    }),
-    [q, tag, modelId, favoritesOnly, agentsOnly, projectId, listCategory, categoryModelIds],
-  );
+    };
+  }, [q, tag, modelId, duration, favoritesOnly, agentsOnly, projectId, listCategory, categoryModelIds]);
 
   // While `models` (the catalogue) hasn't loaded yet, `categoryModelIds` is
   // empty — querying with an empty `models` list would ask the server for
@@ -437,12 +466,19 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
   // as the button throwing you out of the project you were working in. The way
   // out is the project pill, which says "Project · Name" and offers "Any
   // project".
-  const filtered = Boolean(q) || tag !== ALL || modelId !== ALL || favoritesOnly || agentsOnly;
+  const filtered =
+    Boolean(q) ||
+    tag !== ALL ||
+    modelId !== ALL ||
+    duration !== ALL ||
+    favoritesOnly ||
+    agentsOnly;
 
   const clear = () => {
     setQ("");
     setTag(ALL);
     setModelId(ALL);
+    setDuration(ALL);
     setFavoritesOnly(false);
     setAgentsOnly(false);
   };
@@ -531,10 +567,36 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
         <FilterMenu
           label="Model"
           value={modelId === ALL ? null : modelId}
-          valueLabel={categoryModels.find((m: Model) => m.id === modelId)?.name}
+          valueLabel={
+            modelId === LOCAL
+              ? "Local files"
+              : categoryModels.find((m: Model) => m.id === modelId)?.name
+          }
           anyLabel="Any model"
-          options={categoryModels.map((m: Model) => ({ value: m.id, label: m.name }))}
+          options={[
+            // Imports and recordings have no model, so a category's model
+            // list could never reach them — this entry is the only way to ask
+            // for "the ones no model made".
+            { value: LOCAL, label: "Local files (imported or recorded)" },
+            ...categoryModels.map((m: Model) => ({ value: m.id, label: m.name })),
+          ]}
           onChange={(v) => setModelId(v ?? ALL)}
+        />
+        {/* Length is the other thing a batch is picked by: an agent deleting
+            its own short test takes, say. Sent to the server as a seconds
+            window so the count in the header and "select all" both mean the
+            same set. */}
+        <FilterMenu
+          label="Duration"
+          value={duration === ALL ? null : duration}
+          anyLabel="Any length"
+          options={[
+            { value: "short", label: "Under 30 seconds" },
+            { value: "minute", label: "30 seconds to 1 minute" },
+            { value: "long", label: "1 to 3 minutes" },
+            { value: "epic", label: "Over 3 minutes" },
+          ]}
+          onChange={(v) => setDuration((v ?? ALL) as DurationKey | typeof ALL)}
         />
         {/* Projects are a filter here rather than a page of their own: the
             point of a project is the sounds inside it, and this is where the
@@ -607,8 +669,11 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
         // rather than the old translucent tint, or the rows pass underneath
         // and the counts stop being readable.
         <div className="border-border/60 bg-muted sticky top-0 z-30 flex flex-wrap items-center gap-1.5 rounded-lg border px-2 py-1.5 shadow-sm">
+          {/* One text node, not "3" + " selected": the Chinese layer matches
+              whole phrases, so a number split off from its noun would come out
+              as "3 已选条". */}
           <span className="px-1 text-sm font-medium tabular-nums">
-            {selected.size} selected
+            {`${selected.size} selected`}
           </span>
           <Button
             variant="ghost"
@@ -645,7 +710,7 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="max-h-72 overflow-y-auto">
-                <DropdownMenuLabel>Move {selected.size} to a project</DropdownMenuLabel>
+                <DropdownMenuLabel>{`Move ${selected.size} to a project`}</DropdownMenuLabel>
                 {(projects ?? []).map((p) => (
                   <DropdownMenuItem
                     key={p.id}
@@ -916,7 +981,7 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
       <Dialog open={confirmBulkDelete} onOpenChange={setConfirmBulkDelete}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Delete {selected.size} sounds?</DialogTitle>
+            <DialogTitle>{`Delete ${selected.size} sounds?`}</DialogTitle>
             <DialogDescription>
               Their audio files are removed from disk too. This cannot be undone.
             </DialogDescription>
@@ -936,7 +1001,7 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
                 );
               }}
             >
-              Delete {selected.size}
+              {`Delete ${selected.size}`}
             </Button>
           </DialogFooter>
         </DialogContent>

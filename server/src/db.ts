@@ -549,6 +549,11 @@ export interface ListSoundsOptions {
    *  written with the model id "story" (see `Service.exportStory`). */
   category?: "voice" | "music" | "sfx" | "story" | null;
   favorite?: boolean | null;
+  /** Length window in seconds, inclusive. The library's duration filter asks
+   *  for one side of it ("under 30s" is `max_duration: 30`); either end may
+   *  be left out. */
+  min_duration?: number | null;
+  max_duration?: number | null;
   session_id?: string | null;
   project_id?: string | null;
   source?: string | null;
@@ -2164,6 +2169,14 @@ export class Database {
     if (options.favorite !== undefined && options.favorite !== null) {
       where.push("s.favorite = ?");
       params.push(options.favorite ? 1 : 0);
+    }
+    if (options.min_duration !== undefined && options.min_duration !== null) {
+      where.push("s.duration_s >= ?");
+      params.push(options.min_duration);
+    }
+    if (options.max_duration !== undefined && options.max_duration !== null) {
+      where.push("s.duration_s <= ?");
+      params.push(options.max_duration);
     }
     if (options.session_id) {
       where.push("s.session_id = ?");

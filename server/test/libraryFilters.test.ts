@@ -1,0 +1,92 @@
+import { describe, expect, it } from "vitest";
+
+import { Database } from "../src/db.js";
+import type { Sound } from "../src/schemas.js";
+
+const SR = 44100;
+
+/** A stored sound. Only the fields these filters read matter here. */
+function sound(id: string, over: Partial<Sound> = {}): Sound {
+  return {
+    id,
+    created_at: "2026-12-01T00:00:00.000Z",
+    model: "ace-step",
+    prompt: "a take",
+    duration_s: 10,
+    sample_rate: SR,
+    channels: 2,
+    file: `/files/${id}.wav`,
+    peaks: [],
+    favorite: false,
+    tags: [],
+    name: id,
+    size_bytes: 1024,
+    source: "app",
+    category: null,
+    ...over,
+  };
+}
+
+/**
+ * The Library's two newer filters: a length window and the local shelf.
+ *
+ * Length is a window with either end optional — the UI's "under 30 seconds"
+ * sends only `max_duration`, "over three minutes" only `min_duration`, and a
+ * bucket that names both sends both. The local shelf is a model *list* rather
+ * than a model name, because an import is stored under its upload source
+ * ("import", "recording", "midi").
+ */
+describe("library length window", () => {
+  function seed(): Database {
+    const db = new Database(":memory:");
+    db.insertSound(sound("clip", { duration_s: 4 }), "clip.wav");
+    db.insertSound(sound("minute", { duration_s: 45 }), "minute.wav");
+    db.insertSound(sound("long", { duration_s: 120 }), "long.wav");
+    db.insertSound(sound("epic", { duration_s: 300 }), "epic.wav");
+    db.insertSound(
+      sound("imported", { model: "import", duration_s: 20 }),
+      "imported.wav",
+    );
+    return db;
+  }
+
+  it("an upper bound alone keeps everything shorter", () => {
+    const [items, total] = seed().listSounds({ max_duration: 30 });
+    expect(total).toBe(2);
+    expect(items.map((s) => s.id).sort()).toEqual(["clip", "imported"]);
+  });
+
+  it("a lower bound alone keeps everything longer", () => {
+    const [items, total] = seed().listSounds({ min_duration: 180 });
+    expect(total).toBe(1);
+    expect(items[0]?.id).toBe("epic");
+  });
+
+  it("both ends bound a bucket", () => {
+    const [items, total] = seed().listSounds({ min_duration: 30, max_duration: 180 });
+    expect(total).toBe(2);
+    expect(items.map((s) => s.id).sort()).toEqual(["long", "minute"]);
+  });
+
+  it("the edges count as inside", () => {
+    // 30 is the top of "under 30 seconds" and the bottom of the next bucket:
+    // a take of exactly 30s must not fall between the two.
+    const db = new Database(":memory:");
+    db.insertSound(sound("edge", { duration_s: 30 }), "edge.wav");
+    expect(db.listSounds({ max_duration: 30 })[1]).toBe(1);
+    expect(db.listSounds({ min_duration: 30 })[1]).toBe(1);
+  });
+
+  it("no window is no filter", () => {
+    expect(seed().listSounds({})[1]).toBe(5);
+  });
+
+  it("the local shelf is the upload sources, not a model", () => {
+    const db = seed();
+    db.insertSound(sound("recorded", { model: "recording" }), "recorded.wav");
+    db.insertSound(sound("hummed", { model: "midi" }), "hummed.wav");
+    const [items, total] = db.listSounds({ models: ["import", "recording", "midi"] });
+    expect(total).toBe(3);
+    expect(items.map((s) => s.id).sort()).toEqual(["hummed", "imported", "recorded"]);
+  });
+});
