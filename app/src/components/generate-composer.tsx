@@ -466,10 +466,16 @@ export function GenerateComposer({
           id="prompt"
           value={settings.prompt}
           onChange={(e) => onChange({ prompt: e.target.value })}
+          // The example follows what the selected model was trained to read:
+          // a door slam is a sound effect, and offering it under a music model
+          // taught the wrong thing — the page then read as the wrong
+          // workbench, which it also was not.
           placeholder={
             isTts
               ? "What should this voice say?"
-              : "heavy wooden door slam, dry room, close mic"
+              : model?.category === "music"
+                ? "warm lo-fi piano loop, soft vinyl crackle, brushed drums, 80 BPM"
+                : "heavy wooden door slam, dry room, close mic"
           }
           rows={2}
           autoFocus

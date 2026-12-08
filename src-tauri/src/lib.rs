@@ -321,7 +321,13 @@ fn open_app_window(app: &tauri::AppHandle, url: tauri::Url) -> tauri::Result<()>
     let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
         .title("Audream")
         .inner_size(1200.0, 820.0)
-        .min_inner_size(720.0, 560.0)
+        // The page lays out for a phone below 840 CSS px on purpose (bottom tab
+        // bar, one create entry, the inline composer), and that layout is not
+        // the one this desktop window is meant to show: the rail drops two of
+        // the three workbenches and the page composer sits over the list. The
+        // floor keeps the window in the desktop layout instead — 900 rather
+        // than 840 so a 1366-wide screen at 150% scaling still fits it.
+        .min_inner_size(900.0, 560.0)
         .resizable(true)
         .visible(false)
         // HTML5 drag and drop does not work on Windows otherwise: wry puts

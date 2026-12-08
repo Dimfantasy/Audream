@@ -39,6 +39,7 @@
   "The model decides from the words: it is given a length budget estimated from the lyrics — a few seconds per line, plus an intro and an outro — so a longer lyric makes a longer take. An instrumental is asked for the model's own instrumental length, shown beside the toggle.": "模型按词定长度：它会拿到一个按歌词估出的预算——每行几秒，加上前奏和尾奏——所以词越长、成品越长。纯音乐则直接按模型自带的器乐时长来，秒数显示在开关旁边。",
   "The request reached the engine and nothing came back before the five-minute limit, so this is not a take that failed to render — it is one that never started. The usual cause is a model bigger than the card: MiniMax Music 3 at BF16 is about 29 GB of weights, and on a 16 GB card the engine never finishes loading. Pick a smaller precision in Models (Q8_0 or Q4_0 for MiniMax), then try again. If the model fits, the log under Activity has what the engine said before it went quiet.": "请求发到了引擎，但五分钟内没有任何响应——这不是“渲染失败”，是根本没开始。最常见的原因是模型比显存大：MiniMax Music 3 选 BF16 约 29 GB 权重，16 GB 的卡上引擎加载不完。去「模型与引擎」把它换成更小的精度（MiniMax 用 Q8_0 或 Q4_0），再试一次；如果模型装得下，就去「活动」里看引擎停下之前说了什么。",
   "Under 30 seconds": "30 秒以内",
+  "warm lo-fi piano loop, soft vinyl crackle, brushed drums, 80 BPM": "温暖的 lo-fi 钢琴循环，轻微黑胶底噪，刷鼓，80 BPM",
   "{*} selected": "{1} 条已选",
   "— it lands in Clone as the first clip.": "——它会作为第一段片段进入克隆。",
   "— no extra install needed.": "里设置收集器地址即可，不需要额外安装。",
