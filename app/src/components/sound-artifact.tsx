@@ -15,7 +15,7 @@
  */
 
 import { Link } from "react-router-dom";
-import { CheckIcon, ClipboardCopyIcon, ExternalLinkIcon, Trash2Icon } from "@/lib/icons";
+import { CheckIcon, ClipboardCopyIcon, ExternalLinkIcon, Trash2Icon, XIcon } from "@/lib/icons";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -38,10 +38,68 @@ import { api, errorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { formatBytes, formatDuration, formatHz, formatRelative, modelLabel } from "@/lib/format";
 import { promptText } from "@/lib/recipe";
-import { qk, useModels, useSound } from "@/lib/queries";
+import { qk, useModels, useSound, useUpdateSound } from "@/lib/queries";
 import { isMusicSound } from "@/lib/sound-kind";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Sound, SoundScore } from "@/lib/api";
+
+/**
+ * The take's own tags, under the generation facts.
+ *
+ * They are written by whatever made the take — a request's tag list, an
+ * agent's `tags` argument — and they are also what the Library's tag menu
+ * counts, so they are editable here rather than only at generation time. A tag
+ * is stored lower-cased, which is also what the library's own filter matches
+ * against.
+ */
+function TagRow({ sound }: { sound: Sound }) {
+  const update = useUpdateSound();
+  const [draft, setDraft] = useState("");
+  const save = (tags: string[]) => update.mutate({ id: sound.id, patch: { tags } });
+  const add = () => {
+    const tag = draft.trim().toLowerCase();
+    if (!tag) return;
+    if (!sound.tags.includes(tag)) save([...sound.tags, tag]);
+    setDraft("");
+  };
+  return (
+    <div className="border-border/60 mt-1 flex flex-wrap items-center gap-1.5 border-t py-1.5 text-xs">
+      <span className="text-muted-foreground shrink-0">Tags</span>
+      {sound.tags.map((tag) => (
+        <span
+          key={tag}
+          className="bg-muted inline-flex items-center gap-1 rounded-full py-0.5 ps-2 pe-1"
+        >
+          <span data-i18n-skip="">{tag}</span>
+          <button
+            type="button"
+            aria-label={`Remove ${tag}`}
+            className="text-muted-foreground hover:text-foreground rounded-full p-0.5"
+            onClick={() => save(sound.tags.filter((t) => t !== tag))}
+          >
+            <XIcon className="size-3" />
+          </button>
+        </span>
+      ))}
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          add();
+        }}
+        className="inline-flex"
+      >
+        <input
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={add}
+          placeholder="Add tag"
+          aria-label="Add tag"
+          className="border-border focus:border-ring h-6 w-24 rounded-full border border-dashed bg-transparent px-2 text-[11px] outline-none"
+        />
+      </form>
+    </div>
+  );
+}
 
 function Fact({
   label,
@@ -359,7 +417,6 @@ export function SoundArtifact({
         <Fact label="Prompt" value={sound.prompt} data />
         <Fact label="Negative" value={sound.negative_prompt} data />
         <Fact label="Seed" value={sound.seed} />
-        <Fact label="Steps" value={sound.steps} />
         <Fact label="CFG" value={sound.cfg} />
         <Fact label="Duration" value={formatDuration(sound.duration_s)} />
         <Fact
@@ -372,17 +429,15 @@ export function SoundArtifact({
           label="Source"
           value={sound.source === "mcp" ? (sound.client ?? "agent") : sound.source}
         />
-        <Fact
-          label="Engine"
-          value={
-            sound.engine === "yue2cpp"
-              ? "yue2.cpp"
-              : sound.engine === "audiocpp"
-                ? "audio.cpp"
-                : null
-          }
-        />
+        {/* 步数 sits where the engine used to. Which engine ran the take is a
+            property of the model badge above and of nothing the user compares
+            takes by; the step count is a render setting they do. A dash rather
+            than nothing when the take never recorded one: the row then reads
+            as "not recorded" instead of as a cell that is missing. */}
+        <Fact label="Steps" value={sound.steps ?? "—"} />
       </dl>
+
+      <TagRow sound={sound} />
 
       {/* What was sung, and the composition behind it. Both are part of what
           the render is: rerendering the same words is a different request

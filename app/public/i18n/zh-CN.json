@@ -18,6 +18,7 @@
   "-rotate-90": "-rotate-90",
   "1 to 3 minutes": "1 – 3 分钟",
   "30 seconds to 1 minute": "30 秒 – 1 分钟",
+  "Add tag": "添加标签",
   "Added to favourites": "已收藏",
   "An instrumental is asked for this length outright — the model's own instrumental default, shown beside the switch. Lyrics still decide their own length; switch to Fixed to pick another number.": "纯音乐直接按这个长度去生成——用的是模型自带的器乐默认值，就显示在开关旁边。有歌词时仍按词定长度；想自己指定就切到「固定」。",
   "Any length": "任意时长",
