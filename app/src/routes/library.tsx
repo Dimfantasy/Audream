@@ -134,7 +134,6 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
   const [agentsOnly, setAgentsOnly] = useState(false);
 
   const { data: models } = useModels();
-  const { data: tags } = useTags();
   const { data: projects } = useProjects();
   const deleteProject = useDeleteProject();
   const [projectToDelete, setProjectToDelete] = useState<Project | null>(null);
@@ -199,6 +198,17 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
   // of 189. Each page is its own query (the server takes limit/offset), the
   // next one starts on its own when the bottom of the list gets near, and the
   // total comes from the server.
+  // The tag menu counts inside this page's own scope — the shelf, the project,
+  // the favourites — with the tag filter itself left out, because its counts
+  // are what you are choosing from. It used to count the whole library, which
+  // offered "sweep · 11" on a shelf holding none of them: selecting it emptied
+  // the page, and the number above it was never about this page.
+  const tagScope: SoundQuery = useMemo(
+    () => ({ ...query, tag: undefined, limit: undefined, offset: undefined }),
+    [query],
+  );
+  const { data: tags } = useTags(tagScope);
+
   const [pageCount, setPageCount] = useState(1);
   const pages = useQueries({
     queries: Array.from({ length: pageCount }, (_, i) => {
@@ -304,7 +314,7 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
       await Promise.all(ids.map((id) => fn(id)));
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["sounds"] }),
-        qc.invalidateQueries({ queryKey: qk.tags }),
+        qc.invalidateQueries({ queryKey: ["tags"] }),
         qc.invalidateQueries({ queryKey: qk.projects }),
       ]);
       toast.success(done);

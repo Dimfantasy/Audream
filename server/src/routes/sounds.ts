@@ -11,7 +11,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
 import * as dsp from "../audio/dsp.js";
-import { UNSET, type UpdateSoundPatch } from "../db.js";
+import { UNSET, type ListSoundsOptions, type UpdateSoundPatch } from "../db.js";
 import type { Source } from "../schemas.js";
 import { soundEditRequestSchema, soundPatchSchema, soundProcessSchema, understandRequestSchema } from "../schemas.js";
 import type { AudreamService } from "../service.js";
@@ -50,32 +50,40 @@ const uploadSourceSchema = z.enum(["recording", "import", "midi"]).default("reco
 
 const SOURCES: readonly Source[] = ["app", "api", "mcp"];
 
+/** The filters a list request carries, parsed once so `/api/sounds` and
+ *  `/api/tags` cannot drift apart: the tag menu has to count exactly what the
+ *  list underneath it would show, or it offers tags with nothing under them. */
+function soundFilters(
+  raw: Record<string, string | string[] | undefined>,
+): ListSoundsOptions {
+  // 0 means "not asked for" on both ends: a length filter is a window, and
+  // asking for "under 30 seconds" says nothing about where it starts.
+  const minDuration = intQuery(raw.min_duration, "min_duration", 0, 0, 86_400);
+  const maxDuration = intQuery(raw.max_duration, "max_duration", 0, 0, 86_400);
+  return {
+    limit: intQuery(raw.limit, "limit", 100, 1, 500),
+    offset: intQuery(raw.offset, "offset", 0, 0, Number.MAX_SAFE_INTEGER),
+    q: strQuery(raw.q),
+    tag: strQuery(raw.tag),
+    model: strQuery(raw.model),
+    models: listQuery(raw.models),
+    favorite: boolQuery(raw.favorite, "favorite"),
+    local: boolQuery(raw.local, "local"),
+    min_duration: minDuration || undefined,
+    max_duration: maxDuration || undefined,
+    session_id: strQuery(raw.session_id),
+    project_id: strQuery(raw.project_id),
+    parent_id: strQuery(raw.parent_id),
+    voice_id: strQuery(raw.voice_id),
+    source: enumQuery(raw.source, "source", SOURCES),
+    category: enumQuery(raw.category, "category", ["voice", "music", "sfx", "story"] as const),
+  };
+}
+
 export function registerSounds(app: FastifyInstance, svc: AudreamService): void {
-  app.get("/api/sounds", async (request) => {
-    const q = request.query as Record<string, string | string[] | undefined>;
-    // 0 means "not asked for" on both ends: a length filter is a window, and
-    // asking for "under 30 seconds" says nothing about where it starts.
-    const minDuration = intQuery(q.min_duration, "min_duration", 0, 0, 86_400);
-    const maxDuration = intQuery(q.max_duration, "max_duration", 0, 0, 86_400);
-    return svc.listSounds({
-      limit: intQuery(q.limit, "limit", 100, 1, 500),
-      offset: intQuery(q.offset, "offset", 0, 0, Number.MAX_SAFE_INTEGER),
-      q: strQuery(q.q),
-      tag: strQuery(q.tag),
-      model: strQuery(q.model),
-      models: listQuery(q.models),
-      favorite: boolQuery(q.favorite, "favorite"),
-      local: boolQuery(q.local, "local"),
-      min_duration: minDuration || undefined,
-      max_duration: maxDuration || undefined,
-      session_id: strQuery(q.session_id),
-      project_id: strQuery(q.project_id),
-      parent_id: strQuery(q.parent_id),
-      voice_id: strQuery(q.voice_id),
-      source: enumQuery(q.source, "source", SOURCES),
-      category: enumQuery(q.category, "category", ["voice", "music", "sfx", "story"] as const),
-    });
-  });
+  app.get("/api/sounds", async (request) =>
+    svc.listSounds(soundFilters(request.query as Record<string, string | string[] | undefined>)),
+  );
 
   app.get<IdParams>("/api/sounds/:sound_id", async (request) => {
     const sound = svc.getSound(request.params.sound_id);
@@ -310,7 +318,12 @@ export function registerSounds(app: FastifyInstance, svc: AudreamService): void 
     return reply.code(204).send();
   });
 
-  app.get("/api/tags", async () => svc.listTags());
+  // Counts within whatever scope the same query asks for: the Library sends
+  // its shelf, project and favourite filters, so a tag in the menu always has
+  // sounds under it on the page behind the menu.
+  app.get("/api/tags", async (request) =>
+    svc.listTags(soundFilters(request.query as Record<string, string | string[] | undefined>)),
+  );
 }
 
 function hasKey(body: unknown, key: string): boolean {

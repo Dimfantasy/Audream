@@ -3512,8 +3512,11 @@ export class AudreamService {
     return deleted;
   }
 
-  listTags(): TagCount[] {
-    return this.db.listTags();
+  /** Tag counts, scoped by the same filters a sound list takes — the Library
+   *  asks for its own shelf's counts so a tag in the menu always has something
+   *  under it. */
+  listTags(options: ListSoundsOptions = {}): TagCount[] {
+    return this.db.listTags(options);
   }
 
   /**

@@ -104,3 +104,52 @@ describe("library length window", () => {
     expect(items[0]?.id).toBe("voice-import");
   });
 });
+
+/**
+ * The tag menu counts inside the shelf it is drawn on. It used to count the
+ * whole library, so a shelf could offer "sweep · 11" with none of them under
+ * it, and the page emptied the moment the tag was picked.
+ */
+describe("tag counts follow the scope", () => {
+  function seed(): Database {
+    const db = new Database(":memory:");
+    db.insertSound(
+      sound("music-take", { model: "ace-step", category: "music", tags: ["sweep", "promo"] }),
+      "music-take.wav",
+    );
+    db.insertSound(
+      sound("voice-take", { model: "tts", category: "voice", tags: ["sweep", "door"] }),
+      "voice-take.wav",
+    );
+    db.insertSound(
+      sound("unfiled", { model: "ace-step", tags: ["sweep"] }),
+      "unfiled.wav",
+    );
+    return db;
+  }
+
+  it("counts the whole library with no scope", () => {
+    const tags = seed().listTags();
+    expect(Object.fromEntries(tags.map((t) => [t.tag, t.count]))).toEqual({
+      sweep: 3,
+      door: 1,
+      promo: 1,
+    });
+  });
+
+  it("counts one shelf only", () => {
+    // `unfiled` is an audio.cpp take with no stated category: it is on the
+    // music shelf through its model, so it counts there and not on voice.
+    const tags = seed().listTags({ category: "music", models: ["ace-step"] });
+    expect(Object.fromEntries(tags.map((t) => [t.tag, t.count]))).toEqual({
+      sweep: 2,
+      promo: 1,
+    });
+  });
+
+  it("a tag with nothing in the scope is not offered", () => {
+    const tags = seed().listTags({ category: "voice", models: ["tts"] });
+    expect(tags.map((t) => t.tag).sort()).toEqual(["door", "sweep"]);
+    expect(tags.find((t) => t.tag === "promo")).toBeUndefined();
+  });
+});

@@ -1957,10 +1957,14 @@ export class Database {
     for (const tag of tags) insert.run(soundId, tag);
   }
 
-  listTags(): TagCount[] {
+  /** Tag counts, optionally inside the same scope the list is showing (a
+   *  shelf, a project, the favourites) rather than across the whole library. */
+  listTags(options: ListSoundsOptions = {}): TagCount[] {
+    const { clause, params } = this.soundFilter(options);
     const rows = this.prep(
-      "SELECT tag, COUNT(*) c FROM sound_tags GROUP BY tag ORDER BY c DESC, tag",
-    ).all() as { tag: string; c: number }[];
+      "SELECT st.tag tag, COUNT(*) c FROM sound_tags st JOIN sounds s ON s.id = st.sound_id " +
+        `${clause} GROUP BY st.tag ORDER BY c DESC, st.tag`,
+    ).all(...params) as { tag: string; c: number }[];
     return rows.map((r) => ({ tag: r.tag, count: r.c }));
   }
 
@@ -2136,8 +2140,12 @@ export class Database {
     return row ? row.filename : null;
   }
 
-  listSounds(options: ListSoundsOptions = {}): [Sound[], number] {
-    const { limit = 100, offset = 0 } = options;
+  /** The WHERE clause a sound list is narrowed by — shared by `listSounds` and
+   *  by the tag counts behind the Library's tag menu. They have to agree: the
+   *  menu used to count the whole library while the list under it was one
+   *  shelf, so it offered tags that shelf had nothing under, and picking one
+   *  emptied the page. */
+  private soundFilter(options: ListSoundsOptions): { clause: string; params: SqlParam[] } {
     const where: string[] = [];
     const params: SqlParam[] = [];
     if (options.q) {
@@ -2229,8 +2237,12 @@ export class Database {
       where.push("EXISTS (SELECT 1 FROM sound_tags t WHERE t.sound_id=s.id AND t.tag=?)");
       params.push(options.tag.toLowerCase());
     }
-    const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    return { clause: where.length ? `WHERE ${where.join(" AND ")}` : "", params };
+  }
 
+  listSounds(options: ListSoundsOptions = {}): [Sound[], number] {
+    const { limit = 100, offset = 0 } = options;
+    const { clause, params } = this.soundFilter(options);
     const total = (
       this.prep(`SELECT COUNT(*) c FROM sounds s ${clause}`).get(...params) as { c: number }
     ).c;

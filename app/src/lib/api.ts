@@ -2658,7 +2658,10 @@ export interface AudreamApi {
   /** Regenerate one window of a sound, keeping the rest of it. Async like
    *  `generate` — it is a model render, so it returns a job. */
   repaintSound(req: RepaintRequest): Promise<JobRef>;
-  listTags(): Promise<TagCount[]>;
+  /** Tag counts, optionally scoped by the same filters a sound list takes — the
+   *  Library asks for its own shelf's, so a tag in the menu always has sounds
+   *  under it. */
+  listTags(query?: SoundQuery): Promise<TagCount[]>;
   getLogs(lines?: number): Promise<LogTail>;
   listSessions(limit?: number): Promise<Session[]>;
 
@@ -3371,7 +3374,7 @@ export const httpApi: AudreamApi = {
   repaintSound: (req) =>
     request<JobRef>("/api/repaint", { method: "POST", body: JSON.stringify(req) }),
 
-  listTags: () => request<TagCount[]>("/api/tags"),
+  listTags: (query) => request<TagCount[]>(`/api/tags${qs(query)}`),
 
   getLogs: (lines = 200) => request<LogTail>(`/api/logs?lines=${lines}`),
 

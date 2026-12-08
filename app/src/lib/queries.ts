@@ -1,4 +1,4 @@
-/** react-query wiring: keys, reads, and mutations with toast-on-error. */
+﻿/** react-query wiring: keys, reads, and mutations with toast-on-error. */
 
 import {
   useMutation,
@@ -110,7 +110,7 @@ export const qk = {
   /** Separate from `sound`: a list row already carries the coarse peaks, and
    *  this is the heavier picture only the detail view asks for. */
   soundWaveform: (id: string) => ["sound", id, "waveform"] as const,
-  tags: ["tags"] as const,
+  tags: (scope?: SoundQuery) => ["tags", scope ?? null] as const,
   sessions: ["sessions"] as const,
   session: (id: string) => ["session", id] as const,
   projects: ["projects"] as const,
@@ -973,8 +973,11 @@ export function useSoundWaveform(id: string | null): UseQueryResult<SoundWavefor
   });
 }
 
-export function useTags(): UseQueryResult<TagCount[]> {
-  return useQuery({ queryKey: qk.tags, queryFn: () => api.listTags() });
+/** Tag counts for a scope — pass the filters the list under the menu is using
+ *  (a shelf, a project, the favourites) and the counts match what selecting a
+ *  tag would show. No argument counts the whole library. */
+export function useTags(scope?: SoundQuery): UseQueryResult<TagCount[]> {
+  return useQuery({ queryKey: qk.tags(scope), queryFn: () => api.listTags(scope) });
 }
 
 /** What this server allows. Fixed for the server's lifetime, so fetched once.
@@ -1202,7 +1205,7 @@ export function useUpdateSound() {
     onSuccess: (sound, { patch }) => {
       void qc.invalidateQueries({ queryKey: ["sounds"] });
       void qc.invalidateQueries({ queryKey: qk.sound(sound.id) });
-      void qc.invalidateQueries({ queryKey: qk.tags });
+      void qc.invalidateQueries({ queryKey: ["tags"] });
       // Moving a sound in/out of a project changes project sound_counts too.
       if ("project_id" in patch) void qc.invalidateQueries({ queryKey: qk.projects });
       // A finished turn holds its own copy of the row it produced; without
@@ -1553,7 +1556,7 @@ export function useDeleteSession() {
       // Its sounds went with it, so every sound-shaped view is stale too.
       void qc.invalidateQueries({ queryKey: qk.sessions });
       void qc.invalidateQueries({ queryKey: ["sounds"] });
-      void qc.invalidateQueries({ queryKey: qk.tags });
+      void qc.invalidateQueries({ queryKey: ["tags"] });
     },
   });
 }
@@ -1650,7 +1653,7 @@ export function useDeleteStory() {
       // Only the library-shaped views need refreshing when the audio went too.
       if (deleteSounds) {
         void qc.invalidateQueries({ queryKey: ["sounds"] });
-        void qc.invalidateQueries({ queryKey: qk.tags });
+        void qc.invalidateQueries({ queryKey: ["tags"] });
       }
     },
   });
@@ -1897,7 +1900,7 @@ export function useDeleteSound() {
     onSuccess: (_result, id) => {
       toast.success("Sound deleted");
       void qc.invalidateQueries({ queryKey: ["sounds"] });
-      void qc.invalidateQueries({ queryKey: qk.tags });
+      void qc.invalidateQueries({ queryKey: ["tags"] });
       // The thread's finished card points at a row that no longer exists;
       // drop it rather than leaving a card that 404s when played.
       useSessionStore.getState().dropSound(id);
