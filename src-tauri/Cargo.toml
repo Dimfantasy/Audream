@@ -1,6 +1,6 @@
 [package]
 name = "audream-desktop"
-version = "0.6.11"
+version = "0.6.12"
 description = "Local sound effects, music and speech from open-weight models"
 authors = ["Audream"]
 license = "MIT"

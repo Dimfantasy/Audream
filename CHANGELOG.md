@@ -6,6 +6,23 @@ to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.12] - 2026-12-08
+
+### Added
+- **A library's rows can be picked and acted on in batches.** A Select toggle turns each row into a checkbox — a click picks the row instead of playing it — and the bar above the list acts on everything picked at once: favourite, move to a project, or delete, which asks once and says the audio files go with the rows. The bar names the count, selects every row in the current result, and stays at the top while the list scrolls.
+- **The generation details show the step count and the take's own tags.** The engine line is gone — which engine ran a take is on the model badge above — and the step count takes its place, a dash when the take never recorded one. Under the facts, a tag row adds and removes the tags the take carries; the Library's tag menu follows it, because it counts the same rows.
+
+### Fixed
+- **The tag menu counts the page it is drawn on, so its numbers are true.** It used to count the whole library while the list under it was one shelf: a shelf with none of those takes offered "sweep · 11", and picking it emptied the page.
+
+### Changed
+- **The library's header stays put while the list scrolls, and the list pages itself.** Title, count, kind tabs, filters and the batch bar are one block pinned to the top of the panel, so the filters that decide what "all" means are reachable from anywhere in the list. Each page is 200 rows and the next one arrives when the bottom comes into view — no button to press, and nothing swapped out under the pointer.
+- **A window can no longer shrink into the phone layout.** Below 840 px the page lays out for a phone — a rail with one create entry, the composer over the list — which is not a mode a desktop window should enter. The window now stops at 900 × 560; the floor sits above 840 rather than at it, so a 1366-wide screen at 150% scaling still fits.
+- **The prompt box's example follows the model's kind.** A music model no longer opens on a door slam; a sound-effects model still does.
+- **Settings → Updates has a report form.** Feedback or a suggestion, one sentence, and submit: the report goes to the maintainer's group chat. The contact line is optional, and so is the diagnostics block — version, GPU, models, the last 60 log lines — which can be read before it is sent and whose account paths are masked to `%USERPROFILE%`. Submitting needs a connection; a machine with no network can copy the text instead.
+- **New and extended API surface.** `GET /api/sounds` takes `min_duration`, `max_duration` and `local`; `GET /api/tags` takes the same filters as the list, so its counts match what selecting a tag would show; `POST /api/feedback` is new.
+
+
 ## [0.6.11] - 2026-12-08
 
 ### Added
@@ -544,7 +561,8 @@ Initial public release, MIT-licensed. Everything below is new.
   `SOUNDBOX_ALLOWED_HOSTS`), and requires JSON or an `X-Soundbox` header on
   mutating API requests.
 
-[Unreleased]: https://github.com/Dimfantasy/Audream/compare/v0.6.11...HEAD
+[Unreleased]: https://github.com/Dimfantasy/Audream/compare/v0.6.12...HEAD
+[0.6.12]: https://github.com/Dimfantasy/Audream/compare/v0.6.11...v0.6.12
 [0.6.11]: https://github.com/Dimfantasy/Audream/compare/v0.6.10...v0.6.11
 [0.7.0]: https://github.com/Dimfantasy/Audream/compare/v0.6.10...v0.7.0
 [0.6.10]: https://github.com/Dimfantasy/Audream/compare/v0.6.9...v0.6.10
