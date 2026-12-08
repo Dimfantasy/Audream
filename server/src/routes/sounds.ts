@@ -65,6 +65,7 @@ export function registerSounds(app: FastifyInstance, svc: AudreamService): void 
       model: strQuery(q.model),
       models: listQuery(q.models),
       favorite: boolQuery(q.favorite, "favorite"),
+      local: boolQuery(q.local, "local"),
       min_duration: minDuration || undefined,
       max_duration: maxDuration || undefined,
       session_id: strQuery(q.session_id),

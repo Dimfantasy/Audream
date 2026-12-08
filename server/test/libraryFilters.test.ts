@@ -85,8 +85,22 @@ describe("library length window", () => {
     const db = seed();
     db.insertSound(sound("recorded", { model: "recording" }), "recorded.wav");
     db.insertSound(sound("hummed", { model: "midi" }), "hummed.wav");
-    const [items, total] = db.listSounds({ models: ["import", "recording", "midi"] });
+    const [items, total] = db.listSounds({ local: true });
     expect(total).toBe(3);
     expect(items.map((s) => s.id).sort()).toEqual(["hummed", "imported", "recorded"]);
+  });
+
+  it("local narrows a category instead of widening it", () => {
+    const db = new Database(":memory:");
+    db.insertSound(sound("voice-import", { model: "import", category: "voice" }), "voice-import.wav");
+    db.insertSound(sound("track-import", { model: "import", category: "music" }), "track-import.wav");
+    db.insertSound(sound("made", { model: "ace-step" }), "made.wav");
+    const [items, total] = db.listSounds({
+      category: "voice",
+      models: ["ace-step"],
+      local: true,
+    });
+    expect(total).toBe(1);
+    expect(items[0]?.id).toBe("voice-import");
   });
 });

@@ -67,11 +67,9 @@ import { api, type Model, type Project, type SoundQuery } from "@/lib/api";
 const ALL = "__all__";
 
 /** The Model menu's own entry for sounds no model made: an imported file or a
- *  recording is stored with one of these as its model id (see the upload
- *  route's `source`), which is why one entry stands for the whole local shelf
- *  instead of three near-identical ones. */
+ *  recording. The server takes this as `local`, a flag that narrows a category
+ *  shelf rather than being one more model id in an OR. */
 const LOCAL = "__local__";
-const LOCAL_MODELS = ["import", "recording", "midi"];
 
 /** Length buckets, in seconds — the unit the server filters on. A bucket may
  *  name only one end: "under 30 seconds" says nothing about where it starts. */
@@ -173,15 +171,11 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
       // client-side silently dropped a category's sounds once they fell past
       // the first page of the *unfiltered* list.
       model: modelId === ALL || localOnly ? undefined : modelId,
-      // "Local files" is the one model filter that is a list rather than a
-      // name: it asks for the upload sources, and drops the category with
-      // them, because the category clause would otherwise OR every generated
+      // "Local files" is a flag, not a model list: the server ANDs it with the
+      // category, where a model list would be OR'd and drag every generated
       // sound of the shelf straight back in.
-      models: localOnly
-        ? [...LOCAL_MODELS]
-        : modelId === ALL && listCategory
-          ? categoryModelIds
-          : undefined,
+      models: modelId === ALL && !localOnly && listCategory ? categoryModelIds : undefined,
+      local: localOnly || undefined,
       // Category pages also match the sound's own stated shelf, so an imported
       // file (no model) still lands on the right page.
       category: modelId === ALL || localOnly ? listCategory : undefined,

@@ -353,6 +353,11 @@ const SOUND_SELECT =
 /** GROUP_CONCAT separator for mcpClients — a control character no UUID contains. */
 const CONCAT_SEP = "\u001f";
 
+/** A sound no model made is stored under one of these as its model id — the
+ *  same closed set the upload route accepts as `source`. The Library's "local
+ *  files" filter is exactly this list. */
+const UPLOAD_SOURCES = ["import", "recording", "midi"];
+
 interface SoundScoreRow {
   id: string;
   sound_id: string;
@@ -548,6 +553,10 @@ export interface ListSoundsOptions {
    *  `story` is not a model category — it is the studio's mixdown, which is
    *  written with the model id "story" (see `Service.exportStory`). */
   category?: "voice" | "music" | "sfx" | "story" | null;
+  /** Only sounds no model made: an imported file or a recording, stored under
+   *  its upload source. Unlike `models` this is an AND — on a category page it
+   *  narrows that shelf instead of widening it onto every local file. */
+  local?: boolean | null;
   favorite?: boolean | null;
   /** Length window in seconds, inclusive. The library's duration filter asks
    *  for one side of it ("under 30s" is `max_duration: 30`); either end may
@@ -2149,18 +2158,32 @@ export class Database {
     } else if (options.category) {
       // Two ways onto a shelf: a generated sound is found through its model,
       // an imported one names its category outright (it has no model to ask).
-      const ids = options.models ?? [];
-      const clauses = ["s.category = ?"];
-      const args: SqlParam[] = [options.category];
-      if (ids.length) {
-        clauses.push(`s.model IN (${ids.map(() => "?").join(",")})`);
-        args.push(...ids);
+      // With `local` the shelf is a narrowing (see below), so the category is
+      // an equality rather than one arm of an OR.
+      if (options.local) {
+        where.push("s.category = ?");
+        params.push(options.category);
+      } else {
+        const ids = options.models ?? [];
+        const clauses = ["s.category = ?"];
+        const args: SqlParam[] = [options.category];
+        if (ids.length) {
+          clauses.push(`s.model IN (${ids.map(() => "?").join(",")})`);
+          args.push(...ids);
+        }
+        where.push(`(${clauses.join(" OR ")})`);
+        params.push(...args);
       }
-      where.push(`(${clauses.join(" OR ")})`);
-      params.push(...args);
     } else if (options.models && options.models.length) {
       where.push(`s.model IN (${options.models.map(() => "?").join(",")})`);
       params.push(...options.models);
+    }
+    if (options.local) {
+      // The upload sources, in one place: an import, a recording and a MIDI
+      // take are the only sounds that name where they came from instead of
+      // which model made them.
+      where.push(`s.model IN (${UPLOAD_SOURCES.map(() => "?").join(",")})`);
+      params.push(...UPLOAD_SOURCES);
     }
     if (options.source) {
       where.push("s.source = ?");

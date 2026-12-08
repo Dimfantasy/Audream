@@ -2118,6 +2118,9 @@ export interface SoundQuery {
    *  filtering client-side, which silently drops matches once the category's
    *  sounds fall past the first page of the unfiltered list. */
   models?: string[];
+  /** Only sounds no model made (imports and recordings). ANDs with
+   *  `category`, unlike `models`, which widens a shelf. */
+  local?: boolean;
   /** Length window in seconds, inclusive. The Library's duration filter sends
    *  one side of it ("under 30 seconds" is `max_duration: 30`). */
   min_duration?: number;
