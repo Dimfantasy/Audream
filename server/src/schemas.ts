@@ -527,6 +527,12 @@ export interface Voice {
   notes?: string | null;
   /** Served URL of a generated avatar (`/artwork/<file>.png`), or null. */
   artwork?: string | null;
+  /** What this voice is for. `"speech"` reads lines; `"singing"` is a clip of
+   *  someone singing, meant for a voice-conversion model. The stored artifact
+   *  is the same either way — a reference clip — so the field only decides
+   *  which panel lists it, never whether a model can use it. Older rows read
+   *  as `"speech"`. */
+  purpose?: "speech" | "singing";
   /** How many library sounds were read in this voice — single-voice reads and
    *  conversions, the same set `GET /api/sounds?voice_id=` returns. */
   read_count?: number;
@@ -1259,6 +1265,9 @@ export const voiceCreateSchema = z.object({
    *  alternative to uploading one. Lets a generated read become a voice. */
   source_sound_id: z.string().nullish(),
   reference_text: referenceTextSchema,
+  /** See `Voice.purpose`. Defaults to a reading voice, which is what every
+   *  caller that predates the field meant. */
+  purpose: z.enum(["speech", "singing"]).default("speech"),
   /** clone only: clean the clip up before saving — DC offset out, silence cut
    *  off both ends, an over-full-scale peak pulled back. Never boosts or
    *  re-tones it. Off by default so an API caller gets their bytes verbatim. */
@@ -1371,6 +1380,9 @@ export type VoiceExport = z.infer<typeof voiceExportSchema>;
 export const voicePatchSchema = z.object({
   name: z.string().min(1).max(120).optional(),
   notes: z.string().max(2000).nullish(),
+  /** Move a voice between the reading and singing shelves without touching
+   *  its clips. */
+  purpose: z.enum(["speech", "singing"]).optional(),
   /** Update transcripts by sample id, without changing the audio or its order. */
   samples: z.array(z.object({ id: z.string(), reference_text: referenceTextSchema }))
     .max(5).optional(),

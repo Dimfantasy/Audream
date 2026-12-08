@@ -518,7 +518,14 @@ function VoiceConvertDialog({
   const model = ready.find((m) => m.id === modelId) ?? ready[0];
   // Conversion works by matching reference audio, which a builtin doesn't
   // have — the backend rejects them outright, so they never reach the picker.
-  const clones = voices.filter((v) => v.kind === "clone");
+  const clones = voices
+    .filter((v) => v.kind === "clone")
+    // A singing voice is what a conversion actually wants, so it is offered
+    // first instead of wherever it happens to sit in the library's order.
+    .sort(
+      (a, b) =>
+        Number(b.purpose === "singing") - Number(a.purpose === "singing"),
+    );
   const items = sounds.data?.items ?? [];
 
   // Back to a blank form each time it opens, so a conversion cannot be
@@ -737,6 +744,10 @@ export function VoiceLabPage() {
   );
 
   const all = useMemo(() => voices.data ?? [], [voices.data]);
+  /** Voices a line can actually be read in. A singing voice has a clip and no
+   *  text-to-speech model, so it would fail the moment a read reached it —
+   *  kept out of the comparison rather than offered and then refused. */
+  const reading = useMemo(() => all.filter((v) => v.purpose !== "singing"), [all]);
   const modelsById = useMemo(
     () => new Map((models.data ?? []).map((m) => [m.id, m])),
     [models.data],
@@ -1071,9 +1082,9 @@ export function VoiceLabPage() {
           page is about. */}
       {/* Under the grid rather than above it: the cards are where a voice is
           met, and a comparison only makes sense once there are two to pick. */}
-      {all.length >= COMPARE_MIN && (
+      {reading.length >= COMPARE_MIN && (
         <ComparePanel
-          voices={all}
+          voices={reading}
           models={readyTts}
           line={tryLine}
           onLineChange={setTryLine}

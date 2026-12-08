@@ -164,6 +164,16 @@ function AvatarButton({
 }
 
 function KindPill({ voice }: { voice: Voice }) {
+  // A singing voice is still a clone — the same reference clip — so the pill
+  // names what it is for rather than pretending it is a different kind. That
+  // is also what tells the two shelves apart at a glance.
+  if (voice.purpose === "singing") {
+    return (
+      <Badge variant="outline" className="readout">
+        唱歌
+      </Badge>
+    );
+  }
   return (
     <Badge variant="outline" className="readout">
       {voice.kind === "clone" ? "Clone" : "Built-in"}

@@ -53,6 +53,7 @@ const StudioPage = lazy(() => import("@/routes/studio").then((m) => ({ default: 
 const VoiceCreatePage = lazy(() => import("@/routes/voice-create").then((m) => ({ default: m.VoiceCreatePage })));
 const VoiceCloneCreatePage = lazy(() => import("@/routes/voice-create").then((m) => ({ default: m.VoiceCloneCreatePage })));
 const VoiceDesignCreatePage = lazy(() => import("@/routes/voice-create").then((m) => ({ default: m.VoiceDesignCreatePage })));
+const VoiceSingingCreatePage = lazy(() => import("@/routes/voice-create-singing").then((m) => ({ default: m.VoiceSingingCreatePage })));
 const VoiceLabPage = lazy(() => import("@/routes/voice-lab").then((m) => ({ default: m.VoiceLabPage })));
 const SettingsPage = lazy(() => import("@/routes/settings").then((m) => ({ default: m.SettingsPage })));
 const ActivityPage = lazy(() => import("@/routes/activity").then((m) => ({ default: m.ActivityPage })));
@@ -259,6 +260,7 @@ function AppShellReady() {
             <Route path="/voice/new" element={<VoiceCreatePage />} />
             <Route path="/voice/new/clone" element={<VoiceCloneCreatePage />} />
             <Route path="/voice/new/design" element={<VoiceDesignCreatePage />} />
+            <Route path="/voice/new/song" element={<VoiceSingingCreatePage />} />
             {/* Calls: real-time voice calls with characters. Pulled from
                 releases until they are ready (lib/features.ts); without the
                 flag an old /calls link lands on the home page. */}

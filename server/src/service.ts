@@ -4368,6 +4368,7 @@ export class AudreamService {
           voice_id: req.voice_id,
           model_id: req.model_id ?? null,
           notes: req.notes ?? null,
+          purpose: req.purpose,
         },
         null,
       );
@@ -4412,6 +4413,7 @@ export class AudreamService {
         reference_file: `/files/${filename}`,
         model_id: req.model_id ?? null,
         notes: req.notes ?? null,
+        purpose: req.purpose,
       },
       filename,
     );

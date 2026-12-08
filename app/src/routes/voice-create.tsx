@@ -27,6 +27,7 @@ import {
   LibraryIcon,
   Loader2Icon,
   MicIcon,
+  MusicIcon,
   SquareIcon,
   UploadIcon,
   WandSparklesIcon,
@@ -229,88 +230,126 @@ export function VoiceCreatePage() {
         </p>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-3">
-        <MethodCard
-          title="Clone"
-          description="Copy a speaker from clips you upload or record — up to five of the same person."
-          gauge={
-            <RingGauge
-              value={MAX_TOTAL_S * 0.35}
-              max={MAX_TOTAL_S}
-              min={MIN_CLIP_S}
-            >
-              <MicIcon className={iconCls} />
-            </RingGauge>
-          }
-          marks={`Min ${MIN_CLIP_S} sec · Max ${MAX_TOTAL_S} sec`}
-          action={
-            <Button asChild>
-              <Link to="/voice/new/clone">Create</Link>
-            </Button>
-          }
-        />
-        <MethodCard
-          title="创造"
-          description="不提供音频文件，只按文字描述生成一个音色——性别、年龄、音色、语速、语气都可以指定。"
-          gauge={
-            <RingGauge value={0} max={1}>
-              <WandSparklesIcon className={iconCls} />
-            </RingGauge>
-          }
-          marks="不需要音频"
-          action={
-            <Button asChild>
-              <Link to="/voice/new/design">创建</Link>
-            </Button>
-          }
-        />
-        <MethodCard
-          title="Import"
-          description="Bring in a .audream-voice.json exported from Audream on another machine, or a backup."
-          gauge={
-            <RingGauge value={0} max={1}>
-              <FileJsonIcon className={iconCls} />
-            </RingGauge>
-          }
-          marks="One voice file"
-          action={
-            <>
-              <input
-                ref={importInput}
-                type="file"
-                accept=".json,application/json"
-                className="hidden"
-                onChange={(e) => {
-                  const picked = e.target.files?.[0];
-                  e.target.value = "";
-                  if (picked)
-                    importer.mutate(picked, {
-                      onSuccess: () => navigate("/voice/lab"),
-                    });
-                }}
-              />
-              <Button
-                disabled={importer.isPending}
-                onClick={() => importInput.current?.click()}
+      <section className="space-y-3">
+        <div>
+          <h2 className="font-display text-lg font-extrabold uppercase tracking-wide">
+            语音人声克隆
+          </h2>
+          <p className="text-muted-foreground text-sm">
+            朗读、配音用的音色：从说话片段里复制一个人的声音。
+          </p>
+        </div>
+        <div className="grid gap-4 md:grid-cols-3">
+          <MethodCard
+            title="Clone"
+            description="Copy a speaker from clips you upload or record — up to five of the same person."
+            gauge={
+              <RingGauge
+                value={MAX_TOTAL_S * 0.35}
+                max={MAX_TOTAL_S}
+                min={MIN_CLIP_S}
               >
-                {importer.isPending ? "Importing…" : "Choose file"}
+                <MicIcon className={iconCls} />
+              </RingGauge>
+            }
+            marks={`Min ${MIN_CLIP_S} sec · Max ${MAX_TOTAL_S} sec`}
+            action={
+              <Button asChild>
+                <Link to="/voice/new/clone">Create</Link>
               </Button>
-            </>
-          }
-        />
-      </div>
+            }
+          />
+          <MethodCard
+            title="创造"
+            description="不提供音频文件，只按文字描述生成一个音色——性别、年龄、音色、语速、语气都可以指定。"
+            gauge={
+              <RingGauge value={0} max={1}>
+                <WandSparklesIcon className={iconCls} />
+              </RingGauge>
+            }
+            marks="不需要音频"
+            action={
+              <Button asChild>
+                <Link to="/voice/new/design">创建</Link>
+              </Button>
+            }
+          />
+          <MethodCard
+            title="Import"
+            description="Bring in a .audream-voice.json exported from Audream on another machine, or a backup."
+            gauge={
+              <RingGauge value={0} max={1}>
+                <FileJsonIcon className={iconCls} />
+              </RingGauge>
+            }
+            marks="One voice file"
+            action={
+              <>
+                <input
+                  ref={importInput}
+                  type="file"
+                  accept=".json,application/json"
+                  className="hidden"
+                  onChange={(e) => {
+                    const picked = e.target.files?.[0];
+                    e.target.value = "";
+                    if (picked)
+                      importer.mutate(picked, {
+                        onSuccess: () => navigate("/voice/lab"),
+                      });
+                  }}
+                />
+                <Button
+                  disabled={importer.isPending}
+                  onClick={() => importInput.current?.click()}
+                >
+                  {importer.isPending ? "Importing…" : "Choose file"}
+                </Button>
+              </>
+            }
+          />
+        </div>
 
-      <p className="text-muted-foreground text-sm">
-        Have a sound in your Library already?{" "}
-        <Link
-          to="/library/speech"
-          className="text-foreground underline underline-offset-4"
-        >
-          Open it
-        </Link>{" "}
-        and choose <em>Make a voice from this</em> — it lands in Clone as the
-        first clip.
-      </p>
+        <p className="text-muted-foreground text-sm">
+          Have a sound in your Library already?{" "}
+          <Link
+            to="/library/speech"
+            className="text-foreground underline underline-offset-4"
+          >
+            Open it
+          </Link>{" "}
+          and choose <em>Make a voice from this</em> — it lands in Clone as the
+          first clip.
+        </p>
+      </section>
+
+      <section className="space-y-3">
+        <div>
+          <h2 className="font-display text-lg font-extrabold uppercase tracking-wide">
+            音乐人声克隆
+          </h2>
+          <p className="text-muted-foreground text-sm">
+            换声用的音色：给一首歌，先分出人声轨，再截取一段保存。
+          </p>
+        </div>
+        <div className="grid gap-4 md:grid-cols-3">
+          <MethodCard
+            title="从歌曲取人声"
+            description="选一首作品库里的歌，分离出人声轨，在完整波形上自动或手动截取一段，存成音色——换声模型用它把别人的歌唱成这个声音。"
+            gauge={
+              <RingGauge value={12} max={MAX_CLIP_S} min={MIN_CLIP_S}>
+                <MusicIcon className={iconCls} />
+              </RingGauge>
+            }
+            marks={`一段 ${MIN_CLIP_S}–${MAX_CLIP_S} 秒的人声`}
+            action={
+              <Button asChild>
+                <Link to="/voice/new/song">开始</Link>
+              </Button>
+            }
+          />
+        </div>
+      </section>
     </div>
   );
 }

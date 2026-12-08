@@ -177,7 +177,12 @@ CREATE TABLE IF NOT EXISTS voices (
     filename   TEXT,
     voice_id   TEXT,
     model_id   TEXT,
-    notes      TEXT
+    notes      TEXT,
+    -- What this voice is for: 'speech' (read lines with it) or 'singing'
+    -- (hand its clip to a voice-conversion model). Both are the same kind of
+    -- object — a reference clip — so this only decides which panel offers it,
+    -- never whether a model accepts it.
+    purpose    TEXT NOT NULL DEFAULT 'speech'
 );
 CREATE INDEX IF NOT EXISTS idx_voices_created ON voices(created_at DESC);
 
@@ -510,6 +515,8 @@ interface VoiceRow {
    *  Stored as a filename, not a URL, for the same reason `filename` is: the
    *  route prefix is the API's business, not the database's. */
   artwork: string | null;
+  /** 'speech' or 'singing' — see the SCHEMA note on `voices.purpose`. */
+  purpose: string;
   /** Computed, not stored: how many library sounds were read in this voice.
    *  See VOICE_SELECT. */
   read_count?: number;
@@ -688,6 +695,7 @@ export class Database {
       // which reads as the button doing nothing.
       "ALTER TABLE sounds ADD COLUMN project_excluded INTEGER NOT NULL DEFAULT 0",
       "ALTER TABLE voices ADD COLUMN artwork TEXT",
+      "ALTER TABLE voices ADD COLUMN purpose TEXT NOT NULL DEFAULT 'speech'",
       "ALTER TABLE voice_samples ADD COLUMN reference_text TEXT",
       "ALTER TABLE story_segments ADD COLUMN kind TEXT NOT NULL DEFAULT 'line'",
       "ALTER TABLE story_segments ADD COLUMN trim_start_s REAL NOT NULL DEFAULT 0",
@@ -1757,8 +1765,8 @@ export class Database {
 
   createVoice(voice: Voice, filename: string | null): Voice {
     this.prep(
-      `INSERT INTO voices (id, name, kind, created_at, filename, voice_id, model_id, notes)
-       VALUES (?,?,?,?,?,?,?,?)`,
+      `INSERT INTO voices (id, name, kind, created_at, filename, voice_id, model_id, notes, purpose)
+       VALUES (?,?,?,?,?,?,?,?,?)`,
     ).run(
       voice.id,
       voice.name,
@@ -1768,6 +1776,7 @@ export class Database {
       voice.voice_id ?? null,
       voice.model_id ?? null,
       voice.notes ?? null,
+      voice.purpose ?? "speech",
     );
     return voice;
   }
@@ -1884,6 +1893,10 @@ export class Database {
     if (patch.notes !== undefined) {
       sets.push("notes=?");
       args.push(patch.notes ?? null);
+    }
+    if (patch.purpose !== undefined) {
+      sets.push("purpose=?");
+      args.push(patch.purpose);
     }
     return this.conn.transaction(() => {
       if (sets.length) {
@@ -2619,6 +2632,7 @@ function rowToVoice(row: VoiceRow, samples: VoiceSample[] = []): Voice {
     model_id: row.model_id,
     notes: row.notes,
     artwork: row.artwork ? `/artwork/${row.artwork}` : null,
+    purpose: row.purpose === "singing" ? "singing" : "speech",
     read_count: row.read_count ?? 0,
     samples: row.kind === "builtin" ? [] : samples,
   };

@@ -486,6 +486,10 @@ export interface Voice {
   /** Served URL of a generated avatar (`/artwork/…png`), or null/absent when
    *  none has been drawn. Optional so a server predating artwork still fits. */
   artwork?: string | null;
+  /** What this voice is for: "speech" reads lines, "singing" is a clip for a
+   *  voice-conversion model. Absent on an older server, which only had
+   *  speech. */
+  purpose?: "speech" | "singing";
   /** How many library sounds were read in this voice — what
    *  `listSounds({ voice_id })` returns. Absent on an older server. */
   read_count?: number;
@@ -528,11 +532,15 @@ export interface VoiceCreate {
   /** clone: trim silence off the ends, take out DC offset and pull a hot peak
    *  back. Never boosts or re-tones the clip. */
   tidy?: boolean;
+  /** "speech" (default) reads lines; "singing" is a clip of someone singing,
+   *  for a voice-conversion model. Same file either way. */
+  purpose?: "speech" | "singing";
 }
 
 export interface VoicePatch {
   name?: string;
   notes?: string | null;
+  purpose?: "speech" | "singing";
   samples?: { id: string; reference_text?: string | null }[];
 }
 
@@ -2807,6 +2815,8 @@ export interface AudreamApi {
     modelId?: string | null,
     tidy?: boolean,
     referenceText?: string | null,
+    /** "singing" files it on the singing shelf; anything else reads as speech. */
+    purpose?: "speech" | "singing",
   ): Promise<Voice>;
   /** Add a clip to a clone voice: a WAV from disk or the mic, or a library
    *  sound by id. Returns the voice with its new clip list. */
@@ -3650,7 +3660,7 @@ export const httpApi: AudreamApi = {
 
   // The WAV is the whole body, so the name/notes ride as query params and the
   // Content-Type override stops `request` from labelling the bytes as JSON.
-  uploadVoice: (name, file, notes, modelId, tidy, referenceText) =>
+  uploadVoice: (name, file, notes, modelId, tidy, referenceText, purpose) =>
     request<Voice>(
       `/api/voices/upload${qs({
         name,
@@ -3658,6 +3668,7 @@ export const httpApi: AudreamApi = {
         model_id: modelId ?? undefined,
         reference_text: referenceText ?? undefined,
         tidy: tidy ? "true" : undefined,
+        purpose: purpose && purpose !== "speech" ? purpose : undefined,
       })}`,
       {
         method: "POST",

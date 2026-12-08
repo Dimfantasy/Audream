@@ -1,4 +1,4 @@
-﻿/** react-query wiring: keys, reads, and mutations with toast-on-error. */
+/** react-query wiring: keys, reads, and mutations with toast-on-error. */
 
 import {
   useMutation,
@@ -1350,10 +1350,11 @@ export function useUploadVoice() {
       modelId?: string | null;
       tidy?: boolean;
       referenceText?: string | null;
+      purpose?: "speech" | "singing";
     }
   >({
-    mutationFn: ({ name, file, notes, modelId, tidy, referenceText }) =>
-      api.uploadVoice(name, file, notes, modelId, tidy, referenceText),
+    mutationFn: ({ name, file, notes, modelId, tidy, referenceText, purpose }) =>
+      api.uploadVoice(name, file, notes, modelId, tidy, referenceText, purpose),
     onError: fail("Could not upload the reference clip"),
     onSuccess: (voice) => {
       toast.success(`Saved “${voice.name}”`);

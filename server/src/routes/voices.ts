@@ -197,6 +197,7 @@ export function registerVoices(app: FastifyInstance, svc: AudreamService): void 
         model_id: strQuery(query.model_id) ?? null,
         source_sound_id: null,
         reference_text: voiceCreateSchema.shape.reference_text.parse(strQuery(query.reference_text)),
+        purpose: voiceCreateSchema.shape.purpose.parse(strQuery(query.purpose) ?? undefined),
         tidy: boolQuery(query.tidy, "tidy") ?? false,
       },
       decoded,
