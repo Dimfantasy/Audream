@@ -63,7 +63,10 @@ export function NowPlayingBar() {
   const queue = usePlayerStore((s) => s.queue);
   const playingId = usePlayerStore((s) => s.playingId);
   const owner = usePlayerStore((s) => s.owner);
+  const sharedPlaying = usePlayerStore((s) => s.playing);
+  const markPlaying = usePlayerStore((s) => s.setPlaying);
   const sharedPosition = usePlayerStore((s) => s.position);
+  const positionOf = usePlayerStore((s) => s.positionOf);
   const claim = usePlayerStore((s) => s.play);
   const release = usePlayerStore((s) => s.stop);
   const sinkId = useOutputStore((s) => s.sinkId);
@@ -110,8 +113,13 @@ export function NowPlayingBar() {
   // and position instead of reading as paused at 0:00.
   const audible = sound !== null && playingId === sound.id;
   const mine = audible && owner === DOCK_OWNER;
-  const transportPlaying = mine ? playing : audible;
-  const shownTime = audible && !mine ? sharedPosition : time;
+  // A mirror only claims to be playing when the owner's element really is:
+  // `audible` alone says "someone took this clip", which is how a claim that
+  // never started left both transports offering to pause a silent clip.
+  const transportPlaying = mine ? playing : audible && sharedPlaying;
+  /** The other transport's playhead, but only when it belongs to this take. */
+  const mirrored = positionOf === sound?.id ? sharedPosition : null;
+  const shownTime = audible && !mine ? mirrored ?? time : time;
 
   const open = useCallback(
     (s: typeof sound) => {
@@ -122,7 +130,10 @@ export function NowPlayingBar() {
     [claim, setSound],
   );
 
-  // A new sound: load it and start. The element is kept across sounds.
+  // A new sound: load it and start, from the top. A take is not "in progress"
+  // after you leave it — coming back to it starts it over, and because the
+  // details view mirrors whatever this element is doing, both views open at
+  // 0:00 instead of disagreeing about which take's playhead is which.
   useEffect(() => {
     const a = audioRef.current;
     if (!a || !sound) return;
@@ -152,14 +163,17 @@ export function NowPlayingBar() {
     const a = audioRef.current;
     if (!a || !sound || !seekRequest || seekRequest.id !== sound.id) return;
     const go = () => {
+      // The dock can have moved to another take while this one was still
+      // loading; a request is only ever carried out on the take it named.
+      if (usePlayerStore.getState().sound?.id !== seekRequest.id) return;
       a.currentTime = seekRequest.t;
       setTime(seekRequest.t);
-      setPosition(seekRequest.t);
+      setPosition(seekRequest.t, seekRequest.id);
       if (seekRequest.kind === "play") {
-        claim(sound.id, DOCK_OWNER);
+        claim(seekRequest.id, DOCK_OWNER);
         void a.play().catch(() => {
           setPlaying(false);
-          release(sound.id);
+          release(seekRequest.id);
         });
       }
     };
@@ -203,7 +217,8 @@ export function NowPlayingBar() {
   // or a progress strip needs; state (`time`) is only touched when playback
   // starts or stops, where the value has to survive a re-render.
   useEffect(() => {
-    if (!playing) return;
+    const id = sound?.id;
+    if (!playing || !id) return;
     let raf = 0;
     const tick = () => {
       const a = audioRef.current;
@@ -224,14 +239,22 @@ export function NowPlayingBar() {
         }
         if (now - publishedAt.current >= 1) {
           publishedAt.current = now;
-          setPosition(now);
+          // Attributed to the take this element is playing, and to *that* take
+          // only: this id is a dependency of the loop, so a switch to another
+          // sound restarts it. It used to be captured once — the effect did not
+          // rerun when only the sound changed — so after next → back the
+          // position was still stamped with the take in between: the details
+          // view's mirror never matched the take on screen, its clock froze at
+          // the pause point, and its transport only stopped whatever else was
+          // playing.
+          setPosition(now, id);
         }
       }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, setPosition]);
+  }, [playing, sound?.id, setPosition]);
 
   const toggle = () => {
     const a = audioRef.current;
@@ -279,7 +302,7 @@ export function NowPlayingBar() {
     if (!a || !sound || total <= 0) return;
     const clamped = Math.max(0, Math.min(total, t));
     setTime(clamped);
-    setPosition(clamped);
+    setPosition(clamped, sound.id);
     announceSeek(sound.id, clamped);
     try {
       a.currentTime = clamped;
@@ -316,6 +339,7 @@ export function NowPlayingBar() {
         onPlay={() => {
           publishedAt.current = -1;
           setPlaying(true);
+          if (usePlayerStore.getState().owner === DOCK_OWNER) markPlaying(true);
         }}
         onPause={(e) => {
           // The frame loop is gone from here on, so hand React the position it
@@ -326,11 +350,29 @@ export function NowPlayingBar() {
           publishedAt.current = -1;
           setTime(at);
           setPlaying(false);
-          if (owner === DOCK_OWNER) setPosition(at);
+          const state = usePlayerStore.getState();
+          // While this element is still the one that owns the take, a pause
+          // means the clip stopped: say so, publish where it stopped — against
+          // this take — and drop the claim. A pause caused by another player
+          // taking the transport over gets none of this; that position is
+          // theirs, and their element is the one now running.
+          //
+          // `playing` is cleared here explicitly, not only through the release:
+          // a release that does not apply (the claim has already moved to
+          // another take) would otherwise leave "something is playing" standing
+          // while this element sits paused.
+          if (state.owner === DOCK_OWNER) {
+            markPlaying(false);
+            setPosition(at, sound.id);
+            release(sound.id);
+          }
         }}
         onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || sound.duration_s || 0)}
         onEnded={() => {
           setPlaying(false);
+          // The clip is over: it is not a take that was paused somewhere, so
+          // the next time it is opened it starts at the top. That is the same
+          // thing `claim` does for any take that stopped being audible.
           release(sound.id);
           // The queue decides: `all` wraps to the first sound, and either loop
           // mode continues on its own — Autoplay is what "off" still needs.

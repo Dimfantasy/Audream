@@ -6,6 +6,12 @@ to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **A take's details play the take itself.** The detail waveform's player was losing its media source outright: swapping in the finer waveform aborted the in-flight load inside WaveSurfer, so the element had no source at all. Its transport then showed "pause" while nothing was audible, a play at the end of the clip did nothing, and as soon as the bottom player moved to another track the details button was dead for good. The player is no longer reconfigured behind its back; a playhead is only mirrored onto the take it was measured on; a paused element releases the claim it held, so a clip can no longer be "playing" with no sound behind it.
+- **Switching away from a take and back starts it over.** The bottom player reopened every take at the top while the details view kept its own playhead, so the two disagreed and pressing play there snapped to the old spot. A take that stopped being audible now starts from the beginning in both views; pausing and resuming the take you are still on continues where it stopped.
+- **Pausing no longer sends the playhead to an old position.** A view that is only mirroring another player's take was still announcing its own last position — sixty times a second — so wherever its element happened to sit was written back into the shared position, as if the sound were there; a seek from the last time the waveform was clicked could be replayed the moment the transport stopped mirroring. Either one dragged both timelines to a spot the audio had long left, and playing from there took the sound with it. Only the player actually making the sound announces a position now, every view consumes a seek once, and the details view publishes a few times a second instead of every frame.
+- **A selection plays from its own start, wherever the playhead is.** Pressing play walked back to the last place the waveform was clicked — a seek request is a command, and it was being replayed every time the transport became audible — so a selection drawn behind the playhead started nowhere near it, and a selection around it started from the pointer instead of its beginning. Each seek is now carried out once, the selection is entered by an explicit jump to its start, and the preview stops at its end instead of running on into the rest of the clip.
+
 ## [0.6.13] - 2026-12-08
 
 ### Fixed

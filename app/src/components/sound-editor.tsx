@@ -152,6 +152,10 @@ export function SoundEditor({
   const regionsRef = useRef<ReturnType<typeof RegionsPlugin.create> | null>(null);
   const activeRegionRef = useRef<Region | null>(null);
   const loopRef = useRef(false);
+  /** Where a running selection preview has to stop; null for plain playback. */
+  const previewEndRef = useRef<number | null>(null);
+  /** The `seekRequest.n` this editor has already carried out. */
+  const handledSeekRef = useRef(0);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -175,6 +179,8 @@ export function SoundEditor({
   const playingId = usePlayerStore((s) => s.playingId);
   const claim = usePlayerStore((s) => s.play);
   const release = usePlayerStore((s) => s.stop);
+  const sharedPlaying = usePlayerStore((s) => s.playing);
+  const markPlaying = usePlayerStore((s) => s.setPlaying);
   const sinkId = useOutputStore((s) => s.sinkId);
   const volume = usePlaybackPrefs((s) => s.volume);
   const muted = usePlaybackPrefs((s) => s.muted);
@@ -190,15 +196,20 @@ export function SoundEditor({
   const playerToken = useId();
   const owner = usePlayerStore((s) => s.owner);
   const sharedPosition = usePlayerStore((s) => s.position);
+  const positionOf = usePlayerStore((s) => s.positionOf);
   const publishPosition = usePlayerStore((s) => s.setPosition);
   const seekRequest = usePlayerStore((s) => s.seekRequest);
   const requestSeek = usePlayerStore((s) => s.seek);
   const audible = playingId === sound.id;
   const mine = audible && owner === playerToken;
   /** What the transport shows: this editor's own state when it is the one
-   *  playing, the owner's otherwise. */
-  const transportPlaying = mine ? isPlaying : audible;
-  const shownTime = mine ? currentTime : audible ? sharedPosition : currentTime;
+   *  playing, and — when another player owns the sound — only if that player's
+   *  element is really running. A claim that never started is not playback. */
+  const transportPlaying = mine ? isPlaying : audible && sharedPlaying;
+  /** The shared playhead, but only when it was measured on this take: a
+   *  position carried over from another one is not this clip's. */
+  const mirrored = positionOf === sound.id ? sharedPosition : null;
+  const shownTime = mine ? currentTime : mirrored ?? currentTime;
 
   // 音频处理's dialog: open state only. It owns its own parameters, because a
   // pass is a thing you set up and then drop — the editor no longer keeps half
@@ -240,18 +251,20 @@ export function SoundEditor({
   loopRef.current = loop;
 
   /**
-   * The peaks the player is created with, held in a ref.
+   * The peaks the player is built with: the take's own row carries 256, the
+   * detail read carries 2048 and usually arrives a moment later.
    *
-   * The create effect below must not depend on `sound.peaks` *itself*: every
-   * refetch of the take (adding a tag, a favourite, a focus refresh) hands back
-   * a new array with the same values, and rebuilding the player for that tore
-   * down a playing element while the transport kept showing it as playing —
-   * the clip went silent and the button said otherwise until it was clicked
-   * twice. Keyed on what actually changes the picture instead: the file, the
-   * length, and how many peaks there are.
+   * The player is deliberately **not** rebuilt or re-configured for the finer
+   * set. `setOptions({ peaks, duration })` on a player whose media is still
+   * loading aborts that load in this WaveSurfer, and the abort leaves the
+   * element with no source at all — a zombie transport: its button flipped to
+   * "pause", nothing was audible, and only the bottom player (which owns a
+   * separate element and its own source) could actually play the take. Since a
+   * refetch hands back a new array with the same values, depending on
+   * `sound.peaks` itself also rebuilt the player on every tag save.
    */
-  const peaksRef = useRef(sound.peaks);
-  peaksRef.current = sound.peaks;
+  const peaksRef = useRef<number[] | undefined>(waveform.data?.peaks ?? sound.peaks);
+  peaksRef.current = waveform.data?.peaks ?? sound.peaks;
   const peaksKey = sound.peaks?.length ?? 0;
 
   const colors = () => {
@@ -299,14 +312,17 @@ export function SoundEditor({
      * the decode out of the path entirely; the source is still set on the
      * media element, so playback streams instead of waiting for a blob.
      */
-    void ws.load(sound.file, [peaksRef.current], sound.duration_s).catch((err: unknown) => {
-      // A load that a newer one replaced is not a failure: it happens whenever
-      // this effect re-runs with a refetched sound, and the instance that
-      // replaced it is already drawing. Only a real error disables the player —
-      // reporting the abort painted "音频不可用" over a perfectly good take.
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      setFailed(true);
-    });
+    const peaks = peaksRef.current ?? sound.peaks;
+    void ws
+      .load(sound.file, [peaks], sound.duration_s)
+      .catch((err: unknown) => {
+        // A load that a newer one replaced is not a failure: it happens
+        // whenever this effect re-runs with a refetched sound, and the instance
+        // that replaced it is already drawing. Only a real error disables the
+        // player — reporting the abort painted "音频不可用" over a good take.
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setFailed(true);
+      });
 
     // Drag on empty waveform = new selection. Only one selection at a time,
     // like every editor: a new drag replaces the previous region.
@@ -323,37 +339,78 @@ export function SoundEditor({
         setSelection({ start: region.start, end: region.end });
       }
     });
-    // Reaching the end of the selection: loop it or stop, but never run on
-    // into the rest of the clip — that's what "preview the selection" means.
-    regions.on("region-out", (region) => {
-      if (region !== activeRegionRef.current || !ws.isPlaying()) return;
-      if (loopRef.current) region.play();
-      else {
-        ws.pause();
-        // A selection preview that stops at its end is a stop, not a pause the
-        // store should keep advertising as "playing".
+    // The end of a preview that is running: set when playback was started on
+    // the selection, null for ordinary playback. The stopping itself lives in
+    // the `timeupdate` handler below — WaveSurfer's own `region-out` tracks the
+    // renderer's playhead, which knows nothing about a seek made from
+    // elsewhere, so a selection drawn ahead of the playhead never fired it.
+    ws.on("play", () => {
+      setIsPlaying(true);
+      if (usePlayerStore.getState().owner === playerToken) markPlaying(true);
+    });
+    ws.on("pause", () => {
+      setIsPlaying(false);
+      previewEndRef.current = null;
+      // Paused by anything at all — this transport, a media key, the source
+      // going away — so the claim must not outlive the sound it named.
+      if (usePlayerStore.getState().owner === playerToken) {
+        markPlaying(false);
         release(sound.id);
       }
     });
-
-    ws.on("play", () => setIsPlaying(true));
-    ws.on("pause", () => setIsPlaying(false));
     ws.on("ready", () => setWaveReady(true));
     ws.on("finish", () => {
+      // Walked off the end: this element is no longer playing, so the claim it
+      // holds is gone with it. The take is not "in progress" — reopening it
+      // starts at the top, like any other take.
       setIsPlaying(false);
       release(sound.id);
     });
+    // WaveSurfer emits `timeupdate` on every animation frame while it plays, so
+    // this runs about sixty times a second. The clock below only ever shows
+    // whole seconds, and a store write is a re-render of every view that
+    // mirrors it — the dock included — so both are throttled here. The playhead
+    // itself is drawn by WaveSurfer frame by frame and is not affected.
+    //
+    // What must *not* happen is publishing a position for a take this element is
+    // not the one playing: a mirror's element sits wherever it was last left,
+    // and echoing that time into the shared position makes every other view jump
+    // to it — the "it remembers where I was" jump. Only the audible owner
+    // publishes; a view that is mirroring derives its playhead, never feeds it.
+    let lastPublish = 0;
     ws.on("timeupdate", (t: number) => {
-      setCurrentTime(t);
-      // The dock mirrors this while it is the one not playing, so the shared
-      // position is where a second player's playhead comes from.
-      publishPosition(t);
+      setCurrentTime((prev) => (Math.floor(prev) === Math.floor(t) ? prev : t));
+      if (
+        usePlayerStore.getState().owner === playerToken &&
+        performance.now() - lastPublish > 200
+      ) {
+        lastPublish = performance.now();
+        publishPosition(t, sound.id);
+      }
+      // A selection preview stops at the selection's end, wherever the playhead
+      // started, and never runs on into the rest of the clip.
+      const end = previewEndRef.current;
+      if (end === null || !ws.isPlaying() || t < end - 0.03) return;
+      const region = activeRegionRef.current;
+      if (loopRef.current && region && region.end - region.start > 0.05) {
+        // Back to the start; `setTime` emits `timeupdate` synchronously, and
+        // the emitted time is below `end`, so this cannot re-enter.
+        ws.setTime(region.start);
+        return;
+      }
+      // Clear the target *before* seeking: `setTime(end)` emits `timeupdate`
+      // with `t === end`, which would run this branch again, seek again, and
+      // recurse until the stack gives out.
+      previewEndRef.current = null;
+      ws.setTime(end);
+      ws.pause();
+      release(sound.id);
     });
     // Clicking the wave picks a position. Announce it: the dock's bar is the
     // same timeline, and without this the dock kept playing from its own
     // position while this cursor snapped back to where the dock was.
     ws.on("interaction", (t: number) => {
-      publishPosition(t);
+      publishPosition(t, sound.id);
       requestSeek(sound.id, t);
     });
     ws.on("error", () => setFailed(true));
@@ -376,25 +433,7 @@ export function SoundEditor({
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sound.id, sound.file, sound.duration_s, peaksKey, release, playerToken]);
-
-  /**
-   * Swap the coarse picture for the detailed one once it arrives.
-   *
-   * `setOptions` with peaks and a duration replaces the buffer the renderer
-   * draws from, so this repaints without touching the media element — playback
-   * and the playhead carry on where they were. Until then the 256 peaks are on
-   * screen, which is why nothing here waits.
-   */
-  useEffect(() => {
-    const ws = wsRef.current;
-    const peaks = waveform.data?.peaks;
-    if (!ws || !peaks?.length) return;
-    ws.setOptions({
-      peaks: [peaks],
-      duration: waveform.data?.duration_s ?? sound.duration_s,
-    });
-  }, [waveform.data, sound.duration_s]);
+  }, [sound.id, sound.file, sound.duration_s, peaksKey, release, playerToken, markPlaying]);
 
   useEffect(() => {
     const ws = wsRef.current;
@@ -417,21 +456,41 @@ export function SoundEditor({
     }
     if (mine) return;
     if (ws.isPlaying()) ws.pause();
-    if (Math.abs((ws.getCurrentTime() ?? 0) - sharedPosition) > 0.2) {
-      ws.setTime(sharedPosition);
+    // Only a position measured on *this* take: mirroring another one's
+    // playhead is what parked a freshly opened editor at the end of a shorter
+    // clip, where playing has nowhere left to go. And never at the very end —
+    // a playhead parked on the last sample reads as "the clip is over" and its
+    // play button does nothing, which is not what a mirror should cause.
+    if (mirrored === null) return;
+    const total = ws.getDuration();
+    const target = total > 0 ? Math.min(mirrored, Math.max(0, total - 0.05)) : mirrored;
+    if (Math.abs((ws.getCurrentTime() ?? 0) - target) > 0.2) {
+      ws.setTime(target);
     }
-  }, [audible, mine, sharedPosition]);
+  }, [audible, mine, mirrored]);
 
   // A seek asked for from another timeline — the dock's bar, usually. The
   // player that owns the sound is the one that has to move: when this editor is
   // audible it seeks itself, and when the dock owns the sound the dock has
   // already seeked its own element, so all this does is keep the two agree.
+  //
+  // Each request is applied **once**, and it is consumed the moment it arrives —
+  // even by a view that will not carry it out. Leaving it marked "not handled"
+  // because another player owned the take is what made an old position come
+  // back: the effect re-runs as soon as this transport stops mirroring (pausing
+  // is enough), finds the request still unhandled, and jumps the playhead to
+  // where the waveform had been clicked minutes earlier — and pressing play
+  // then dragged the audio to that spot. That is the "history" the panel seemed
+  // to remember.
   useEffect(() => {
     const req = seekRequest;
     if (!req || req.id !== sound.id) return;
+    if (handledSeekRef.current === req.n) return;
+    handledSeekRef.current = req.n;
+    // Another player carried it out; this view only mirrors.
+    if (audible && !mine) return;
     const ws = wsRef.current;
     if (!ws) return;
-    if (audible && !mine) return;
     ws.setTime(req.t);
     setCurrentTime(req.t);
   }, [seekRequest, sound.id, audible, mine]);
@@ -454,25 +513,53 @@ export function SoundEditor({
       return;
     }
     const region = activeRegionRef.current;
-    // A clip that has run to its end has nowhere left to play from: the
-    // playhead is on the last sample, so play() ends immediately and the
-    // button looks like it did nothing. Pressing play there replays the clip.
     const total = ws.getDuration();
-    if (!region && total > 0 && ws.getCurrentTime() >= total - 0.05) ws.setTime(0);
     claim(sound.id, playerToken);
-    const start = () => {
-      // With a selection, play *it* (from its start), like an editor.
-      const p = region ? region.play() : ws.play();
-      // A play that never started must not leave the store claiming the clip
-      // is playing: that is the flag every other transport reads.
-      void Promise.resolve(p).catch(() => {
-        release(sound.id);
-        setFailed(true);
-      });
-    };
     const media = ws.getMediaElement();
-    if (media) void applySink(media, sinkId).then(start);
-    else start();
+    // The sink is applied *alongside* the play, not before it: awaiting
+    // `setSinkId` put the play off the click's own turn, and on this webview
+    // that delay ran to well over a second — long enough to look like the
+    // button had done nothing, which is when people press it again.
+    if (media) void applySink(media, sinkId);
+    // Where playback starts: the selection's own start when there is one —
+    // wherever the playhead happens to sit — otherwise the playhead, unless it
+    // is parked on the last sample (a clip that has run to its end has nowhere
+    // left to play from, and pressing play there replays it from the top).
+    //
+    // This is an explicit seek, not WaveSurfer's `region.play()`: that starts
+    // from the current playhead whenever it is inside the region, so "play the
+    // selection" resumed from where the selection was drawn, and a selection
+    // drawn *behind* the playhead did nothing at all.
+    const hasRegion = Boolean(region && region.end - region.start > 0.05);
+    const start = hasRegion
+      ? (region as Region).start
+      : total > 0 && ws.getCurrentTime() >= total - 0.05
+        ? 0
+        : ws.getCurrentTime();
+    previewEndRef.current = hasRegion ? (region as Region).end : null;
+    ws.setTime(start);
+    // WaveSurfer can park a seek as "pending" instead of moving the element;
+    // when the play below starts from the element, that would start at the old
+    // spot. The element is the authority, so make it match.
+    if (media && Math.abs(media.currentTime - start) > 0.05) media.currentTime = start;
+    // Played through the element itself. WaveSurfer watches its element for
+    // play/pause and drives its own cursor from it, so this is the same play —
+    // but the element's promise is the only one that says *why* a play did not
+    // start: WaveSurfer swallows an `AbortError`, and a swallowed abort is a
+    // button that flips its icon while nothing plays.
+    const p = media ? media.play() : ws.play();
+    // A play that never started must not leave the store claiming the clip is
+    // playing: that is the flag every other transport reads.
+    void Promise.resolve(p).catch((error: unknown) => {
+      release(sound.id);
+      // A play the browser refused or interrupted is not a broken clip — a
+      // gesture may be required, and the next press can be allowed — so the
+      // transport stays usable instead of reporting the take as unavailable.
+      const name = error instanceof DOMException ? error.name : "";
+      if (name !== "NotAllowedError" && name !== "AbortError") {
+        setFailed(true);
+      }
+    });
   }, [audible, mine, claim, release, sound.id, failed, sinkId, playerToken]);
 
   const clearSelection = () => {
