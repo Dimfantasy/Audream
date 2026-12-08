@@ -20,9 +20,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { ClipboardCopyIcon, ExternalLinkIcon, SendIcon } from "@/lib/icons";
+import { ClipboardCopyIcon, SendIcon } from "@/lib/icons";
 import { api, type FeedbackReport } from "@/lib/api";
-import { useHealth, useModels, useSettings, useUpdateSettings } from "@/lib/queries";
+import { useHealth, useModels, useSettings } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 /** How many log lines travel with a report. Enough for a failed render and the
@@ -44,15 +44,12 @@ export function FeedbackCard() {
   const { data: health } = useHealth();
   const { data: settings } = useSettings();
   const { data: models } = useModels();
-  const save = useUpdateSettings();
   const [kind, setKind] = useState<Kind>("feedback");
   const [text, setText] = useState("");
   const [contact, setContact] = useState("");
   const [include, setInclude] = useState(true);
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState<false | "build" | "send">(false);
-  const [endpoint, setEndpoint] = useState<string | null>(null);
-  const [key, setKey] = useState<string | null>(null);
 
   const ready = (models ?? []).filter((m) => m.status === "installed" || m.status === "loaded");
   const address = (settings?.feedback_endpoint ?? "").trim();
@@ -157,17 +154,6 @@ export function FeedbackCard() {
     } finally {
       setBusy(false);
     }
-  };
-
-  const commitEndpoint = () => {
-    if (endpoint === null) return;
-    if (endpoint.trim() === address) return;
-    save.mutate({ feedback_endpoint: endpoint.trim() });
-  };
-  const commitKey = () => {
-    if (key === null) return;
-    if (key.trim() === (settings?.feedback_key ?? "")) return;
-    save.mutate({ feedback_key: key.trim() });
   };
 
   const pill = (value: Kind, label: string) => (
@@ -276,7 +262,7 @@ export function FeedbackCard() {
 
       {!hasEndpoint && (
         <p className="text-muted-foreground text-xs">
-          这个版本还没有配置提交地址，所以「提交」是灰的——先把下面的地址填上，或者用「复制内容」自己发。
+          这个版本没有配置提交渠道，只能用「复制内容」自己发。
         </p>
       )}
 
@@ -286,49 +272,6 @@ export function FeedbackCard() {
         </pre>
       )}
 
-      <details className="border-border/60 rounded-lg border px-3 py-2">
-        <summary className="text-muted-foreground cursor-pointer text-xs">提交地址（维护者设置）</summary>
-        <div className="mt-2 space-y-2">
-          <div className="space-y-1">
-            <Label htmlFor="feedback-endpoint" className="text-muted-foreground text-xs">
-              提交地址
-            </Label>
-            <Input
-              id="feedback-endpoint"
-              value={endpoint ?? address}
-              onChange={(event) => setEndpoint(event.target.value)}
-              onBlur={commitEndpoint}
-              placeholder="https://api.web3forms.com/submit"
-              className="h-8 text-xs"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="feedback-key" className="text-muted-foreground text-xs">
-              密钥（可选）
-            </Label>
-            <Input
-              id="feedback-key"
-              value={key ?? settings?.feedback_key ?? ""}
-              onChange={(event) => setKey(event.target.value)}
-              onBlur={commitKey}
-              placeholder="服务要求的 access_key，没有就留空"
-              className="h-8 text-xs"
-            />
-          </div>
-          <p className="text-muted-foreground text-[11px]">
-            提交时这台机器会直接 POST 到这个地址；密钥只存在本地设置里，网页拿不到。留空则只能用「复制内容」。
-          </p>
-          <a
-            href="https://web3forms.com/"
-            target="_blank"
-            rel="noreferrer noopener"
-            className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-[11px] underline underline-offset-2"
-          >
-            <ExternalLinkIcon className="size-3" />
-            web3forms.com（免费额度，邮件直接进邮箱）
-          </a>
-        </div>
-      </details>
     </div>
   );
 }
