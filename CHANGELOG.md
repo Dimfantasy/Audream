@@ -9,7 +9,7 @@ to follow [Semantic Versioning](https://semver.org/).
 ## [0.6.12] - 2026-12-08
 
 ### Added
-- **A library's rows can be picked and acted on in batches.** A Select toggle turns each row into a checkbox — a click picks the row instead of playing it — and the bar above the list acts on everything picked at once: favourite, move to a project, or delete, which asks once and says the audio files go with the rows. The bar names the count, selects every row in the current result, and stays at the top while the list scrolls.
+- **A library's rows can be picked and acted on in batches.** A Select toggle turns each row into a checkbox, and the bar above the list favourites, moves or deletes everything picked at once.
 - **The generation details show the step count and the take's own tags.** The engine line is gone — which engine ran a take is on the model badge above — and the step count takes its place, a dash when the take never recorded one. Under the facts, a tag row adds and removes the tags the take carries; the Library's tag menu follows it, because it counts the same rows.
 
 ### Fixed
