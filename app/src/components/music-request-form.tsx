@@ -56,6 +56,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
+import { CaptionFields } from "@/components/caption-fields";
 import { LoadingVerb } from "@/components/loading-verb";
 import { LoraSection } from "@/components/lora-section";
 import { ScoreEditorDialog } from "@/components/score-editor-dialog";
@@ -63,6 +64,7 @@ import { ScoreFromAudioDialog } from "@/components/score-from-audio-dialog";
 import { StemChoice } from "@/components/stem-picker";
 import { COMMON_STEM_NAMES, api, errorMessage } from "@/lib/api";
 import type { EditKind, Model, ModelEngine, Project } from "@/lib/api";
+import { captionParts, captionPrompt, type CaptionKey } from "@/lib/caption";
 import { formatDuration } from "@/lib/format";
 import {
   HARMONY_CUSTOM,
@@ -444,6 +446,23 @@ export function MusicRequestForm({
    *  material, not something you touch on every render — folded under one
    *  line so the two boxes that you do type in get the height instead. */
   const [elementsOpen, setElementsOpen] = useState(false);
+  /**
+   * Whether the caption is written as MiniMax Music 3's three sections.
+   *
+   * Only that model has them; every other model keeps the single box. The
+   * caption itself stays in `settings.prompt` — the three boxes are a view over
+   * it, not a second copy — so which one is showing is remembered by whether
+   * the prompt still reads as sections, not by a new setting.
+   */
+  const canStructureCaption = model?.family === "minimax_music3";
+  const [structuredCaption, setStructuredCaption] = useState(
+    () => captionParts(settings.prompt) !== null,
+  );
+  useEffect(() => {
+    // Leaving the model that has sections puts the single box back. The
+    // caption is not touched either way: the headings are harmless as text.
+    if (!canStructureCaption) setStructuredCaption(false);
+  }, [canStructureCaption]);
   const zh = useUiPrefs((s) => s.lang) === "zh";
   const lyricsRef = useRef<HTMLTextAreaElement>(null);
   /** The last seed the lock rolled itself. Re-locking a box that still holds it
@@ -499,6 +518,18 @@ export function MusicRequestForm({
   const fields = readStyleFields(settings.prompt);
   const setField = (field: "bpm" | "key" | "meter", value: string) =>
     patch({ prompt: writeStyleField(settings.prompt, field, value) });
+  /** The three sections, read back out of the caption on every render, and one
+   *  writer that recomposes the caption from them. Everything else in this form
+   *  keeps writing to `settings.prompt` (the tempo row, the element chips,
+   *  "reuse this prompt"), which is why the boxes are derived rather than
+   *  kept: there is one caption, and no second copy to drift from it. */
+  const captionSections = captionParts(settings.prompt) ?? {
+    global: "",
+    vocal: "",
+    arrangement: "",
+  };
+  const editCaption = (key: CaptionKey, value: string) =>
+    patch({ prompt: captionPrompt({ ...captionSections, [key]: value }) });
   const [hz, setHz] = useState("");
   const addHz = () => {
     if (!hz.trim()) return;
@@ -807,6 +838,54 @@ export function MusicRequestForm({
           <Label htmlFor="prompt" className="text-sm font-medium">
             Styles
           </Label>
+          {/* MiniMax Music 3 reads a caption that names the global facts, the
+              singing and the arrangement in order (see `lib/caption`). Every
+              other model takes one free-form prompt, so this switch appears
+              only for the model that has sections. */}
+          {canStructureCaption && (
+            <div className="border-border/70 flex items-center gap-0.5 rounded-md border p-0.5 text-xs">
+              {(
+                [
+                  { id: "simple", label: "Simple" },
+                  { id: "structured", label: "Structured" },
+                ] as const
+              ).map((mode) => {
+                const active = structuredCaption === (mode.id === "structured");
+                return (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      const toStructured = mode.id === "structured";
+                      // Switching a plain caption into sections must not drop
+                      // it: everything a plain caption says is a global fact
+                      // until the user moves it into another box. A caption
+                      // that already reads as sections is left untouched.
+                      if (toStructured && !captionParts(settings.prompt) && settings.prompt.trim()) {
+                        patch({
+                          prompt: captionPrompt({
+                            global: settings.prompt.trim(),
+                            vocal: "",
+                            arrangement: "",
+                          }),
+                        });
+                      }
+                      setStructuredCaption(toStructured);
+                    }}
+                    className={cn(
+                      "rounded px-2 py-0.5 transition-colors",
+                      active
+                        ? "bg-accent text-foreground font-medium"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {mode.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <div className="flex items-center gap-0.5">
             <Button
               variant="ghost"
@@ -826,7 +905,9 @@ export function MusicRequestForm({
             >
               <EraserIcon />
             </Button>
-            {llmEnabled && (
+            {/* The rewrite flattens whatever is in the box into one prompt, so
+                it is offered only where the box is one prompt. */}
+            {llmEnabled && !(canStructureCaption && structuredCaption) && (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
@@ -847,14 +928,18 @@ export function MusicRequestForm({
           </div>
         </div>
 
-        <Textarea
-          id="prompt"
-          value={settings.prompt}
-          maxLength={PROMPT_MAX}
-          onChange={(e) => patch({ prompt: e.target.value })}
-          placeholder="Name instruments, tempo and production — 90 BPM boom bap, dusty Rhodes chords, upright bass, vinyl crackle"
-          className="mt-2 min-h-32 max-h-48 resize-none border-0 bg-transparent p-0 text-sm shadow-none placeholder:text-muted-foreground/30 focus-visible:ring-0 dark:bg-transparent"
-        />
+        {canStructureCaption && structuredCaption ? (
+          <CaptionFields parts={captionSections} onChange={editCaption} />
+        ) : (
+          <Textarea
+            id="prompt"
+            value={settings.prompt}
+            maxLength={PROMPT_MAX}
+            onChange={(e) => patch({ prompt: e.target.value })}
+            placeholder="Name instruments, tempo and production — 90 BPM boom bap, dusty Rhodes chords, upright bass, vinyl crackle"
+            className="mt-2 min-h-32 max-h-48 resize-none border-0 bg-transparent p-0 text-sm shadow-none placeholder:text-muted-foreground/30 focus-visible:ring-0 dark:bg-transparent"
+          />
+        )}
 
         {/* No caption is not the same as nothing to go on: an edit continues a
             take that already exists, a score says what to play, and lyrics say
