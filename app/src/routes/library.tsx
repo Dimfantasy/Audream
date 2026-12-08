@@ -497,6 +497,15 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
      * The subtraction is the shell's header (h-12) plus `main`'s own py-6.
      */
     <div className="flex min-h-[calc(100svh-6rem)] flex-col gap-5">
+      {/* ------------------------------------------------ header, pinned */}
+      {/* The title, the filters and the batch bar are one block, and the block
+          stays at the top while the list scrolls. Pinning the batch bar alone
+          was worse than not pinning it: you could reach the actions, but not
+          the filters that decide what "all" means, so a batch had to be picked
+          from the top of the page anyway. `-mt-6 pt-4` pulls it over `main`'s
+          own padding, so it sits flush against the panel's top edge instead of
+          jumping up 24px the moment it sticks. */}
+      <div className="bg-background border-border/50 sticky top-0 z-30 -mx-6 flex flex-col gap-3 border-b px-6 pt-4 pb-3">
       {project ? (
         <CollectionHeader
           project={project}
@@ -657,12 +666,10 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
 
       {/* ------------------------------------------------------ batch actions */}
       {selecting && (
-        // Pinned to the top of the list, not just laid above it: the bar is
-        // the only place a selection can be acted on, and on a long library it
-        // scrolled out of reach the moment you started picking rows. Opaque
-        // rather than the old translucent tint, or the rows pass underneath
-        // and the counts stop being readable.
-        <div className="border-border/60 bg-muted sticky top-0 z-30 flex flex-wrap items-center gap-1.5 rounded-lg border px-2 py-1.5 shadow-sm">
+        // Inside the pinned header, so it is on screen wherever the list is
+        // scrolled to. Opaque rather than the old translucent tint, or the
+        // rows pass underneath and the counts stop being readable.
+        <div className="border-border/60 bg-muted flex flex-wrap items-center gap-1.5 rounded-lg border px-2 py-1.5 shadow-sm">
           {/* One text node, not "3" + " selected": the Chinese layer matches
               whole phrases, so a number split off from its noun would come out
               as "3 已选条". */}
@@ -749,6 +756,7 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
           </Button>
         </div>
       )}
+      </div>
 
       {/* -------------------------------------------------------------- list */}
       {isLoading || !modelsReady ? (
