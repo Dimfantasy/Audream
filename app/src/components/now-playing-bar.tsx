@@ -130,7 +130,12 @@ export function NowPlayingBar() {
     setDuration(sound.duration_s || 0);
     a.src = sound.file;
     claim(sound.id, DOCK_OWNER);
-    void applySink(a, sinkId).then(() => a.play().catch(() => setPlaying(false)));
+    void applySink(a, sinkId).then(() =>
+      a.play().catch(() => {
+        setPlaying(false);
+        release(sound.id);
+      }),
+    );
     // sinkId is applied by its own effect below; it must not reload the sound.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sound?.id]);
@@ -152,7 +157,10 @@ export function NowPlayingBar() {
       setPosition(seekRequest.t);
       if (seekRequest.kind === "play") {
         claim(sound.id, DOCK_OWNER);
-        void a.play().catch(() => setPlaying(false));
+        void a.play().catch(() => {
+          setPlaying(false);
+          release(sound.id);
+        });
       }
     };
     if (a.readyState >= 1) go();
@@ -168,11 +176,16 @@ export function NowPlayingBar() {
     const a = audioRef.current;
     if (!a || !sound) return;
     if (playingId === sound.id && owner === DOCK_OWNER) {
-      if (a.paused) void a.play().catch(() => setPlaying(false));
+      if (a.paused) {
+        void a.play().catch(() => {
+          setPlaying(false);
+          release(sound.id);
+        });
+      }
     } else if (!a.paused) {
       a.pause();
     }
-  }, [playingId, owner, sound]);
+  }, [playingId, owner, sound, release]);
 
   // The output level. Applies on mount and on every change of the slider, and
   // is set on the element rather than in an initial JSX prop so a play started
@@ -223,15 +236,30 @@ export function NowPlayingBar() {
   const toggle = () => {
     const a = audioRef.current;
     if (!a || !sound) return;
-    // One transport: while the clip is playing — from here or from the
-    // details panel — this button pauses it wherever it is running.
-    if (audible) {
+    // One transport: while the clip is playing somewhere else — the details
+    // panel's waveform, usually — this button is that transport's mirror, so
+    // it stops it wherever it is running.
+    if (audible && owner !== DOCK_OWNER) {
+      release(sound.id);
+      return;
+    }
+    // Its own element decides from here, not the shared flag: a stale "playing"
+    // left the button doing nothing but flipping its icon.
+    if (!a.paused) {
       a.pause();
       release(sound.id);
       return;
     }
     claim(sound.id, DOCK_OWNER);
-    void a.play().catch(() => setPlaying(false));
+    // A clip that has run to its end has no position left to play from; a
+    // player that is asked again should replay it rather than sit silent.
+    if (a.ended) a.currentTime = 0;
+    // A play that never started must not leave the store claiming the clip is
+    // playing — every other transport reads that flag.
+    void a.play().catch(() => {
+      setPlaying(false);
+      release(sound.id);
+    });
   };
 
   /* ------------------------------------------------------------ scrubbing */

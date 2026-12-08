@@ -6,6 +6,12 @@ to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.13] - 2026-12-08
+
+### Fixed
+- **A tag appears on the take the moment it is saved.** The details panel drew that row from the list row it was opened with, which nothing refreshes, so a new tag only showed up after the panel was closed and reopened, or the page was left and re-entered. The row now draws the freshest copy of the take and shows the tag while the save is still in flight.
+- **The play button on a take's page always starts the clip.** Pausing and pressing it again only flipped the icon and left the sound stopped: the button read the shared "this is playing" flag instead of its own player, and that flag could survive a playback that never started. A clip that had run to its end had nowhere to play from either, so the button looked dead there too. The transport now asks its own element, replays a clip that is at its end, a player is no longer rebuilt when the take is refetched (a tag save, a favourite, a focus refresh), and a stop releases the shared flag.
+
 ## [0.6.12] - 2026-12-08
 
 ### Added
@@ -561,7 +567,8 @@ Initial public release, MIT-licensed. Everything below is new.
   `SOUNDBOX_ALLOWED_HOSTS`), and requires JSON or an `X-Soundbox` header on
   mutating API requests.
 
-[Unreleased]: https://github.com/Dimfantasy/Audream/compare/v0.6.12...HEAD
+[Unreleased]: https://github.com/Dimfantasy/Audream/compare/v0.6.13...HEAD
+[0.6.13]: https://github.com/Dimfantasy/Audream/compare/v0.6.12...v0.6.13
 [0.6.12]: https://github.com/Dimfantasy/Audream/compare/v0.6.11...v0.6.12
 [0.6.11]: https://github.com/Dimfantasy/Audream/compare/v0.6.10...v0.6.11
 [0.7.0]: https://github.com/Dimfantasy/Audream/compare/v0.6.10...v0.7.0

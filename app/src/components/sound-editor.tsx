@@ -239,6 +239,21 @@ export function SoundEditor({
 
   loopRef.current = loop;
 
+  /**
+   * The peaks the player is created with, held in a ref.
+   *
+   * The create effect below must not depend on `sound.peaks` *itself*: every
+   * refetch of the take (adding a tag, a favourite, a focus refresh) hands back
+   * a new array with the same values, and rebuilding the player for that tore
+   * down a playing element while the transport kept showing it as playing —
+   * the clip went silent and the button said otherwise until it was clicked
+   * twice. Keyed on what actually changes the picture instead: the file, the
+   * length, and how many peaks there are.
+   */
+  const peaksRef = useRef(sound.peaks);
+  peaksRef.current = sound.peaks;
+  const peaksKey = sound.peaks?.length ?? 0;
+
   const colors = () => {
     const wave = themeWaveColors(120);
     return {
@@ -284,7 +299,7 @@ export function SoundEditor({
      * the decode out of the path entirely; the source is still set on the
      * media element, so playback streams instead of waiting for a blob.
      */
-    void ws.load(sound.file, [sound.peaks], sound.duration_s).catch((err: unknown) => {
+    void ws.load(sound.file, [peaksRef.current], sound.duration_s).catch((err: unknown) => {
       // A load that a newer one replaced is not a failure: it happens whenever
       // this effect re-runs with a refetched sound, and the instance that
       // replaced it is already drawing. Only a real error disables the player —
@@ -313,7 +328,12 @@ export function SoundEditor({
     regions.on("region-out", (region) => {
       if (region !== activeRegionRef.current || !ws.isPlaying()) return;
       if (loopRef.current) region.play();
-      else ws.pause();
+      else {
+        ws.pause();
+        // A selection preview that stops at its end is a stop, not a pause the
+        // store should keep advertising as "playing".
+        release(sound.id);
+      }
     });
 
     ws.on("play", () => setIsPlaying(true));
@@ -342,6 +362,13 @@ export function SoundEditor({
       wsRef.current = null;
       regionsRef.current = null;
       activeRegionRef.current = null;
+      // The transport must not outlive the player it was showing. A rebuild
+      // (or leaving the page) stops the audio without pausing the element that
+      // made it, so anything still reading `playingId` would keep offering to
+      // pause a clip nobody is playing — and that button, being "already
+      // playing", only turned itself off when clicked.
+      setIsPlaying(false);
+      if (usePlayerStore.getState().owner === playerToken) release(sound.id);
       try {
         ws.destroy();
       } catch {
@@ -349,7 +376,7 @@ export function SoundEditor({
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sound.id, sound.file, sound.duration_s, sound.peaks, release]);
+  }, [sound.id, sound.file, sound.duration_s, peaksKey, release, playerToken]);
 
   /**
    * Swap the coarse picture for the detailed one once it arrives.
@@ -412,24 +439,41 @@ export function SoundEditor({
   const toggle = useCallback(() => {
     const ws = wsRef.current;
     if (!ws || failed) return;
-    // Audible through the dock already: one transport, so this button pauses
-    // that one rather than starting a second copy underneath it.
-    if (audible) {
+    // Audible through someone else (the dock, usually): this button is that
+    // transport's mirror, so it stops it rather than starting a second copy.
+    if (audible && !mine) {
+      release(sound.id);
+      return;
+    }
+    // Otherwise the element is the one who knows. Reading `audible` here made
+    // a stale "playing" flag leave the button doing nothing but flipping its
+    // own icon: a press has to either start the clip or stop it.
+    if (ws.isPlaying()) {
       ws.pause();
       release(sound.id);
       return;
     }
-    claim(sound.id, playerToken);
     const region = activeRegionRef.current;
+    // A clip that has run to its end has nowhere left to play from: the
+    // playhead is on the last sample, so play() ends immediately and the
+    // button looks like it did nothing. Pressing play there replays the clip.
+    const total = ws.getDuration();
+    if (!region && total > 0 && ws.getCurrentTime() >= total - 0.05) ws.setTime(0);
+    claim(sound.id, playerToken);
     const start = () => {
       // With a selection, play *it* (from its start), like an editor.
       const p = region ? region.play() : ws.play();
-      void Promise.resolve(p).catch(() => setFailed(true));
+      // A play that never started must not leave the store claiming the clip
+      // is playing: that is the flag every other transport reads.
+      void Promise.resolve(p).catch(() => {
+        release(sound.id);
+        setFailed(true);
+      });
     };
     const media = ws.getMediaElement();
     if (media) void applySink(media, sinkId).then(start);
     else start();
-  }, [audible, claim, release, sound.id, failed, sinkId, playerToken]);
+  }, [audible, mine, claim, release, sound.id, failed, sinkId, playerToken]);
 
   const clearSelection = () => {
     activeRegionRef.current?.remove();
@@ -451,7 +495,11 @@ export function SoundEditor({
   /** Send the highlighted range off to be repainted. */
   const startRepaint = () => {
     if (!selection) return;
-    wsRef.current?.pause();
+    const ws = wsRef.current;
+    if (ws?.isPlaying()) {
+      ws.pause();
+      release(sound.id);
+    }
     repaint.mutate(
       {
         source_sound_id: sound.id,
@@ -574,7 +622,11 @@ export function SoundEditor({
           className="h-7 gap-1.5 px-2 text-xs"
           disabled={failed}
           onClick={() => {
-            wsRef.current?.pause();
+            const ws = wsRef.current;
+            if (ws?.isPlaying()) {
+              ws.pause();
+              release(sound.id);
+            }
             setProcessOpen(true);
           }}
         >

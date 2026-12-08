@@ -55,17 +55,41 @@ import type { Sound, SoundScore } from "@/lib/api";
 function TagRow({ sound }: { sound: Sound }) {
   const update = useUpdateSound();
   const [draft, setDraft] = useState("");
-  const save = (tags: string[]) => update.mutate({ id: sound.id, patch: { tags } });
+  /**
+   * The list being saved, until the take comes back with it.
+   *
+   * The row used to draw only what the take it was handed carried, and a save
+   * is one round trip: nothing told the row about its own edit, so the new tag
+   * stayed invisible until the panel was closed and reopened (or the page was
+   * left and re-entered). The panel is handed a copy of the list row, which no
+   * refetch reaches at all.
+   *
+   * `base` is the take this list was written against: once a refetch hands the
+   * component a new one, the server's own tags win and the optimistic list is
+   * dropped — no effect needed to notice it.
+   */
+  const [draftTags, setDraftTags] = useState<{ base: string[]; tags: string[] } | null>(null);
+  const tags = draftTags && draftTags.base === sound.tags ? draftTags.tags : sound.tags;
+  const save = (next: string[]) => {
+    setDraftTags({ base: sound.tags, tags: next });
+    update.mutate(
+      { id: sound.id, patch: { tags: next } },
+      {
+        onSuccess: (saved) => setDraftTags({ base: saved.tags, tags: saved.tags }),
+        onError: () => setDraftTags(null),
+      },
+    );
+  };
   const add = () => {
     const tag = draft.trim().toLowerCase();
-    if (!tag) return;
-    if (!sound.tags.includes(tag)) save([...sound.tags, tag]);
     setDraft("");
+    if (!tag || tags.includes(tag)) return;
+    save([...tags, tag]);
   };
   return (
     <div className="border-border/60 mt-1 flex flex-wrap items-center gap-1.5 border-t py-1.5 text-xs">
       <span className="text-muted-foreground shrink-0">Tags</span>
-      {sound.tags.map((tag) => (
+      {tags.map((tag) => (
         <span
           key={tag}
           className="bg-muted inline-flex items-center gap-1 rounded-full py-0.5 ps-2 pe-1"
@@ -75,7 +99,7 @@ function TagRow({ sound }: { sound: Sound }) {
             type="button"
             aria-label={`Remove ${tag}`}
             className="text-muted-foreground hover:text-foreground rounded-full p-0.5"
-            onClick={() => save(sound.tags.filter((t) => t !== tag))}
+            onClick={() => save(tags.filter((t) => t !== tag))}
           >
             <XIcon className="size-3" />
           </button>
@@ -437,7 +461,10 @@ export function SoundArtifact({
         <Fact label="Steps" value={sound.steps ?? "—"} />
       </dl>
 
-      <TagRow sound={sound} />
+      {/* The fresher of the two: the page's copy and the panel's are the same
+          query underneath, but the panel is handed a list row that never
+          updates. */}
+      <TagRow sound={fresh} />
 
       {/* What was sung, and the composition behind it. Both are part of what
           the render is: rerendering the same words is a different request
