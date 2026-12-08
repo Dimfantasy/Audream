@@ -755,11 +755,22 @@ export function VoiceLabPage() {
   const modelName = (voice: Voice) =>
     voice.model_id ? (modelsById.get(voice.model_id)?.name ?? null) : null;
 
+  /** The tabs split by what a voice is for, not by how it was made: 唱歌 is the
+   *  shelf people are actually looking for, and "cloned / built-in" moved onto
+   *  the cards as the second badge. */
   const tabs: VoiceKindTab[] = useMemo(
     () => [
       { value: "all", label: "All", count: all.length },
-      { value: "clone", label: "Cloned", count: all.filter((v) => v.kind === "clone").length },
-      { value: "builtin", label: "Built-in", count: all.filter((v) => v.kind === "builtin").length },
+      {
+        value: "speech",
+        label: "语音",
+        count: all.filter((v) => v.purpose !== "singing").length,
+      },
+      {
+        value: "singing",
+        label: "唱歌",
+        count: all.filter((v) => v.purpose === "singing").length,
+      },
     ],
     [all],
   );
@@ -778,7 +789,7 @@ export function VoiceLabPage() {
   const filtered = all
     .filter((v) => {
       if (!matchesQuery(v, query)) return false;
-      if (kind !== "all" && v.kind !== kind) return false;
+      if (kind !== "all" && (v.purpose === "singing" ? "singing" : "speech") !== kind) return false;
       if (modelFilter && v.model_id !== modelFilter) return false;
       return true;
     })

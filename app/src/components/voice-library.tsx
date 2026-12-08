@@ -163,21 +163,28 @@ function AvatarButton({
   );
 }
 
+/** The two things a voice card has to say about itself, in this order: what it
+ *  is for (语音 / 唱歌) and how the user got it (克隆 / 创作 / 导入 / 内置).
+ *  Two badges rather than one, because "clone" used to mean both. */
 function KindPill({ voice }: { voice: Voice }) {
-  // A singing voice is still a clone — the same reference clip — so the pill
-  // names what it is for rather than pretending it is a different kind. That
-  // is also what tells the two shelves apart at a glance.
-  if (voice.purpose === "singing") {
-    return (
-      <Badge variant="outline" className="readout">
-        唱歌
-      </Badge>
-    );
-  }
+  const purpose = voice.purpose === "singing" ? "唱歌" : "语音";
+  const origin =
+    voice.kind === "builtin" || voice.origin === "builtin"
+      ? "内置"
+      : voice.origin === "design"
+        ? "创作"
+        : voice.origin === "import"
+          ? "导入"
+          : "克隆";
   return (
-    <Badge variant="outline" className="readout">
-      {voice.kind === "clone" ? "Clone" : "Built-in"}
-    </Badge>
+    <span className="flex gap-1">
+      <Badge variant="outline" className="readout">
+        {purpose}
+      </Badge>
+      <Badge variant="outline" className="readout">
+        {origin}
+      </Badge>
+    </span>
   );
 }
 

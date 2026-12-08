@@ -533,6 +533,11 @@ export interface Voice {
    *  which panel lists it, never whether a model can use it. Older rows read
    *  as `"speech"`. */
   purpose?: "speech" | "singing";
+  /** How the user got this voice: a clip they supplied (`clone`), a checkpoint
+   *  from a written description (`design`), a `.audream-voice.json` from
+   *  another machine (`import`), or one model's preset (`builtin`). Shown as
+   *  the second badge; older rows read as `clone`. */
+  origin?: "clone" | "design" | "import" | "builtin";
   /** How many library sounds were read in this voice — single-voice reads and
    *  conversions, the same set `GET /api/sounds?voice_id=` returns. */
   read_count?: number;
@@ -1268,6 +1273,10 @@ export const voiceCreateSchema = z.object({
   /** See `Voice.purpose`. Defaults to a reading voice, which is what every
    *  caller that predates the field meant. */
   purpose: z.enum(["speech", "singing"]).default("speech"),
+  /** See `Voice.origin`. The endpoints that make a voice for a reason (the
+   *  design preview, an import) set it themselves; a plain create is a clip
+   *  the caller supplied. */
+  origin: z.enum(["clone", "design", "import", "builtin"]).default("clone"),
   /** clone only: clean the clip up before saving — DC offset out, silence cut
    *  off both ends, an over-full-scale peak pulled back. Never boosts or
    *  re-tones it. Off by default so an API caller gets their bytes verbatim. */
@@ -1364,6 +1373,9 @@ export const voiceExportSchema = z.object({
     voice_id: z.string().max(120).nullish(),
     model_id: z.string().nullish(),
     notes: z.string().max(2000).nullish(),
+    /** A singing voice survives the round trip; a file exported before this
+     *  field reads as a reading voice. */
+    purpose: z.enum(["speech", "singing"]).nullish(),
   }),
   samples: z
     .array(z.object({

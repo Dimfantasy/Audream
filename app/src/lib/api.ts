@@ -490,6 +490,8 @@ export interface Voice {
    *  voice-conversion model. Absent on an older server, which only had
    *  speech. */
   purpose?: "speech" | "singing";
+  /** How it was made, for the badge — see the server's `Voice.origin`. */
+  origin?: "clone" | "design" | "import" | "builtin";
   /** How many library sounds were read in this voice — what
    *  `listSounds({ voice_id })` returns. Absent on an older server. */
   read_count?: number;
@@ -535,6 +537,9 @@ export interface VoiceCreate {
   /** "speech" (default) reads lines; "singing" is a clip of someone singing,
    *  for a voice-conversion model. Same file either way. */
   purpose?: "speech" | "singing";
+  /** How the voice was made — only the design and import endpoints need to
+   *  say; a plain create is a clip the caller supplied. */
+  origin?: "clone" | "design" | "import" | "builtin";
 }
 
 export interface VoicePatch {

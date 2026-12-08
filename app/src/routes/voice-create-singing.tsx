@@ -31,6 +31,7 @@ import {
   PlayIcon,
   ScissorsIcon,
   SquareIcon,
+  UploadIcon,
   WandSparklesIcon,
 } from "@/lib/icons";
 import { toast } from "sonner";
@@ -48,7 +49,7 @@ import {
 } from "@/components/ui/select";
 import { isReady } from "@/components/voice-shared";
 import { useJobStream } from "@/hooks/use-job-stream";
-import { encodeWav } from "@/lib/audio-file";
+import { AUDIO_ACCEPT, encodeWav, stemOf } from "@/lib/audio-file";
 import {
   useModels,
   useSeparateSound,
@@ -61,15 +62,14 @@ import { cn } from "@/lib/utils";
 /** Mirrors of server/src/audio/reference.ts. */
 const MIN_CLIP_S = 1;
 const MAX_CLIP_S = 60;
-/** What 自动截取 aims for: long enough to carry a timbre, short enough to be a
- *  phrase rather than a whole song. */
-const AUTO_WINDOW_S = 12;
+/** What 自动截取 aims for. Twelve seconds was one phrase; a verse or a chorus
+ *  carries the timbre better, and the reference limit is 60 s per clip, so
+ *  thirty is the sweet spot rather than the ceiling. */
+const AUTO_WINDOW_S = 30;
 
-/** Decode a served WAV into samples the browser can slice. */
-async function decodeFile(url: string): Promise<AudioBuffer> {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`Could not read the vocal track (${response.status}).`);
-  const bytes = await response.arrayBuffer();
+/** Decode bytes the browser can already play into samples we can slice. */
+async function decodeBlob(blob: Blob): Promise<AudioBuffer> {
+  const bytes = await blob.arrayBuffer();
   // One context per decode and closed after: browsers cap how many can exist
   // at once, and this page may decode a few songs in a row.
   const ctx = new AudioContext();
@@ -78,6 +78,31 @@ async function decodeFile(url: string): Promise<AudioBuffer> {
   } finally {
     void ctx.close();
   }
+}
+
+/** Decode a served WAV into samples the browser can slice. */
+async function decodeFile(url: string): Promise<AudioBuffer> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Could not read the vocal track (${response.status}).`);
+  return decodeBlob(await response.blob());
+}
+
+/** One maximum per bucket, for the waveform. */
+function peaksOf(buffer: AudioBuffer, buckets = 1600): Float32Array {
+  const peaks = new Float32Array(buckets);
+  const data = buffer.getChannelData(0);
+  const step = data.length / buckets;
+  for (let i = 0; i < buckets; i++) {
+    const from = Math.floor(i * step);
+    const to = Math.max(from + 1, Math.floor((i + 1) * step));
+    let peak = 0;
+    for (let j = from; j < to && j < data.length; j++) {
+      const v = Math.abs(data[j]!);
+      if (v > peak) peak = v;
+    }
+    peaks[i] = peak;
+  }
+  return peaks;
 }
 
 /** Per-frame loudness, for picking the fullest stretch of a take. */
@@ -245,6 +270,9 @@ interface Memo {
   sepModelId: string;
   jobId: string | null;
   vocalsId: string | null;
+  /** A vocal file the user imported instead of separating one, by object URL
+   *  and display name. Re-created on return from the kept decoded samples. */
+  local: { url: string; name: string } | null;
   /** Decoded samples and their peaks, kept so returning re-decodes nothing. */
   buffer: AudioBuffer | null;
   peaks: Float32Array | null;
@@ -260,6 +288,7 @@ const memo: Memo = {
   sepModelId: "",
   jobId: null,
   vocalsId: null,
+  local: null,
   buffer: null,
   peaks: null,
   selection: { start: 0, end: 0 },
@@ -297,12 +326,17 @@ export function VoiceSingingCreatePage() {
 
   const [buffer, setBuffer] = useState<AudioBuffer | null>(memo.buffer);
   const [peaks, setPeaks] = useState<Float32Array | null>(memo.peaks);
+  /** A vocal file the user brought themselves — no separation ran for it. */
+  const [local, setLocal] = useState<{ url: string; name: string } | null>(memo.local);
   const [selection, setSelection] = useState(memo.selection);
   const [name, setName] = useState(memo.name);
   const [decoding, setDecoding] = useState(false);
   const [saving, setSaving] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [songPlaying, setSongPlaying] = useState(false);
   const audio = useRef<HTMLAudioElement>(null);
+  const songAudio = useRef<HTMLAudioElement>(null);
+  const vocalInput = useRef<HTMLInputElement>(null);
   // Already decoded when the page is re-entered: the memo still holds it.
   const loadedFor = useRef<string | null>(memo.buffer ? memo.vocalsId : null);
 
@@ -313,11 +347,12 @@ export function VoiceSingingCreatePage() {
     memo.sepModelId = sepModelId;
     memo.jobId = jobId;
     memo.vocalsId = vocalsId;
+    memo.local = local;
     memo.buffer = buffer;
     memo.peaks = peaks;
     memo.selection = selection;
     memo.name = name;
-  }, [songId, sepModelId, jobId, vocalsId, buffer, peaks, selection, name]);
+  }, [songId, sepModelId, jobId, vocalsId, local, buffer, peaks, selection, name]);
 
   // A finished separation names the vocal sound it wrote.
   useEffect(() => {
@@ -336,21 +371,8 @@ export function VoiceSingingCreatePage() {
     setDecoding(true);
     void decodeFile(found.file)
       .then((decoded) => {
-        const peaks = new Float32Array(1600);
-        const data = decoded.getChannelData(0);
-        const step = data.length / peaks.length;
-        for (let i = 0; i < peaks.length; i++) {
-          const from = Math.floor(i * step);
-          const to = Math.max(from + 1, Math.floor((i + 1) * step));
-          let peak = 0;
-          for (let j = from; j < to && j < data.length; j++) {
-            const v = Math.abs(data[j]!);
-            if (v > peak) peak = v;
-          }
-          peaks[i] = peak;
-        }
         setBuffer(decoded);
-        setPeaks(peaks);
+        setPeaks(peaksOf(decoded));
         setSelection(bestWindow(decoded, Math.min(AUTO_WINDOW_S, decoded.duration)));
         setName((n) => n || `${song?.name ?? found.name} · 人声`);
       })
@@ -371,11 +393,54 @@ export function VoiceSingingCreatePage() {
     setVocalsId(null);
     setBuffer(null);
     setPeaks(null);
+    setLocal((prev) => {
+      if (prev) URL.revokeObjectURL(prev.url);
+      return null;
+    });
     loadedFor.current = null;
     audio.current?.pause();
+    songAudio.current?.pause();
     setPlaying(false);
+    setSongPlaying(false);
     setSelection({ start: 0, end: 0 });
     setName("");
+  };
+
+  /** A vocal track the user already has — separated elsewhere, a stem from
+   *  another tool, a dry take. Nothing is separated and nothing is written to
+   *  the Library: the file stays in the page until a stretch of it is saved as
+   *  a voice. */
+  const importVocal = async (file: File) => {
+    setDecoding(true);
+    try {
+      const decoded = await decodeBlob(file);
+      reset();
+      setLocal({ url: URL.createObjectURL(file), name: stemOf(file.name) });
+      setBuffer(decoded);
+      setPeaks(peaksOf(decoded));
+      setSelection(bestWindow(decoded, Math.min(AUTO_WINDOW_S, decoded.duration)));
+      setName(`${stemOf(file.name)} · 人声`);
+    } catch {
+      toast.error("这个文件读不出音频，换一个 WAV 或 MP3 试试。");
+    } finally {
+      setDecoding(false);
+    }
+  };
+
+  /** Preview the song itself, so an instrumental is not mistaken for one with
+   *  a vocal in it. */
+  const toggleSong = () => {
+    const el = songAudio.current;
+    if (!el) return;
+    if (songPlaying) {
+      el.pause();
+      return;
+    }
+    audio.current?.pause();
+    void el
+      .play()
+      .then(() => setSongPlaying(true))
+      .catch(() => setSongPlaying(false));
   };
 
   const startSeparate = () => {
@@ -401,6 +466,7 @@ export function VoiceSingingCreatePage() {
       el.pause();
       return;
     }
+    songAudio.current?.pause();
     el.currentTime = selection.start;
     void el
       .play()
@@ -480,24 +546,45 @@ export function VoiceSingingCreatePage() {
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="min-w-0 space-y-1.5">
               <Label htmlFor="sing-song">歌曲</Label>
-              <Select
-                value={songId}
-                onValueChange={(v) => {
-                  setSongId(v);
-                  reset();
-                }}
-              >
-                <SelectTrigger id="sing-song" className="w-full">
-                  <SelectValue placeholder="从作品库里选一首" />
-                </SelectTrigger>
-                <SelectContent>
-                  {items.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <div className="flex gap-2">
+                <Select
+                  value={songId}
+                  onValueChange={(v) => {
+                    setSongId(v);
+                    reset();
+                  }}
+                >
+                  <SelectTrigger id="sing-song" className="min-w-0 flex-1">
+                    <SelectValue placeholder="从作品库里选一首" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {items.map((s) => (
+                      <SelectItem key={s.id} value={s.id}>
+                        {s.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button
+                  variant="outline"
+                  disabled={!song}
+                  onClick={toggleSong}
+                  title="先听一遍，确认这首歌里有人声"
+                >
+                  {songPlaying ? <SquareIcon /> : <PlayIcon />}
+                  {songPlaying ? "停止" : "试听"}
+                </Button>
+              </div>
+              {song && (
+                <audio
+                  ref={songAudio}
+                  src={song.file}
+                  preload="none"
+                  onEnded={() => setSongPlaying(false)}
+                  onPause={() => setSongPlaying(false)}
+                  className="hidden"
+                />
+              )}
             </div>
             <div className="min-w-0 space-y-1.5">
               <Label htmlFor="sing-model">分离模型</Label>
@@ -561,7 +648,29 @@ export function VoiceSingingCreatePage() {
       {/* ----------------------------------------------------------- vocals */}
       <div className="bg-card border-border space-y-3 rounded-xl border p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-lg font-extrabold uppercase tracking-wide">人声轨</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="font-display text-lg font-extrabold uppercase tracking-wide">人声轨</h2>
+            <input
+              ref={vocalInput}
+              type="file"
+              accept={AUDIO_ACCEPT}
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) void importVocal(file);
+              }}
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={decoding}
+              onClick={() => vocalInput.current?.click()}
+            >
+              <UploadIcon />
+              导入人声
+            </Button>
+          </div>
           <span className="readout text-muted-foreground text-xs">
             {duration > 0 ? `${duration.toFixed(1)}s` : "—"}
             {selectedS > 0
@@ -595,10 +704,10 @@ export function VoiceSingingCreatePage() {
           </span>
         </div>
 
-        {buffer && vocals.data && (
+        {buffer && (local?.url || vocals.data?.file) && (
           <audio
             ref={audio}
-            src={vocals.data.file}
+            src={local?.url ?? vocals.data?.file}
             preload="metadata"
             onTimeUpdate={(e) => {
               const el = e.currentTarget;

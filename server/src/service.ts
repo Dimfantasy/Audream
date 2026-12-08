@@ -4369,6 +4369,7 @@ export class AudreamService {
           model_id: req.model_id ?? null,
           notes: req.notes ?? null,
           purpose: req.purpose,
+          origin: "builtin",
         },
         null,
       );
@@ -4414,6 +4415,7 @@ export class AudreamService {
         model_id: req.model_id ?? null,
         notes: req.notes ?? null,
         purpose: req.purpose,
+        origin: req.origin,
       },
       filename,
     );
@@ -4556,6 +4558,7 @@ export class AudreamService {
         source_sound_id: null,
         reference_text: meta.text,
         tidy: false,
+        origin: "design",
       },
       clip,
     );
@@ -4769,6 +4772,7 @@ export class AudreamService {
         voice_id: voice.voice_id ?? null,
         model_id: voice.model_id ?? null,
         notes: voice.notes ?? null,
+        purpose: voice.purpose ?? "speech",
       },
       samples,
     };
@@ -4812,6 +4816,7 @@ export class AudreamService {
         voice_id: file.voice.voice_id ?? null,
         model_id: modelId,
         notes: file.voice.notes ?? null,
+        origin: "builtin",
       });
     }
 
@@ -4827,7 +4832,9 @@ export class AudreamService {
     });
     const voice = this.createVoice(
       { name, kind: "clone", model_id: modelId, notes: file.voice.notes ?? null,
-        reference_text: file.samples[0]?.reference_text },
+        reference_text: file.samples[0]?.reference_text,
+        purpose: file.voice.purpose ?? "speech",
+        origin: "import" },
       clips[0],
     );
     try {
