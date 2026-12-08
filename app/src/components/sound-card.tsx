@@ -111,6 +111,12 @@ interface SoundCardProps {
    *  composer to put the edit into (the Music studio) passes this; the menu
    *  only shows each entry when some generation model can run it. */
   onEdit?: (kind: EditKind, sound: Sound) => void;
+  /** Multi-select, as the Library's batch mode uses it: the row then shows a
+   *  checkbox, and a click on the row selects instead of playing. Only the
+   *  `track` layout draws the checkbox — that is the one a list of many uses. */
+  selectable?: boolean;
+  selected?: boolean;
+  onSelect?: (next: boolean) => void;
   className?: string;
   style?: CSSProperties;
 }
@@ -126,6 +132,9 @@ export function SoundCard({
   dense,
   track,
   onEdit,
+  selectable,
+  selected,
+  onSelect,
   className,
   style,
 }: SoundCardProps) {
@@ -747,8 +756,14 @@ export function SoundCard({
           setMoreOpen(true);
         }}
         onClick={(e) => {
-          // Buttons and menus inside the row do their own thing.
-          if ((e.target as Element).closest("button, a, [role=menu], [role=dialog]")) return;
+          // Buttons, inputs and menus inside the row do their own thing.
+          if ((e.target as Element).closest("button, a, input, [role=menu], [role=dialog]")) return;
+          // In batch mode a click on the row picks it rather than playing it:
+          // the thing being done to a row you clicked is the selection.
+          if (selectable) {
+            onSelect?.(!selected);
+            return;
+          }
           // A click on the row plays it in the bottom player, and moves an open
           // details panel onto it — the take you hear and the take you are
           // reading about are then the same one, whatever part of the row you
@@ -762,6 +777,8 @@ export function SoundCard({
           // list (the studio's columns, a half-width window) hid exactly the
           // number you wanted; and the actions squeezed it on their way past.
           "group relative grid cursor-pointer grid-cols-[2.5rem_minmax(0,1fr)] items-start gap-x-3 rounded-lg border border-border/55 px-2.5 py-2 transition-colors duration-(--duration-fast) hover:border-border-strong/40 hover:bg-muted/40",
+          selectable && "grid-cols-[1.1rem_2.5rem_minmax(0,1fr)]",
+          selected && "border-border-strong/60 bg-muted/50",
           playing &&
             "bg-muted/40 before:bg-signal before:absolute before:inset-y-2.5 before:left-0 before:w-0.5 before:rounded-full",
           fresh && "sb-arrive",
@@ -769,6 +786,15 @@ export function SoundCard({
         )}
         style={style}
       >
+        {selectable && (
+          <input
+            type="checkbox"
+            checked={Boolean(selected)}
+            onChange={(e) => onSelect?.(e.target.checked)}
+            aria-label={`Select ${sound.name}`}
+            className="accent-(--accent-strong) mt-3 size-4 shrink-0 cursor-pointer"
+          />
+        )}
         <button
           type="button"
           onClick={playAndFollow}

@@ -9,12 +9,30 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
-import { BotIcon, SearchIcon, StarIcon } from "@/lib/icons";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import {
+  BotIcon,
+  CheckIcon,
+  FolderInputIcon,
+  SearchIcon,
+  StarIcon,
+  Trash2Icon,
+  XIcon,
+} from "@/lib/icons";
 
 import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 import { FilterMenu, TogglePill } from "@/components/filter-pills";
 import { Input } from "@/components/ui/input";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Dialog,
   DialogContent,
@@ -39,14 +57,19 @@ import {
 import { useGenerateSession } from "@/hooks/use-generate-session";
 import { usePlayerStore } from "@/lib/player-store";
 import { useSizeClass } from "@/hooks/use-size-class";
-import { useDeleteProject, useModels, useProjects, useSounds, useTags } from "@/lib/queries";
+import { useDeleteProject, useModels, useProjects, useTags, qk } from "@/lib/queries";
 import { shortTakeName } from "@/lib/format";
 import { MergeSoundsDialog } from "@/components/merge-sounds-dialog";
 import { ImportSoundsDialog } from "@/components/import-sounds-dialog";
 import { clampDuration, preferredModel } from "@/lib/session-store";
-import type { Model, Project, SoundQuery } from "@/lib/api";
+import { api, type Model, type Project, type SoundQuery } from "@/lib/api";
 
 const ALL = "__all__";
+
+/** How many rows one request returns. "Load more" adds a page; the header
+ *  reports the server's own total, so a list that is not fully loaded says so
+ *  instead of calling the first page the whole library. */
+const PAGE = 60;
 
 /** Matches `Model.category` — "voice" covers both the "tts" and "vc" models
  *  behind the Voice studio, which is why the nav label for it reads "Text to
@@ -144,14 +167,94 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
   // nothing instead of everything, flashing an empty state before the real
   // one loads. Wait for the catalogue on a category page.
   const modelsReady = !listCategory || Boolean(models);
-  const { data, isLoading, isError, error } = useSounds(query, modelsReady);
 
-  const items = data?.items ?? [];
+  // Paged, not capped. The library used to ask for 100 and stop, so everything
+  // past the hundredth take simply was not there — and the header counted the
+  // page, calling 100 the size of a library of 189. Each page is its own query
+  // (the server takes limit/offset), so "load more" adds one instead of
+  // refetching the lot, and the total comes from the server.
+  const [pageCount, setPageCount] = useState(1);
+  const pages = useQueries({
+    queries: Array.from({ length: pageCount }, (_, i) => {
+      const paged: SoundQuery = { ...query, limit: PAGE, offset: i * PAGE };
+      return {
+        queryKey: qk.sounds(paged),
+        queryFn: () => api.listSounds(paged),
+        enabled: modelsReady,
+      };
+    }),
+  });
+  // `pages` is a fresh array on every render; the stamp changes only when a
+  // page's data does, which is what the merged list actually depends on.
+  const stamp = pages.map((p) => p.dataUpdatedAt).join("|");
+  const items = useMemo(
+    () => pages.flatMap((p) => p.data?.items ?? []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- see `stamp`
+    [stamp],
+  );
+  const total = pages[0]?.data?.total ?? 0;
+  const isLoading = pages.some((p) => p.isLoading);
+  const isError = pages.some((p) => p.isError);
+  const error = pages.find((p) => p.error)?.error;
+  const hasMore = items.length < total;
+
+  // Batch mode: pick rows, then act on all of them. The selection is by id, so
+  // it survives a re-render and a page load; a filter change clears it.
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const qc = useQueryClient();
+
+  // A new filter set is a new list: back to one page, and nothing selected
+  // that may not be on screen any more.
+  useEffect(() => {
+    setPageCount(1);
+    setSelected(new Set());
+  }, [query]);
+
+  const toggleSelected = (id: string, next: boolean) =>
+    setSelected((prev) => {
+      const out = new Set(prev);
+      if (next) out.add(id);
+      else out.delete(id);
+      return out;
+    });
+  const allLoadedSelected = items.length > 0 && items.every((s) => selected.has(s.id));
+  const selectableEvery = items.length > 0;
+  const selectedSounds = items.filter((s) => selected.has(s.id));
+  const everySelectedFavourite = selectedSounds.length > 0 && selectedSounds.every((s) => s.favorite);
+  const exitSelection = () => {
+    setSelecting(false);
+    setSelected(new Set());
+  };
+  /** One request per sound, then one refresh: the library, the tag counts and
+   *  the project counts all move when a batch lands. */
+  const runBulk = async (done: string, fn: (id: string) => Promise<unknown>) => {
+    const ids = [...selected];
+    if (!ids.length) return;
+    setBulkBusy(true);
+    try {
+      await Promise.all(ids.map((id) => fn(id)));
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["sounds"] }),
+        qc.invalidateQueries({ queryKey: qk.tags }),
+        qc.invalidateQueries({ queryKey: qk.projects }),
+      ]);
+      toast.success(done);
+      setSelected(new Set());
+    } catch (exc) {
+      toast.error(exc instanceof Error ? exc.message : "That batch did not finish");
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   // Previous / next in the bottom player walk the list on screen.
   const setQueue = usePlayerStore((s) => s.setQueue);
   useEffect(() => {
-    if (data?.items) setQueue(data.items);
-  }, [data?.items, setQueue]);
+    if (items.length) setQueue(items);
+  }, [items, setQueue]);
 
   // The composer that lets a category page create directly from the list
   // view, instead of a trip to Generate — shares the same session Generate
@@ -331,8 +434,12 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="font-heading text-2xl font-semibold tracking-tight">{title}</h1>
+            {/* The server's own count, not the page's: a library of 189 used to
+                read "100 sounds" because that was the size of the request. The
+                "load more" button carries the loaded/total pair, so this line
+                stays one phrase in either language. */}
             <p className="text-muted-foreground text-sm">
-              {data ? `${items.length} sound${items.length === 1 ? "" : "s"}` : " "}
+              {`${total} sound${total === 1 ? "" : "s"}`}
             </p>
           </div>
         </div>
@@ -418,6 +525,16 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
           icon={<BotIcon />}
           label="By agents"
         />
+        {/* Batch mode: the row checkboxes and the bar below only exist while
+            this is on, so an ordinary browse is untouched. */}
+        {selectableEvery && (
+          <TogglePill
+            pressed={selecting}
+            onToggle={() => (selecting ? exitSelection() : setSelecting(true))}
+            icon={<CheckIcon />}
+            label="Select"
+          />
+        )}
         {/* No import button on 故事: an imported file is filed onto a shelf it
             states, and "the studio's mixdowns" is not one a file can claim. */}
         {listCategory !== "story" && <ImportSoundsDialog category={listCategory ?? "music"} />}
@@ -438,6 +555,93 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
           </Button>
         )}
       </div>
+
+      {/* ------------------------------------------------------ batch actions */}
+      {selecting && (
+        <div className="border-border/60 bg-muted/40 flex flex-wrap items-center gap-1.5 rounded-lg border px-2 py-1.5">
+          <span className="px-1 text-sm font-medium tabular-nums">
+            {selected.size} selected
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7"
+            onClick={() =>
+              allLoadedSelected ? setSelected(new Set()) : setSelected(new Set(items.map((s) => s.id)))
+            }
+          >
+            {allLoadedSelected ? "Clear" : `Select all ${items.length}`}
+          </Button>
+          <span className="flex-1" />
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7"
+            disabled={!selected.size || bulkBusy}
+            onClick={() =>
+              void runBulk(
+                everySelectedFavourite ? "Removed from favourites" : "Added to favourites",
+                (id) => api.updateSound(id, { favorite: !everySelectedFavourite }),
+              )
+            }
+          >
+            <StarIcon className={everySelectedFavourite ? "fill-current" : undefined} />
+            {everySelectedFavourite ? "Unfavourite" : "Favourite"}
+          </Button>
+          {(projects?.length ?? 0) > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" className="h-7" disabled={!selected.size || bulkBusy}>
+                  <FolderInputIcon />
+                  Move
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="max-h-72 overflow-y-auto">
+                <DropdownMenuLabel>Move {selected.size} to a project</DropdownMenuLabel>
+                {(projects ?? []).map((p) => (
+                  <DropdownMenuItem
+                    key={p.id}
+                    onClick={() =>
+                      void runBulk(`Moved to “${p.name}”`, (id) =>
+                        api.updateSound(id, { project_id: p.id }),
+                      )
+                    }
+                  >
+                    {p.name}
+                    <span className="text-muted-foreground ml-auto text-xs tabular-nums">
+                      {p.sound_count}
+                    </span>
+                  </DropdownMenuItem>
+                ))}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() =>
+                    void runBulk("Removed from its project", (id) =>
+                      api.updateSound(id, { project_id: null }),
+                    )
+                  }
+                >
+                  No project
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            className="text-destructive h-7"
+            disabled={!selected.size || bulkBusy}
+            onClick={() => setConfirmBulkDelete(true)}
+          >
+            <Trash2Icon />
+            Delete
+          </Button>
+          <Button variant="ghost" size="sm" className="h-7" onClick={exitSelection}>
+            <XIcon />
+            Done
+          </Button>
+        </div>
+      )}
 
       {/* -------------------------------------------------------------- list */}
       {isLoading || !modelsReady ? (
@@ -510,11 +714,24 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
               onEdit={listCategory === "music" ? startEdit : undefined}
               sound={sound}
               modelName={modelNames.get(sound.model)}
+              selectable={selecting}
+              selected={selected.has(sound.id)}
+              onSelect={(next) => toggleSelected(sound.id, next)}
               className="animate-in fade-in-0 slide-in-from-bottom-1 duration-300 fill-mode-both"
               style={{ animationDelay: `${Math.min(i, 8) * 30}ms` }}
             />
           ))}
             </ul>
+          )}
+          {hasMore && (
+            <div className="flex justify-center pt-1">
+              <Button variant="outline" size="sm" onClick={() => setPageCount((n) => n + 1)}>
+                Load more
+                <span className="text-muted-foreground tabular-nums">
+                  {items.length} / {total}
+                </span>
+              </Button>
+            </div>
           )}
         </div>
       )}
@@ -624,6 +841,37 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
               }}
             >
               Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Deleting a batch asks once, and says what actually goes: the row and
+          the audio file, in every case. */}
+      <Dialog open={confirmBulkDelete} onOpenChange={setConfirmBulkDelete}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Delete {selected.size} sounds?</DialogTitle>
+            <DialogDescription>
+              Their audio files are removed from disk too. This cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmBulkDelete(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={bulkBusy}
+              onClick={() => {
+                setConfirmBulkDelete(false);
+                void runBulk(
+                  `Deleted ${selected.size} sounds`,
+                  (id) => api.deleteSound(id),
+                );
+              }}
+            >
+              Delete {selected.size}
             </Button>
           </DialogFooter>
         </DialogContent>
