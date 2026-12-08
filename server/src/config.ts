@@ -199,6 +199,14 @@ export interface SettingsData {
    */
   update_repo: string | null;
   /**
+   * Where the feedback button sends a person: a form, an issue tracker, a
+   * mailbox — anything a browser can open. Empty means no address is set, and
+   * the button can only copy the text for the person to send themselves.
+   * Nothing is posted by the app either way: the text is copied and the link
+   * opened, and the person decides what to do with it.
+   */
+  feedback_url: string;
+  /**
    * How this profile makes sounds. "full": models on this machine, plus any
    * from elsewhere the user added. "simple": only models that run elsewhere;
    * nothing to download, and the settings for running models here are hidden.
@@ -265,6 +273,10 @@ const DEFAULT_SETTINGS: SettingsData = {
   // UPDATE_URL` still overrides it, `AUDREAM_UPDATE_REPO` still moves it.
   update_check: true,
   update_repo: "Dimfantasy/Audream",
+  // No address out of the box: shipping one that belongs to this fork would
+  // send a stranger's complaint to a public issue tracker without them
+  // choosing it. Empty is a working state — the button still copies the text.
+  feedback_url: "",
   setup: "full",
   setup_include_local: false,
 };
@@ -319,6 +331,7 @@ export interface PublicSettings {
   onboarded_at: string | null;
   update_check: boolean;
   update_repo: string | null;
+  feedback_url: string;
   setup: SetupMode;
   setup_include_local: boolean;
 }
@@ -387,6 +400,7 @@ export class Settings {
   onboarded_at: string | null = DEFAULT_SETTINGS.onboarded_at;
   update_check: boolean = DEFAULT_SETTINGS.update_check;
   update_repo: string | null = DEFAULT_SETTINGS.update_repo;
+  feedback_url: string = DEFAULT_SETTINGS.feedback_url;
   setup: SetupMode = DEFAULT_SETTINGS.setup;
   setup_include_local: boolean = DEFAULT_SETTINGS.setup_include_local;
 
@@ -477,6 +491,7 @@ export class Settings {
       onboarded_at: this.onboarded_at,
       update_check: this.update_check,
       update_repo: this.update_repo,
+      feedback_url: this.feedback_url,
       setup: this.setup,
       setup_include_local: this.setup_include_local,
     };
@@ -564,6 +579,7 @@ export class Settings {
       onboarded_at: this.onboarded_at,
       update_check: this.update_check,
       update_repo: this.update_repo,
+      feedback_url: this.feedback_url,
       setup: this.setup,
       setup_include_local: this.setup_include_local,
     };

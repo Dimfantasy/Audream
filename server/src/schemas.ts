@@ -1970,6 +1970,17 @@ export const settingsPatchSchema = z.object({
     }),
   setup: z.enum(["full", "simple"]).nullish(),
   setup_include_local: z.boolean().nullish(),
+  /** Where the feedback button opens: a form, a tracker, a mailto. "" clears
+   *  it. Shape-checked so a bad paste cannot turn the button into a script
+   *  link; http(s) and mailto only. */
+  feedback_url: z
+    .string()
+    .max(500)
+    .nullish()
+    .refine(
+      (v) => v == null || v.trim() === "" || /^(https?:\/\/|mailto:)/i.test(v.trim()),
+      { message: "feedback_url must start with http://, https:// or mailto:" },
+    ),
   // ISO timestamp when first-run setup was finished or skipped. "" clears it,
   // the `sounds_dir` convention — see `Config.updateSettings`.
   onboarded_at: z.string().nullish(),

@@ -14,6 +14,7 @@ import type { ReactNode } from "react";
 import { ExternalLinkIcon } from "@/lib/icons";
 
 import { BrandMark } from "@/components/brand-mark";
+import { FeedbackCard } from "@/components/feedback-card";
 import { useHealth, useSettings } from "@/lib/queries";
 
 const UPSTREAM_URL = "https://github.com/HamSanders/soundbox";
@@ -126,6 +127,10 @@ export function AboutPage() {
             生成的音频如何使用、能否商用，取决于你所用模型的许可与你的使用场景，责任由使用者承担。
           </p>
         </div>
+      </Section>
+
+      <Section title="反馈">
+        <FeedbackCard />
       </Section>
     </div>
   );

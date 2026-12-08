@@ -1862,6 +1862,8 @@ export interface Settings {
   /** `owner/repo` of the GitHub repository this build updates from; null when
    *  the build has no feed of its own. */
   update_repo?: string | null;
+  /** Where the About page's feedback button opens; "" copies the text only. */
+  feedback_url?: string;
   /** Absent from an older server, which only had the full setup. */
   setup?: SetupMode;
   setup_include_local?: boolean;
@@ -2034,6 +2036,8 @@ export interface SettingsPatch {
   update_check?: boolean;
   /** `owner/repo`; an empty string clears it. */
   update_repo?: string;
+  /** Where the feedback button opens; empty copies the text only. */
+  feedback_url?: string;
   setup?: SetupMode;
   setup_include_local?: boolean;
 }
