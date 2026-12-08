@@ -928,7 +928,25 @@ export type StemSelectionRequest = z.infer<typeof stemSelectionSchema>;
 
 export const generateRequestSchema = z.object({
   model: z.string(),
-  prompt: z.string().min(1).max(2000),
+  /**
+   * What to make, in words. Empty is allowed when the request carries content
+   * of its own — an edit, a score, or lyrics; see the `superRefine` below.
+   *
+   * An edit continues a sound that already exists, so the words are a
+   * preference rather than a requirement: audio.cpp renders ACE-Step with an
+   * empty caption (checked against 0.9.7: `--text ""` produces audio, not an
+   * error), and the native YuE2 engine takes a blank style on a continuation
+   * because the source's own semantic stream fixes the melody. Measured on a
+   * bright, bassless 3.5 s phrase, the empty caption is also the *closer* one:
+   * it stays in the source's key, where a descriptive caption pulled ACE-Step
+   * a whole tone away and added 27 dB of bass it never had.
+   *
+   * A score or a lyric sheet is the same situation from the other end: YuE2
+   * sings a supplied ABC score with no caption at all (measured: a four-bar
+   * D-minor score rendered 20 s that stayed on D/F/A), so "here is the music,
+   * pick your own instruments" is a legitimate request.
+   */
+  prompt: z.string().max(2000),
   negative_prompt: z.string().nullish(),
   duration_s: z.number().gt(0).max(300).default(5.0),
   seed: z.number().int().min(0).max(2 ** 31 - 1).nullish(),
@@ -1051,6 +1069,19 @@ export const generateRequestSchema = z.object({
     if (o?.repaint_start_s == null || o?.repaint_end_s == null || o.repaint_end_s <= o.repaint_start_s) {
       ctx.addIssue({ code: "custom", path: ["edit_options"], message: "repaint needs repaint_start_s < repaint_end_s." });
     }
+  }
+  // A request that carries content of its own may run with no words: an edit
+  // continues a sound (see `prompt`), a score says what to play, and a lyric
+  // sheet says what to sing. A generation with none of the three still has
+  // nothing to go on, so it keeps the old requirement — checked here rather
+  // than on the field so the cases can differ.
+  if (!req.prompt.trim() && !req.edit && !req.score?.trim() && !req.lyrics?.trim()) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["prompt"],
+      message:
+        "A generation needs a prompt, a score or lyrics. Only an edit (extend, cover, repaint) can run with none of them.",
+    });
   }
 });
 

@@ -159,6 +159,11 @@ export interface SoundResult {
    *  separation. Absent for everything else, including edits, whose names
    *  carry a parenthesised suffix too. */
   stem_name?: string;
+  /** The ABC score this take was sung from, for the engine that writes one
+   *  (YuE2). Present so an agent can read back what the model actually
+   *  composed — its `K:` line is the key that came out, which is the only way
+   *  to know that a style prompt naming a key was not obeyed. */
+  score?: string | null;
 }
 
 export interface GenerateResult {
@@ -278,6 +283,9 @@ function toResult(
     tags: sound.tags,
     parent_id: sound.parent_id ?? null,
     stem_name: separators?.has(sound.model) ? stemNameOf(sound) : undefined,
+    // Undefined rather than null when there is none: a model that writes no
+    // score should not look like one whose score came back empty.
+    ...(sound.score ? { score: sound.score } : {}),
   };
 }
 
@@ -335,6 +343,35 @@ export const MCP_TOOLS: McpToolInfo[] = [
     description:
       "Generate one or more sound effects from a text description and save " +
       "them to the Audream library. Blocks until the audio is on disk.",
+    calls: 0,
+  },
+  {
+    name: "audream.draft_score",
+    title: "Write a score without singing it",
+    description:
+      "Compose an ABC score with the engine that would sing it (YuE2) and " +
+      "return the text, with no audio rendered and nothing saved. The score is " +
+      "the only way to hold a melody and a key still: its `K:` line is the key " +
+      "and its `Q:` line the tempo, so pass the result as `score` to " +
+      "audream.generate. Two things worth knowing before you rely on it: the " +
+      "engine composes from the words alone, so a style that says 'A minor' " +
+      "does not make it write A minor (measured: '… A minor, 80 BPM' came back " +
+      "`K:Dm`, `Q:1/4=83`) — read the `K:` line and edit it if it is wrong; and " +
+      "lyrics are what it writes a vocal line for, so an empty `lyrics` gives " +
+      "an instrumental score with the vocal line silenced.",
+    calls: 0,
+  },
+  {
+    name: "audream.transcribe_score",
+    title: "Read the score off a recording",
+    description:
+      "Have the engine listen to a library sound and write down what it hears " +
+      "as an ABC score: the key it heard in the `K:` line, the tempo in `Q:`, " +
+      "melody and chords. This is how a take made by another model — or an " +
+      "imported recording — carries its melody and key into YuE2: pass the " +
+      "score to audream.generate as `score`. Nothing is rendered, nothing is " +
+      "saved, and it needs the transcription head installed (Settings → " +
+      "Plugins → Audio to score).",
     calls: 0,
   },
   {
@@ -669,6 +706,105 @@ const GENERATE_INPUT = {
       repaint_strength: z.number().min(0).max(1).optional(),
     })
     .optional(),
+  engine: z
+    .enum(["audiocpp", "yue2cpp"])
+    .optional()
+    .describe(
+      "Which engine to run, for a model that offers more than one (see " +
+        "`engines` in audream.list_models). Omit for the model's own default.",
+    ),
+  score: z
+    .string()
+    .max(32_000)
+    .optional()
+    .describe(
+      "An ABC score to sing, for the engine that reads one (YuE2 on yue2cpp). " +
+        "Its `K:` line is the key and its `Q:` line the tempo, so this is the " +
+        "precise way to fix both — a score with `K:Dm` comes back in D minor. " +
+        "Omit to let the model compose one; `cot` says how much it may.",
+    ),
+  cot: z
+    .enum(["full", "melody", "off"])
+    .optional()
+    .describe(
+      "Score mode for YuE2: 'full' plans chords and melody, 'melody' melody " +
+        "only, 'off' composes no score at all. Ignored by audio.cpp models.",
+    ),
+  request_options: z
+    .record(z.string(), z.union([z.string(), z.number()]))
+    .optional()
+    .describe(
+      "Family-specific knobs by audio.cpp's own names — the list is on the " +
+        "model's `params` in audream.list_models (ACE-Step: `keyscale`, `bpm`, " +
+        "`timesignature`, `shift`, `guidance_scale`; MiniMax: `top_k`, " +
+        "'ar_guidance_scale'; Stable Audio: `guidance_scale`). Key and tempo " +
+        "named in `prompt` are filled in automatically for a model that takes " +
+        "them; an explicit value here overrides that.",
+    ),
+  harmony: z
+    .object({
+      chords: z
+        .record(z.string().max(40), z.array(z.string().max(24)).max(64))
+        .optional()
+        .describe(
+          "Section name to the chord symbols it cycles, e.g. " +
+            "{\"verse\": [\"Am\", \"F\", \"C\", \"G\"], \"*\": [\"Am\", \"Em\"]}. " +
+            "`*` covers every section without a list of its own.",
+        ),
+      strength: z.number().min(0).max(64).optional().describe("How hard it is held to the plan."),
+      outside_bonus: z.number().min(0).max(64).optional().describe("Slack for a chord root outside the key."),
+      section_strength: z.number().min(0).max(64).optional().describe("Against a section copying the last one's opening."),
+      follow: z.array(z.string().max(40)).max(64).optional().describe("Section names the plan must write, in that order."),
+    })
+    .optional()
+    .describe(
+      "The chords YuE2's composition stage is held to. Harmony is the one " +
+        "thing a style prompt cannot pin down, so this is what makes a take " +
+        "come back on the progression you asked for. Ignored by audio.cpp models.",
+    ),
+};
+
+const DRAFT_SCORE_INPUT = {
+  style: z
+    .string()
+    .max(4000)
+    .optional()
+    .describe(
+      "What the piece is — genre, instrumentation, mood, tempo. This is what " +
+        "the engine composes from, so a vague style gives a vague melody. A key " +
+        "named here is a hint, not a constraint: read the returned `K:` line.",
+    ),
+  lyrics: z
+    .string()
+    .max(20_000)
+    .optional()
+    .describe(
+      "The words the melody is written for, with `[verse]`-style section tags. " +
+        "Empty writes an instrumental score: the vocal line is silenced.",
+    ),
+  cot: z
+    .enum(["full", "melody"])
+    .optional()
+    .describe("`full` writes chords and melody; `melody` writes the tune alone."),
+  temperature: z
+    .number()
+    .min(0.1)
+    .max(2)
+    .optional()
+    .describe("How adventurous the composed melody is. Omit for the engine's own."),
+  melody_seed: z
+    .number()
+    .int()
+    .optional()
+    .describe("Composition seed: the same seed and style give the same melody."),
+};
+
+const TRANSCRIBE_SCORE_INPUT = {
+  sound_id: z.string().describe("The library sound to listen to."),
+  melody_only: z
+    .boolean()
+    .optional()
+    .describe("Drop the chords and keep the tune alone."),
 };
 
 const ENHANCE_INPUT = {
@@ -1120,14 +1256,16 @@ export function buildMcp(
     async (args, extra) => {
       const {
         prompt, duration_s, model, negative_prompt, seed, variations, tags, lyrics, track_name,
-        source_sound_id, edit, edit_options, auto_duration,
+        source_sound_id, edit, edit_options, auto_duration, engine, score, cot, request_options,
+        harmony,
       } = args;
       return await track(
         extra,
         "audream.generate",
         {
           prompt, duration_s, model, negative_prompt, seed, variations, tags, lyrics, track_name,
-          source_sound_id, edit, edit_options, auto_duration,
+          source_sound_id, edit, edit_options, auto_duration, engine, score, cot, request_options,
+          harmony,
         },
         async (rec) => {
           const svc = getService();
@@ -1169,6 +1307,11 @@ export function buildMcp(
             edit: edit ?? null,
             edit_options: edit_options ?? null,
             auto_duration: auto_duration ?? null,
+            engine: engine ?? null,
+            score: score ?? null,
+            cot: cot ?? null,
+            request_options: request_options ?? null,
+            harmony: harmony ?? null,
             origin: originOf(extra),
           });
           rec.setJob(job.id);
@@ -1189,6 +1332,53 @@ export function buildMcp(
         },
       );
     },
+  );
+
+  mcp.registerTool(
+    "audream.draft_score",
+    {
+      title: meta["audream.draft_score"].title ?? undefined,
+      description: meta["audream.draft_score"].description,
+      inputSchema: DRAFT_SCORE_INPUT,
+    },
+    async ({ style, lyrics, cot, temperature, melody_seed }, extra) =>
+      await track(
+        extra,
+        "audream.draft_score",
+        { style, lyrics, cot, temperature, melody_seed },
+        async () => {
+          const result = await getService().draftScore({
+            style: style ?? "",
+            lyrics: lyrics ?? "",
+            cot: cot ?? "full",
+            temperature: temperature ?? null,
+            melodySeed: melody_seed ?? null,
+          });
+          return json(result);
+        },
+      ),
+  );
+
+  mcp.registerTool(
+    "audream.transcribe_score",
+    {
+      title: meta["audream.transcribe_score"].title ?? undefined,
+      description: meta["audream.transcribe_score"].description,
+      inputSchema: TRANSCRIBE_SCORE_INPUT,
+    },
+    async ({ sound_id, melody_only }, extra) =>
+      await track(
+        extra,
+        "audream.transcribe_score",
+        { sound_id, melody_only },
+        async (rec) => {
+          rec.setSounds([sound_id]);
+          const result = await getService().scoreFromAudio(sound_id, {
+            melodyOnly: melody_only ?? false,
+          });
+          return json(result);
+        },
+      ),
   );
 
   mcp.registerTool(

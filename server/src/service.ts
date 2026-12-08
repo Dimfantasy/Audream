@@ -335,6 +335,31 @@ function g(value: number): string {
   return String(Number(value));
 }
 
+/**
+ * Whether a request that names no prompt still has something for *this* model
+ * to work with.
+ *
+ * The schema can only ask "is there content of some kind in the body"; it does
+ * not know which model will run. A lyric sheet sent to Stable Audio, or a score
+ * sent to ACE-Step, passes that check and then reaches the engine with an empty
+ * caption — the take comes back, and nothing about it says the request was
+ * the one that was wrong. So the second half of the rule lives here, where the
+ * model is known: the words only count for a family that sings them, and the
+ * score only for the engine that reads one.
+ */
+export function carriesContentFor(input: {
+  edit: EditKind | null;
+  lyrics: string | null | undefined;
+  score: string | null | undefined;
+  supportsLyrics: boolean;
+  readsScore: boolean;
+}): boolean {
+  if (input.edit) return true;
+  if (input.supportsLyrics && (input.lyrics ?? "").trim()) return true;
+  if (input.readsScore && (input.score ?? "").trim()) return true;
+  return false;
+}
+
 /** Seed the generation. There is no global RNG to seed here (the sampler lives
  *  in the audio.cpp process and takes `--seed`), so this only *chooses* the
  *  seed — the Python `seed_everything()` also had to seed torch/numpy. */
@@ -1649,6 +1674,23 @@ export class AudreamService {
         `Extending on the yue2.cpp engine tops out at ${g(info.max_duration_s)}s: the ` +
           `continuation and the ${EXTEND_CONTEXT_S}s of source it is conditioned on ` +
           `come out of one render.`,
+      );
+    }
+
+    // A blank prompt is only justified by content this model can actually use —
+    // see `carriesContentFor`. The schema checked that the body carried
+    // *something*; here is where the something has to be something for this model.
+    if (!req.prompt.trim() && !carriesContentFor({
+      edit: req.edit ?? null,
+      lyrics: req.lyrics,
+      score: req.score,
+      supportsLyrics: info.supports.lyrics === true,
+      readsScore: nativeRun,
+    })) {
+      const what = (req.lyrics ?? "").trim() ? "lyrics" : "score";
+      throw new ModelError(
+        `${info.name} would render this request with nothing to go on: it does not ` +
+          `read the ${what} it was given. Write a prompt, or pick a model that does.`,
       );
     }
 

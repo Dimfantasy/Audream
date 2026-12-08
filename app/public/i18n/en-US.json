@@ -4469,5 +4469,7 @@
   "主干": "Backbone",
   "主干 {0}": "Backbone {0}",
   "VAE": "VAE",
-  "GB": "GB"
+  "GB": "GB",
+  "提示词可以留空：留空就顺着原曲的音色和调性往下写，写了就按它重写。": "The prompt can stay empty: leave it blank and the model continues the source's own timbre and key; write one and it re-arranges around it.",
+  "提示词可以留空：有乐谱（或歌词）就够模型开工，音色用它的默认设定。": "The prompt can stay empty: a score (or lyrics) is enough for the model to start, and it picks its own default timbre."
 }

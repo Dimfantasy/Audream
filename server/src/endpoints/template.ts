@@ -197,31 +197,9 @@ function dropNulls(value: unknown): unknown {
 
 /* ------------------------------------------------- reading the prompt */
 
-/** "90 BPM", "120bpm", "92.5 bpm". */
-const BPM = /(\d{2,3}(?:\.\d+)?)\s*bpm\b/i;
-
-/**
- * "A minor", "Eb major", "F# min", "Am", "C#m".
- *
- * The note letter must be upper case. Case-insensitive matching turns
- * "a major hit" and "a minimal beat" into keys, and nobody writing a key into
- * a prompt writes the note in lower case.
- */
-const KEY = /(?<![A-Za-z])([A-G])(#|b|♯|♭)?\s?(major|minor|maj|min|m)(?![a-z])/;
-
-/** The tempo the prompt names, if it names one. */
-export function bpmFromPrompt(prompt: string): number | null {
-  const m = BPM.exec(prompt);
-  if (!m) return null;
-  const bpm = Number(m[1]);
-  return bpm >= 20 && bpm <= 400 ? bpm : null;
-}
-
-/** The key the prompt names, normalised to "Eb minor" form, if it names one. */
-export function keyFromPrompt(prompt: string): string | null {
-  const m = KEY.exec(prompt);
-  if (!m) return null;
-  const accidental = m[2] === "♯" ? "#" : m[2] === "♭" ? "b" : (m[2] ?? "");
-  const quality = m[3]!.startsWith("maj") ? "major" : "minor";
-  return `${m[1]}${accidental} ${quality}`;
-}
+// The prompt readers live in `styleFields.ts` now: the local model path needs
+// the same parse (ACE-Step reads key and tempo as request options), and two
+// copies of these rules would drift the moment one side learned a spelling the
+// other did not. Re-exported here because the endpoint code has always found
+// them in this module.
+export { bpmFromPrompt, keyFromPrompt, meterFromPrompt } from "../styleFields.js";

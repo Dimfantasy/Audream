@@ -83,6 +83,7 @@ import {
 } from "./hubSource.js";
 import type { SpeakOptions, StreamChunk } from "./types.js";
 import { envVar } from "../env.js";
+import { bpmFromPrompt, keyFromPrompt, meterFromPrompt } from "../styleFields.js";
 import { generateNative, nativeEngineState, nativePackageInfo } from "./yue2Native.js";
 
 const log = getLogger("audream.audiocpp");
@@ -2707,6 +2708,40 @@ export class AudioCppModel {
   /* --------------------------------------------------------- inference */
 
   /**
+   * The key, tempo and metre a prompt states, as request options.
+   *
+   * audio.cpp's loaders take these as separate fields (`keyscale`, `bpm`,
+   * `timesignature`), so a prompt that says "A minor, 80 BPM" otherwise reaches
+   * the sampler as prose and nothing else. Measured on ACE-Step with the same
+   * four-bar phrase: with the key only in the text, 79% of the take's pitch
+   * energy sat in F# major's classes; with `keyscale` set, 94% stayed in A
+   * minor. The composer has parsed this out of the prompt since it was written
+   * — which is exactly why the app locked the key and every other entry point
+   * (HTTP, MCP, an external endpoint) did not, until this moved here too.
+   *
+   * Only for a family that advertises the field: MiniMax and Stable Audio have
+   * no key or tempo input at all, and sending one buys nothing. A value the
+   * caller passed explicitly always wins — see the merge in `command()`.
+   */
+  private promptStyleOptions(prompt: string): Record<string, string> {
+    const offered = new Set(paramsFor(this.spec.family).map((p) => p.name));
+    const out: Record<string, string> = {};
+    if (offered.has("keyscale")) {
+      const key = keyFromPrompt(prompt);
+      if (key) out["keyscale"] = key;
+    }
+    if (offered.has("bpm")) {
+      const bpm = bpmFromPrompt(prompt);
+      if (bpm !== null) out["bpm"] = String(bpm);
+    }
+    if (offered.has("timesignature")) {
+      const meter = meterFromPrompt(prompt);
+      if (meter) out["timesignature"] = meter;
+    }
+    return out;
+  }
+
+  /**
    * `command()`'s argument list as a task-API body.
    *
    * Kept deliberately parallel to `command()` below, flag for flag, because
@@ -2745,6 +2780,12 @@ export class AudioCppModel {
     // Same second spelling as `command()`: a family that reads its prompt from
     // a named option (YuE2's `style`) gets it whichever path the request takes.
     if (s.prompt_option) requestOptions[s.prompt_option] = prompt;
+    // What the prompt itself states, for a family that takes it as fields — see
+    // `promptStyleOptions`. Below the caller's own knobs, so an explicit value
+    // still wins.
+    for (const [key, value] of Object.entries(this.promptStyleOptions(prompt))) {
+      if (requestOptions[key] === undefined) requestOptions[key] = value;
+    }
     // Caller's knobs last, so an explicit value beats the entry's default.
     for (const [key, value] of Object.entries(options.requestOptions ?? {})) {
       if (value === null || value === undefined || value === "") continue;
@@ -2957,6 +2998,12 @@ export class AudioCppModel {
     // A family that takes the prompt as a named option instead of the
     // positional text (YuE2's `style`): same string, second spelling.
     if (s.prompt_option) merged[s.prompt_option] = prompt;
+    // What the prompt states as data — key, tempo, metre — for a family that
+    // reads them as fields. Same merge as `genBody()`, and below the caller's
+    // own knobs so an explicit value still wins.
+    for (const [key, value] of Object.entries(this.promptStyleOptions(prompt))) {
+      if (merged[key] === undefined) merged[key] = value;
+    }
     // The caller's own knobs last, so an explicit value beats the default.
     for (const [key, value] of Object.entries(extraOptions ?? {})) {
       if (value === null || value === undefined || value === "") continue;

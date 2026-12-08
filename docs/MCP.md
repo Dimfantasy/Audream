@@ -174,8 +174,8 @@ The **Agents** page prints this line with the path resolved for the install
 you are running. Copy it from there.
 
 The bridge covers six tools: `generate`, `enhance_prompt`, `list_models`,
-`list_sounds`, `get_sound` and `delete_sound`. For `separate`, speech,
-stories and arrangement, use the HTTP transport.
+`list_sounds`, `get_sound` and `delete_sound`. The score tools, `separate`,
+speech, stories and arrangement need the HTTP transport.
 
 Set `MIRLI_URL` if the server listens somewhere other than
 `http://127.0.0.1:17494`, and `MIRLI_API_TOKEN` if that server requires an
@@ -185,7 +185,7 @@ See [Access token](INSTALL.md#access-token).
 
 ## Tools
 
-Twenty-seven tools in five groups: sounds, voices, stories, arrangement, and the open studio. The
+Twenty-nine tools in five groups: sounds, voices, stories, arrangement, and the open studio. The
 authority is `server/src/mcp/server.ts`: the `MCP_TOOLS` table for names and
 descriptions, and the zod `inputSchema` on each `registerTool` call for
 arguments. Where this file and that one disagree, that one is right.
@@ -223,6 +223,10 @@ progress, raise its tool timeout, or ask for a shorter `duration_s`.
 | `lyrics` | string? | — | Words for a lyrics-conditioned music model to sing |
 | `source_sound_id` | string? | — | Edit an existing sound instead of rendering fresh |
 | `edit` | string? | — | `extend` / `cover` / `repaint`, paired with `source_sound_id` |
+| `engine` | string? | the model's default | `audiocpp` or `yue2cpp`, where the model offers both (`engines` in `list_models`) |
+| `score` | string? | compose one | An ABC score for YuE2 to sing. Its `K:` line is the key and its `Q:` line the tempo, so this is the precise way to fix both |
+| `cot` | string? | `full` | Score mode for YuE2: `full` (chords + melody), `melody`, `off`. Ignored by audio.cpp models |
+| `request_options` | object? | — | Family knobs by audio.cpp's own names (`keyscale`, `bpm`, `timesignature`, `shift`, `guidance_scale`, `top_k`…), as listed on the model's `params` |
 
 Returns each sound with an **absolute filesystem path**, which the agent can
 pass to ffmpeg or copy into a project.
@@ -230,6 +234,27 @@ pass to ffmpeg or copy into a project.
 `lyrics` and the `edit` family only work on models that declare them
 (`supports.lyrics`, `supports.extend`, `supports.cover` in `list_models`).
 Other models ignore these fields silently.
+
+**Key and tempo are read out of `prompt`** for a model that takes them as
+fields: "soft piano, A minor, 80 BPM" reaches ACE-Step as `keyscale=A minor` and
+`bpm=80` without `request_options` being set, exactly as the composer does it.
+This is the same parse on both sides (`server/src/styleFields.ts`); before it
+moved server-side, only the app locked a key, and the identical prompt sent by
+an agent did not — measured on one phrase, 79% of the take's pitch energy landed
+in F# major's classes from the text alone, against 94% in A minor when the
+option was set. An explicit `request_options` value always wins over the prompt.
+
+MiniMax and Stable Audio have no key or tempo field at all: their `params` list
+only steps and guidance, so a key named in the prompt is a hint to them and
+nothing more.
+
+`prompt` is required for a fresh render unless the request carries content of
+its own: an `edit`, a `score`, or `lyrics`. An extension or a cover continues a
+sound that already says what it is, and both music families that edit render a
+blank caption correctly. Leaving it out keeps the take closer to the source — a
+written caption is a description the model re-arranges the piece around, and on
+a measured 3.5 s phrase it moved ACE-Step a whole tone and added 27 dB of bass
+the source never had.
 
 #### `soundbox.separate`
 

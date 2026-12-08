@@ -2917,7 +2917,15 @@ export const mockApi: AudreamApi = {
 
   async generate(req): Promise<JobRef> {
     await wait(80);
-    if (!req.prompt.trim()) throw new Error("Prompt must not be empty.");
+    // The server's rule, capability included: an edit, a score or lyrics is
+    // content of its own, but only for a model that can use it — a lyric sheet
+    // means nothing to an effects model, and a score only the YuE2 engine reads.
+    const target = models.find((m) => m.id === req.model);
+    const carries =
+      Boolean(req.edit) ||
+      (target?.supports.lyrics === true && Boolean(req.lyrics?.trim())) ||
+      (target?.engines?.some((e) => e.id === "yue2cpp") === true && Boolean(req.score?.trim()));
+    if (!req.prompt.trim() && !carries) throw new Error("Prompt must not be empty.");
     // Same contract as the server: a stale or missing session id starts a
     // fresh session titled from the prompt, and the resolved id rides on the
     // job's request so the composer learns which session it is in.

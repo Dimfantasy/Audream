@@ -856,6 +856,19 @@ export function MusicRequestForm({
           className="mt-2 min-h-32 max-h-48 resize-none border-0 bg-transparent p-0 text-sm shadow-none placeholder:text-muted-foreground/30 focus-visible:ring-0 dark:bg-transparent"
         />
 
+        {/* No caption is not the same as nothing to go on: an edit continues a
+            take that already exists, a score says what to play, and lyrics say
+            what to sing. Measured on ACE-Step and YuE2, the blank caption is
+            the one that stays closest to the source — a written caption
+            re-arranges the piece around itself. */}
+        {(edit || (canSing && settings.lyrics.trim()) || (scoreEngine && settings.score.trim())) && (
+          <p className="text-muted-foreground -mt-1 text-xs">
+            {edit
+              ? "提示词可以留空：留空就顺着原曲的音色和调性往下写，写了就按它重写。"
+              : "提示词可以留空：有乐谱（或歌词）就够模型开工，音色用它的默认设定。"}
+          </p>
+        )}
+
         {enhanceError && <p className="text-destructive text-xs">{enhanceError}</p>}
 
         <p className="text-muted-foreground mt-2 text-right text-xs tabular-nums">

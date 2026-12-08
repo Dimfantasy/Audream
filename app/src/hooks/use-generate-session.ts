@@ -607,6 +607,8 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
         edit: settings.edit,
         duration: settings.duration,
         sourceDurationS: settings.sourceSound?.duration_s ?? null,
+        score: settings.score,
+        lyrics: settings.lyrics,
       }),
     [
       settings.prompt,
@@ -614,6 +616,8 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
       settings.edit,
       settings.duration,
       settings.sourceSound,
+      settings.score,
+      settings.lyrics,
       model,
       modelsLoading,
     ],
@@ -813,14 +817,26 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
       // `pendingJobIds` above) — the old single-`jobId` gate here is what
       // used to silently swallow a second Generate click while the first
       // was still going.
-      if (!settings.modelId || !settings.prompt.trim()) return;
+      // The model the *merged* settings name, which is not necessarily the
+      // one this render was looking at. Resolved before the gate below,
+      // because whether the lyrics or the score count as content depends on
+      // what this model can do with them.
+      const model = models?.find((m) => m.id === settings.modelId);
+      // An edit, a score or a lyric sheet is content of its own, so a request
+      // carrying one may go out with an empty prompt; a generation with none
+      // of them may not. Same rule as `composerBlocker`, which is what the
+      // button and the hotkey read — including that the content has to be
+      // usable by *this* model (lyrics only for a family that sings, a score
+      // only for the engine that reads one).
+      const hasContent =
+        Boolean(settings.edit) ||
+        (model?.supports.lyrics === true && settings.lyrics.trim() !== "") ||
+        (model?.engines?.some((e) => e.id === "yue2cpp") === true && settings.score.trim() !== "");
+      if (!settings.modelId || (!settings.prompt.trim() && !hasContent)) return;
       if (overrides) {
         prevModelId.current = settings.modelId; // no re-clamp over a deliberate choice
         setSettings(settings);
       }
-      // The model the *merged* settings name, which is not necessarily the
-      // one this render was looking at.
-      const model = models?.find((m) => m.id === settings.modelId);
       const isTts = model?.task === "tts";
       const referenceError = voiceReferenceError(
         voices.find((v) => v.id === effectiveVoiceId), model,

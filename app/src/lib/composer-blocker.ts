@@ -36,6 +36,10 @@ export function composerBlocker(input: {
   edit: EditKind | null;
   duration: number;
   sourceDurationS: number | null;
+  /** A score to sing, and the words to sing over it. Either one is content of
+   *  its own — see the prompt check below. */
+  score?: string;
+  lyrics?: string;
 }): ComposerBlocker | null {
   const { prompt, modelId, model, modelsLoading, edit } = input;
 
@@ -103,7 +107,24 @@ export function composerBlocker(input: {
     }
   }
 
-  if (!prompt.trim()) {
+  // No words is not the same as nothing to go on. An edit continues a sound
+  // that already says what it is (measured: the empty caption is the take that
+  // stays closest to the source), a score says what to play, and lyrics say
+  // what to sing — in all three the caption is a preference, not a
+  // requirement. Only a request with none of them still needs describing.
+  //
+  // The content has to be content *for this model*: a lyric sheet left over
+  // from a music draft must not license an empty script on the speech page, and
+  // a score means nothing to a model without the score engine. The server makes
+  // the same check (`carriesContentFor` in service.ts) and refuses with a
+  // sentence; doing it here too is what keeps the button from offering it.
+  const canSing = model.supports.lyrics === true;
+  const readsScore = model.engines?.some((e) => e.id === "yue2cpp") === true;
+  const hasContent =
+    Boolean(edit) ||
+    (canSing && Boolean(input.lyrics?.trim())) ||
+    (readsScore && Boolean(input.score?.trim()));
+  if (!prompt.trim() && !hasContent) {
     return {
       sentence:
         model.task === "tts"
