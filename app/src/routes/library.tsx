@@ -66,10 +66,12 @@ import { api, type Model, type Project, type SoundQuery } from "@/lib/api";
 
 const ALL = "__all__";
 
-/** How many rows one request returns. "Load more" adds a page; the header
- *  reports the server's own total, so a list that is not fully loaded says so
- *  instead of calling the first page the whole library. */
-const PAGE = 60;
+/** How many rows one request returns. `GET /api/sounds` itself caps a request
+ *  at 500; the list does not cap what it shows — the next page starts loading
+ *  by itself as the bottom comes into view (see the sentinel below), so a
+ *  library of any size reads as one continuous list. The header reports the
+ *  server's own total. */
+const PAGE = 200;
 
 /** Matches `Model.category` — "voice" covers both the "tts" and "vc" models
  *  behind the Voice studio, which is why the nav label for it reads "Text to
@@ -141,7 +143,7 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
 
   const query: SoundQuery = useMemo(
     () => ({
-      limit: 100,
+      limit: PAGE,
       offset: 0,
       q: q.trim() || undefined,
       tag: tag === ALL ? undefined : tag,
@@ -168,11 +170,12 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
   // one loads. Wait for the catalogue on a category page.
   const modelsReady = !listCategory || Boolean(models);
 
-  // Paged, not capped. The library used to ask for 100 and stop, so everything
-  // past the hundredth take simply was not there — and the header counted the
-  // page, calling 100 the size of a library of 189. Each page is its own query
-  // (the server takes limit/offset), so "load more" adds one instead of
-  // refetching the lot, and the total comes from the server.
+  // Paged, not capped — and the paging is automatic. The library used to ask
+  // for 100 and stop, so everything past the hundredth take simply was not
+  // there, and the header counted the page, calling 100 the size of a library
+  // of 189. Each page is its own query (the server takes limit/offset), the
+  // next one starts on its own when the bottom of the list gets near, and the
+  // total comes from the server.
   const [pageCount, setPageCount] = useState(1);
   const pages = useQueries({
     queries: Array.from({ length: pageCount }, (_, i) => {
@@ -193,10 +196,50 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
     [stamp],
   );
   const total = pages[0]?.data?.total ?? 0;
-  const isLoading = pages.some((p) => p.isLoading);
-  const isError = pages.some((p) => p.isError);
-  const error = pages.find((p) => p.error)?.error;
+  // The first page decides the state of the page. A later page that is still
+  // loading must not swap the list for skeletons — that is the jump a "load
+  // more" used to cause — so only the first page's own flags are read here.
+  const isLoading = pages[0]?.isLoading ?? false;
+  const isError = pages[0]?.isError ?? false;
+  const error = pages[0]?.error;
   const hasMore = items.length < total;
+
+  // The bottom of the list is a trigger, not a button: when it comes within
+  // about a page of the viewport the next page is fetched on its own, so a
+  // library bigger than one request keeps going as you scroll — nothing to
+  // press, and nothing appearing under the pointer. The node is state rather
+  // than a ref so the observer is wired the moment the row mounts, after the
+  // first page's skeleton is gone.
+  const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null);
+  const lastPage = pages[pageCount - 1];
+  const fetchingPage = lastPage?.isFetching ?? false;
+  // A page that came back empty means the list cannot grow, whatever the
+  // cached total says (a delete just shrank it, say) — stop rather than ask
+  // for page after page of nothing.
+  const pageCameBackEmpty = (lastPage?.data?.items.length ?? -1) === 0;
+  // A page that failed keeps the list as it is and offers a retry instead of
+  // replacing everything with an error: the rows already loaded are still
+  // perfectly good.
+  const failedPage = pages.findIndex((p, i) => i > 0 && p.isError);
+  const retryPage = () => {
+    if (failedPage > 0) void pages[failedPage]?.refetch();
+  };
+  useEffect(() => {
+    if (!sentinel || !hasMore || pageCameBackEmpty || fetchingPage || failedPage > 0) return;
+    if (typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setPageCount((n) => n + 1);
+        }
+      },
+      // Ahead of the scroll, so the next page is already in by the time the
+      // last row is on screen.
+      { rootMargin: "800px 0px" },
+    );
+    io.observe(sentinel);
+    return () => io.disconnect();
+  }, [sentinel, hasMore, pageCameBackEmpty, fetchingPage, failedPage, pageCount]);
 
   // Batch mode: pick rows, then act on all of them. The selection is by id, so
   // it survives a re-render and a page load; a filter change clears it.
@@ -558,7 +601,12 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
 
       {/* ------------------------------------------------------ batch actions */}
       {selecting && (
-        <div className="border-border/60 bg-muted/40 flex flex-wrap items-center gap-1.5 rounded-lg border px-2 py-1.5">
+        // Pinned to the top of the list, not just laid above it: the bar is
+        // the only place a selection can be acted on, and on a long library it
+        // scrolled out of reach the moment you started picking rows. Opaque
+        // rather than the old translucent tint, or the rows pass underneath
+        // and the counts stop being readable.
+        <div className="border-border/60 bg-muted sticky top-0 z-30 flex flex-wrap items-center gap-1.5 rounded-lg border px-2 py-1.5 shadow-sm">
           <span className="px-1 text-sm font-medium tabular-nums">
             {selected.size} selected
           </span>
@@ -723,14 +771,31 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
           ))}
             </ul>
           )}
+          {/* The end of what is loaded. It loads itself as it comes into
+              view (see the observer above); the count says how far in we are,
+              and a page that failed leaves the list alone and offers a retry
+              rather than an error where the rows should be. */}
           {hasMore && (
-            <div className="flex justify-center pt-1">
-              <Button variant="outline" size="sm" onClick={() => setPageCount((n) => n + 1)}>
-                Load more
-                <span className="text-muted-foreground tabular-nums">
-                  {items.length} / {total}
-                </span>
-              </Button>
+            <div
+              ref={setSentinel}
+              className="text-muted-foreground flex items-center justify-center gap-2 py-3 text-xs"
+            >
+              {failedPage > 0 ? (
+                <Button variant="outline" size="sm" onClick={retryPage}>
+                  Retry
+                </Button>
+              ) : (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="size-3 animate-spin rounded-full border-2 border-current border-t-transparent"
+                  />
+                  <span>Loading…</span>
+                  <span className="tabular-nums">
+                    {items.length} / {total}
+                  </span>
+                </>
+              )}
             </div>
           )}
         </div>

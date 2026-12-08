@@ -4474,8 +4474,6 @@
   "提示词可以留空：有乐谱（或歌词）就够模型开工，音色用它的默认设定。": "The prompt can stay empty: a score (or lyrics) is enough for the model to start, and it picks its own default timbre.",
   "Their audio files are removed from disk too. This cannot be undone.": "Their audio files are removed from disk too. This cannot be undone.",
   "to a project": "to a project",
-  "Load more{0}": "Load more{0}",
-  "Load more": "Load more",
   "sounds?": "sounds?",
   "Select": "Select",
   "Move": "Move"

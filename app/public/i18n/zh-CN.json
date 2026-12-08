@@ -4474,8 +4474,6 @@
   "提示词可以留空：有乐谱（或歌词）就够模型开工，音色用它的默认设定。": "提示词可以留空：有乐谱（或歌词）就够模型开工，音色用它的默认设定。",
   "Their audio files are removed from disk too. This cannot be undone.": "音频文件也会从磁盘删除，这一步无法撤销。",
   "to a project": "到一个项目",
-  "Load more{0}": "加载更多{0}",
-  "Load more": "加载更多",
   "sounds?": "条声音？",
   "Select": "选择",
   "Move": "移动"
