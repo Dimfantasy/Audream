@@ -626,7 +626,7 @@ scripts and SDKs send neither.
 
 `POST /api/feedback` `{ "kind": "feedback" | "suggestion", "text": "...", "contact"?: "...", "diagnostics"?: "...", "include_diagnostics": true }` → `{ "ok": true }`
 
-Sends one report to the endpoint in settings (`feedback_endpoint`, with `feedback_key` when the endpoint wants one) and returns once it has been accepted there. A build with no endpoint answers `409` and sends nothing; a second report within five seconds answers `429`. Nothing about the machine is collected unless `diagnostics` is in the body, and account paths in it are masked to `%USERPROFILE%` before it leaves. The endpoint's key stays on this server — the page never sees it.
+Sends one report to the endpoint in settings (`feedback_endpoint`, with `feedback_key` when the endpoint wants one) and returns once it has been accepted there. The body is shaped for the endpoint's host: a 企业微信 group robot gets `{msgtype, markdown}`, a 飞书 robot `{msg_type, content}`, a 钉钉 robot a markdown card, and anything else (Web3Forms, Formspree, a relay) one flat JSON document with `message` and `subject`. A chat robot that answers `200` with a non-zero `errcode`/`code` counts as a failure, and a message longer than the robot's byte cap is cut at a line with a note saying how much was left out. A build with no endpoint answers `409` and sends nothing; a second report within five seconds answers `429`. Nothing about the machine is collected unless `diagnostics` is in the body, and account paths in it are masked to `%USERPROFILE%` before it leaves. The endpoint's key stays on this server — the page never sees it.
 
 ## Logs
 

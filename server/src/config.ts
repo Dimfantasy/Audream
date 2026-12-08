@@ -277,10 +277,12 @@ const DEFAULT_SETTINGS: SettingsData = {
   // UPDATE_URL` still overrides it, `AUDREAM_UPDATE_REPO` still moves it.
   update_check: true,
   update_repo: "Dimfantasy/Audream",
-  // No endpoint out of the box: shipping one that belongs to this fork would
-  // send a stranger's report somewhere they did not choose. Empty is a
-  // working state — the card still copies the text.
-  feedback_endpoint: "",
+  // The maintainer's 企业微信 group robot. A group webhook is a public
+  // identifier by design — anyone who unpacks this build can read it — and the
+  // worst it buys is a message in that group; rotating it in 企业微信 is the
+  // whole remedy. Empty disables submitting.
+  feedback_endpoint:
+    "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=d3e26cb0-e5c4-4763-8dd1-42c2a89b7f30",
   feedback_key: "",
   setup: "full",
   setup_include_local: false,
