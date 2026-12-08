@@ -7,7 +7,7 @@ to follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
-- **A MiniMax Music 3 caption can be written in the three sections the model recommends.** Its model card asks for a structured caption — the global facts, the singing, then how the arrangement moves — because what the model works from is what changes, and when: one pile of adjectives cannot say "the bass enters after the intro". The Styles box has a Simple / Structured switch for that model only. Structured shows the three sections, and what is sent is still one caption string, so the request and every other model are untouched. Switching a caption that was written as one block moves it into Global Metadata rather than dropping it, and switching back leaves the whole caption in the single box.
+- **A MiniMax Music 3 caption can be written in the three sections the model recommends.** Its model card asks for a structured caption — the global facts, the singing, then how the arrangement moves — because what the model works from is what changes, and when: one pile of adjectives cannot say "the bass enters after the intro". The Styles box has a Simple / Structured switch for that model only. Structured shows the three sections, and what is sent is still one caption string, so the request and every other model are untouched. Switching a caption that was written as one block moves it into Global Metadata rather than dropping it, and switching back leaves the whole caption in the single box. A take made this way is named after what it says, not after the "Global Metadata" label the caption starts with.
 
 ## [0.6.13] - 2026-12-08
 

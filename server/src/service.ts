@@ -316,9 +316,16 @@ const EDIT_KIND_LABEL: Record<EditKind, string> = {
  * "the first six words" was the whole 60-character sentence, and every row
  * that shows a name then wrapped into three lines. Spaces only decide *where*
  * a space-separated prompt is cut; anything longer is cut at the character.
+ *
+ * A structured caption starts with its first section's heading ("Global
+ * Metadata: …"), and a name taken from the raw prompt was "Global Metad…" —
+ * a label, on every take written that way. The heading is not part of what the
+ * music is, so it is dropped before the name is cut.
  */
 export function defaultName(prompt: string): string {
-  const text = prompt.trim().replace(/\s+/g, " ");
+  const SECTION = /^(?:Global Metadata|Vocal Details|Arrangement)\s*:\s*/;
+  let text = prompt.trim().replace(/\s+/g, " ");
+  while (SECTION.test(text)) text = text.replace(SECTION, "");
   if (!text) return "Untitled";
   const LIMIT = 12;
   const first = text.slice(0, 1).toUpperCase();
