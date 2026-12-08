@@ -51,6 +51,7 @@ import { registerHistory } from "./routes/history.js";
 import { registerSessions } from "./routes/sessions.js";
 import { registerStories } from "./routes/stories.js";
 import { registerProfiles } from "./routes/profiles.js";
+import { registerFeedback } from "./routes/feedback.js";
 import { registerSettings } from "./routes/settings.js";
 import { registerSounds } from "./routes/sounds.js";
 import { registerVoices } from "./routes/voices.js";
@@ -306,6 +307,7 @@ export function buildApp(config: Config, options: BuildAppOptions = {}): Fastify
   registerHistory(app, svc);
   registerStories(app, svc);
   registerSettings(app, svc);
+  registerFeedback(app, svc);
   registerProfiles(app, svc);
   registerLlm(app, svc);
   registerMusic(app, svc);

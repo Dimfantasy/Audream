@@ -199,13 +199,17 @@ export interface SettingsData {
    */
   update_repo: string | null;
   /**
-   * Where the feedback button sends a person: a form, an issue tracker, a
-   * mailbox — anything a browser can open. Empty means no address is set, and
-   * the button can only copy the text for the person to send themselves.
-   * Nothing is posted by the app either way: the text is copied and the link
-   * opened, and the person decides what to do with it.
+   * Where a submitted report goes: an endpoint that takes one JSON POST and
+   * delivers it (Web3Forms, a form-to-mail service, a relay of your own).
+   * Empty means submitting is off, and the card can only copy the text.
    */
-  feedback_url: string;
+  feedback_endpoint: string;
+  /**
+   * The key that endpoint wants, if it wants one — Web3Forms' `access_key`, a
+   * relay's shared secret. Sent in the POST body, never in a URL, and empty
+   * for an endpoint that does not ask for one.
+   */
+  feedback_key: string;
   /**
    * How this profile makes sounds. "full": models on this machine, plus any
    * from elsewhere the user added. "simple": only models that run elsewhere;
@@ -273,10 +277,11 @@ const DEFAULT_SETTINGS: SettingsData = {
   // UPDATE_URL` still overrides it, `AUDREAM_UPDATE_REPO` still moves it.
   update_check: true,
   update_repo: "Dimfantasy/Audream",
-  // No address out of the box: shipping one that belongs to this fork would
-  // send a stranger's complaint to a public issue tracker without them
-  // choosing it. Empty is a working state — the button still copies the text.
-  feedback_url: "",
+  // No endpoint out of the box: shipping one that belongs to this fork would
+  // send a stranger's report somewhere they did not choose. Empty is a
+  // working state — the card still copies the text.
+  feedback_endpoint: "",
+  feedback_key: "",
   setup: "full",
   setup_include_local: false,
 };
@@ -331,7 +336,8 @@ export interface PublicSettings {
   onboarded_at: string | null;
   update_check: boolean;
   update_repo: string | null;
-  feedback_url: string;
+  feedback_endpoint: string;
+  feedback_key: string;
   setup: SetupMode;
   setup_include_local: boolean;
 }
@@ -400,7 +406,8 @@ export class Settings {
   onboarded_at: string | null = DEFAULT_SETTINGS.onboarded_at;
   update_check: boolean = DEFAULT_SETTINGS.update_check;
   update_repo: string | null = DEFAULT_SETTINGS.update_repo;
-  feedback_url: string = DEFAULT_SETTINGS.feedback_url;
+  feedback_endpoint: string = DEFAULT_SETTINGS.feedback_endpoint;
+  feedback_key: string = DEFAULT_SETTINGS.feedback_key;
   setup: SetupMode = DEFAULT_SETTINGS.setup;
   setup_include_local: boolean = DEFAULT_SETTINGS.setup_include_local;
 
@@ -491,7 +498,8 @@ export class Settings {
       onboarded_at: this.onboarded_at,
       update_check: this.update_check,
       update_repo: this.update_repo,
-      feedback_url: this.feedback_url,
+      feedback_endpoint: this.feedback_endpoint,
+      feedback_key: this.feedback_key,
       setup: this.setup,
       setup_include_local: this.setup_include_local,
     };
@@ -579,7 +587,8 @@ export class Settings {
       onboarded_at: this.onboarded_at,
       update_check: this.update_check,
       update_repo: this.update_repo,
-      feedback_url: this.feedback_url,
+      feedback_endpoint: this.feedback_endpoint,
+      feedback_key: this.feedback_key,
       setup: this.setup,
       setup_include_local: this.setup_include_local,
     };

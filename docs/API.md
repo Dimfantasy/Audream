@@ -622,6 +622,12 @@ is refused with `403` when it carries an `Origin` the server does not trust, or
 `Sec-Fetch-Site: cross-site`. Browsers add those to every cross-site `POST`;
 scripts and SDKs send neither.
 
+## Feedback
+
+`POST /api/feedback` `{ "kind": "feedback" | "suggestion", "text": "...", "contact"?: "...", "diagnostics"?: "...", "include_diagnostics": true }` → `{ "ok": true }`
+
+Sends one report to the endpoint in settings (`feedback_endpoint`, with `feedback_key` when the endpoint wants one) and returns once it has been accepted there. A build with no endpoint answers `409` and sends nothing; a second report within five seconds answers `429`. Nothing about the machine is collected unless `diagnostics` is in the body, and account paths in it are masked to `%USERPROFILE%` before it leaves. The endpoint's key stays on this server — the page never sees it.
+
 ## Logs
 
 `GET /api/logs?lines=200` → `{ "lines": ["...", ...] }`. The tail of the persistent log file

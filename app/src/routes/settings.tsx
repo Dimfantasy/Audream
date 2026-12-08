@@ -31,6 +31,7 @@ import { LlmModelsPanel } from "@/components/llm-models-panel";
 import { PluginsPage } from "@/components/plugins-page";
 import { DownloadsPage } from "@/components/downloads-indicator";
 import { EndpointSettingsCard } from "@/components/endpoint-settings";
+import { FeedbackCard } from "@/components/feedback-card";
 import { ModelsManager } from "@/components/models-manager";
 import { FolderPickerDialog } from "@/components/folder-picker";
 import { LocalModelsCard } from "@/components/local-models-card";
@@ -140,6 +141,7 @@ function SettingsBody({ page, settings }: { page: string; settings: Settings }) 
         <HelpersGroup settings={settings} />
         <McpGroup settings={settings} />
         <UpdatesGroup settings={settings} />
+        <FeedbackGroup />
         <DangerGroup settings={settings} />
         {/* 外观 draws its own groups: the visual controls are a segmented
             picker and swatch rows, not the one-line rows the rest of this
@@ -912,6 +914,14 @@ function UpdatesGroup({ settings }: { settings: Settings }) {
     </SettingsGroup>
   );
 }
+function FeedbackGroup() {
+  return (
+    <SettingsGroup id="feedback">
+      <SettingRow id="feedback-send" stack control={<FeedbackCard />} />
+    </SettingsGroup>
+  );
+}
+
 // -------------------------------------------------------------- danger
 
 function DangerGroup({ settings }: { settings: Settings }) {

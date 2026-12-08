@@ -241,6 +241,10 @@ export const UNGUARDED_ROUTES: readonly string[] = [
   "POST /api/assistant/openers",
   "GET /api/health",
   "GET /api/system",
+  // One JSON POST to whatever endpoint the settings name. No capability gates
+  // it — the card is on the Updates page in every setup — and a build with no
+  // endpoint answers 409 instead of sending anything anywhere.
+  "POST /api/feedback",
   "GET /api/models",
   "GET /api/models/audiocpp/catalog",
   "GET /api/models/audiocpp/release",

@@ -1906,8 +1906,21 @@ const loraMountSchema = z.object({
   scale: z.number().min(0).max(4),
 });
 
-export const settingsPatchSchema = z.object({
-  output_format: z.enum(["wav", "mp3"]).nullish(),
+/** One report from the app: what the person wrote, and whether the machine
+ *  details travel with it. See `routes/feedback.ts`. */
+export const feedbackRequestSchema = z.object({
+  kind: z.enum(["feedback", "suggestion"]).default("feedback"),
+  text: z.string().trim().min(1, "Write what happened first").max(4000),
+  /** An address to answer to, when the person wants one. */
+  contact: z.string().trim().max(200).nullish(),
+  /** The block the card showed, already assembled and redacted there — this
+   *  server masks it again before it leaves. */
+  diagnostics: z.string().max(20_000).nullish(),
+  include_diagnostics: z.boolean().default(true),
+});
+export type FeedbackRequest = z.infer<typeof feedbackRequestSchema>;
+
+export const settingsPatchSchema = z.object({  output_format: z.enum(["wav", "mp3"]).nullish(),
   normalize_lufs: z.number().nullish(),
   trim_silence: z.boolean().nullish(),
   auto_unload_minutes: z.number().int().min(0).max(600).nullish(),
@@ -1970,17 +1983,16 @@ export const settingsPatchSchema = z.object({
     }),
   setup: z.enum(["full", "simple"]).nullish(),
   setup_include_local: z.boolean().nullish(),
-  /** Where the feedback button opens: a form, a tracker, a mailto. "" clears
-   *  it. Shape-checked so a bad paste cannot turn the button into a script
-   *  link; http(s) and mailto only. */
-  feedback_url: z
+  /** Where a submitted report goes (one JSON POST), and the key that endpoint
+   *  wants. "" clears either. */
+  feedback_endpoint: z
     .string()
     .max(500)
     .nullish()
-    .refine(
-      (v) => v == null || v.trim() === "" || /^(https?:\/\/|mailto:)/i.test(v.trim()),
-      { message: "feedback_url must start with http://, https:// or mailto:" },
-    ),
+    .refine((v) => v == null || v.trim() === "" || /^https?:\/\//i.test(v.trim()), {
+      message: "feedback_endpoint must start with http:// or https://",
+    }),
+  feedback_key: z.string().max(500).nullish(),
   // ISO timestamp when first-run setup was finished or skipped. "" clears it,
   // the `sounds_dir` convention — see `Config.updateSettings`.
   onboarded_at: z.string().nullish(),

@@ -1862,8 +1862,9 @@ export interface Settings {
   /** `owner/repo` of the GitHub repository this build updates from; null when
    *  the build has no feed of its own. */
   update_repo?: string | null;
-  /** Where the About page's feedback button opens; "" copies the text only. */
-  feedback_url?: string;
+  /** Where a submitted report goes, and the key that endpoint wants. */
+  feedback_endpoint?: string;
+  feedback_key?: string;
   /** Absent from an older server, which only had the full setup. */
   setup?: SetupMode;
   setup_include_local?: boolean;
@@ -2036,8 +2037,9 @@ export interface SettingsPatch {
   update_check?: boolean;
   /** `owner/repo`; an empty string clears it. */
   update_repo?: string;
-  /** Where the feedback button opens; empty copies the text only. */
-  feedback_url?: string;
+  /** Where a submitted report goes, and the key that endpoint wants. */
+  feedback_endpoint?: string;
+  feedback_key?: string;
   setup?: SetupMode;
   setup_include_local?: boolean;
 }
@@ -2160,6 +2162,18 @@ export interface TagCount {
 
 /** Tail of the server's rotating log file. Raw lines: parsing lives in the UI
  *  so the wire format stays whatever the server's logger writes. */
+/** One report from Settings → Updates: what the person wrote, and whether the
+ *  machine details travel with it. */
+export interface FeedbackReport {
+  kind: "feedback" | "suggestion";
+  text: string;
+  /** An address or handle to answer to, when the person wants one. */
+  contact?: string;
+  /** The block the card showed — assembled and masked there. */
+  diagnostics?: string;
+  include_diagnostics: boolean;
+}
+
 export interface LogTail {
   lines: string[];
   /** Days the server keeps before dropping the oldest lines, so the page can
@@ -2666,6 +2680,9 @@ export interface AudreamApi {
    *  Library asks for its own shelf's, so a tag in the menu always has sounds
    *  under it. */
   listTags(query?: SoundQuery): Promise<TagCount[]>;
+  /** Send one report to whatever endpoint this build is configured with. The
+   *  server posts it; the page never learns the endpoint's key. */
+  submitFeedback(report: FeedbackReport): Promise<{ ok: true }>;
   getLogs(lines?: number): Promise<LogTail>;
   listSessions(limit?: number): Promise<Session[]>;
 
@@ -3381,6 +3398,12 @@ export const httpApi: AudreamApi = {
   listTags: (query) => request<TagCount[]>(`/api/tags${qs(query)}`),
 
   getLogs: (lines = 200) => request<LogTail>(`/api/logs?lines=${lines}`),
+
+  submitFeedback: (report) =>
+    request<{ ok: true }>("/api/feedback", {
+      method: "POST",
+      body: JSON.stringify(report),
+    }),
 
   listSessions: (limit = 50) => request<Session[]>(`/api/sessions?limit=${limit}`),
 

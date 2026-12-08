@@ -132,6 +132,12 @@ export const SETTINGS_GROUPS: SettingsGroupMeta[] = [
     title: "更新",
     description: "每天问一次有没有新版本，绝不自动下载。",
   },
+  {
+    id: "feedback",
+    page: "updates",
+    title: "反馈与建议",
+    description: "把遇到的问题或想要的功能发出去；带不带诊断信息由你决定。",
+  },
 ];
 
 export const SETTINGS: SettingMeta[] = [
@@ -353,6 +359,14 @@ export const SETTINGS: SettingMeta[] = [
     description:
       "Once a day, ask the release feed named below whether a newer version exists. It never downloads anything on its own, and it does not look at the files on this machine.",
     keywords: ["version", "upgrade", "privacy", "network"],
+  },
+  {
+    id: "feedback-send",
+    group: "feedback",
+    label: "Send a report or a suggestion",
+    description:
+      "Write it, then press Submit. Nothing leaves this machine until you do, and the copy button sends nothing at all.",
+    keywords: ["bug", "report", "idea", "contact", "email", "suggestion", "反馈", "建议"],
   },
   {
     id: "otel-endpoint",

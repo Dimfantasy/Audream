@@ -2491,6 +2491,10 @@ export const mockApi: AudreamApi = {
   },
   async signIn() {},
   async signOut() {},
+  // Nothing leaves the mock: a message the card can show, not a pretend send.
+  async submitFeedback() {
+    throw new Error("The mock has no feedback endpoint");
+  },
 
   async getHealth(): Promise<HealthStatus> {
     await wait(60);
