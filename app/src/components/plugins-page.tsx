@@ -1,6 +1,6 @@
 /**
  * 设置 → 插件。放「不是生成模型、但要用权重」的东西：
- *   - 音色转换（RVC）：把成品歌的主唱换成另一段人声的音色
+ *   - 歌曲换声：SoulX-Singer 与 Seed-VC，各两个精度，精度之间独立下载、独立删除
  *   - 分轨：四个档位（HTDemucs 4/6 stems、BS-RoFormer、Mel-Band RoFormer）
  *   - 起谱：把一段音乐听成谱（SheetSage2）
  *   - 听辨：把一段音乐写成文字（MOSS-Music 权重 + ace-caption 驱动器两条）
@@ -33,19 +33,35 @@ interface CardSpec {
   lines: string[];
   /** 权重来源一行，例如 "1.2 GB · ModelScope · audio.cpp format"。 */
   meta?: string;
+  /** 每个精度单列一行、各自下载和删除（一个模型的两份量化），而不是像
+   *  CPU/CUDA 那样「二选一装一个」。 */
+  perVariant?: boolean;
 }
 
 const CARDS: CardSpec[] = [
   {
-    pluginId: "rvc",
-    title: "Voice conversion (RVC)",
-    badge: "Weights needed",
+    pluginId: "soulx-singer",
+    title: "SoulX-Singer · 歌曲换声",
+    badge: "需要权重",
+    perVariant: true,
     lines: [
-      "把成品歌的主唱换成另一段人声的音色，也能加载你自己训练的 .pth。",
-      "用法：生成一首歌 → 分出干净的人声 → 转换 → 混回伴奏。歌曲模型本身不吃参考音频，这一步就是干这个的。",
-      "入口在音色库的「转换音色」。目标得是克隆音色——内置音色没有参考片段可比，先做一个。",
+      "把一段唱好的歌换成另一个音色的唱——旋律和调性留在原处，只换声音。",
+      "用法：生成或导入一首歌 → 分出干净的人声 → 转换 → 混回伴奏。入口在音色库的「转换音色」，目标选一个克隆音色（唱过的音色效果最好）。",
+      "两个精度只差大小和速度，效果基本一样：Q8_0 更小更快，F16 更占显存。留一份就够，两份都留只是多占盘——删除也按精度分开。",
     ],
-    meta: "1.2 GB · ModelScope · audio.cpp format",
+    meta: "魔塔 · audio.cpp 格式",
+  },
+  {
+    pluginId: "seed-vc",
+    title: "Seed-VC · 歌曲换声",
+    badge: "需要权重",
+    perVariant: true,
+    lines: [
+      "另一条换声路线，两个模式在转换页的「音高」里选：保持旋律（唱好的素材用这个）或者贴合音域（把音高搬进目标音色的音域，说话素材用）。",
+      "和 SoulX-Singer 是两条独立的路：同一段素材，Seed-VC 的语音路线会把旋律移调，所以它更擅长说话素材，SoulX 更擅长唱歌。",
+      "两个精度同样是独立的下载项：Q8_0 3.12 GB / F16 3.63 GB，各自安装、各自删除。",
+    ],
+    meta: "魔塔 · audio.cpp 格式",
   },
   {
     pluginId: "htdemucs",
@@ -206,7 +222,89 @@ function PluginCardBody({ spec, status }: { spec: CardSpec; status?: PluginStatu
         </p>
       )}
 
-      {spec.pluginId && (
+      {spec.pluginId && spec.perVariant && (
+        // One line per precision, each with its own button: a model's q8 and
+        // f16 are two downloads, not one install you can only have one of.
+        <ul className="mt-2.5 space-y-1">
+          {variants.map((option) => {
+            const running = status?.variant === option.id && status.state !== "idle";
+            const downloading = running && status?.state === "downloading";
+            const total = option.total_bytes;
+            const received = running ? (status?.received ?? 0) : option.bytes;
+            const pct = total > 0 ? Math.min(100, Math.round((received / total) * 100)) : 0;
+            return (
+              <li
+                key={option.id}
+                className="border-border/60 flex flex-wrap items-center gap-2 rounded-lg border px-2.5 py-1.5"
+              >
+                <span className="text-xs font-medium">{option.label}</span>
+                <span className="readout text-muted-foreground text-[11px] tabular-nums">
+                  {formatBytes(total)}
+                </span>
+                {option.installed && (
+                  <span className="border-border text-muted-foreground rounded-full border px-2 py-0.5 text-[11px]">
+                    已安装
+                  </span>
+                )}
+                {downloading && (
+                  <span className="readout text-muted-foreground text-[11px] tabular-nums">
+                    {formatBytes(received)} / {formatBytes(total)} · {pct}%
+                  </span>
+                )}
+                {running && status?.state === "installing" && (
+                  <span className="text-muted-foreground text-[11px]">解压中…</span>
+                )}
+                <span className="flex-1" />
+                {option.installed ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    className="gap-1.5"
+                    onClick={() => remove.mutate({ id: spec.pluginId!, variant: option.id })}
+                  >
+                    <Trash2Icon className="size-3.5" />
+                    删除这份
+                  </Button>
+                ) : running ? (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() =>
+                        abort.mutate({ id: spec.pluginId!, removePartial: false })
+                      }
+                    >
+                      暂停
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => abort.mutate({ id: spec.pluginId!, removePartial: true })}
+                    >
+                      取消
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    size="sm"
+                    className="gap-1.5"
+                    disabled={busy}
+                    onClick={() => download.mutate({ id: spec.pluginId!, variant: option.id })}
+                  >
+                    <DownloadIcon className="size-3.5" />
+                    下载
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {spec.pluginId && !spec.perVariant && (
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           {variants.length > 1 && (
             <label className="text-muted-foreground flex items-center gap-1.5 text-[11px]">
@@ -263,7 +361,7 @@ function PluginCardBody({ spec, status }: { spec: CardSpec; status?: PluginStatu
                 variant="ghost"
                 disabled={busy}
                 className="gap-1.5"
-                onClick={() => remove.mutate(spec.pluginId!)}
+                onClick={() => remove.mutate({ id: spec.pluginId! })}
               >
                 <Trash2Icon className="size-3.5" />
                 Delete weights

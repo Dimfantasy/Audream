@@ -64,9 +64,13 @@ export function registerPlugins(app: FastifyInstance, svc: AudreamService): void
     return reply.code(204).send();
   });
 
+  /** `?variant=q8_0` removes just that precision; without it the whole plugin
+   *  goes. Two precisions of one model are separate downloads, so they are
+   *  separate deletions too. */
   app.delete<IdParams>("/api/plugins/:plugin_id", async (request, reply) => {
+    const query = (request.query ?? {}) as { variant?: string };
     try {
-      await svc.plugins.remove(request.params.plugin_id);
+      await svc.plugins.remove(request.params.plugin_id, query.variant || undefined);
     } catch (exc) {
       throw new HttpError(404, exc instanceof Error ? exc.message : String(exc));
     }

@@ -489,8 +489,10 @@ export function usePluginAbort() {
 
 export function usePluginRemove() {
   const qc = useQueryClient();
-  return useMutation<void, Error, string>({
-    mutationFn: (id) => api.removePlugin(id),
+  // `variant` narrows it to one precision; a plugin with a single build simply
+  // passes nothing.
+  return useMutation<void, Error, { id: string; variant?: string | null }>({
+    mutationFn: ({ id, variant }) => api.removePlugin(id, variant ?? null),
     onError: fail("Could not delete the weights"),
     onSuccess: () => void qc.invalidateQueries({ queryKey: qk.plugins }),
   });

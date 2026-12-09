@@ -127,6 +127,9 @@ export function recommendedVariant(
 }
 
 const MODELSCOPE = "https://modelscope.cn/models/HereIsMark/audio.cpp-gguf/resolve/master";
+/** SoulX-Singer 的换声权重：本人搬的魔塔镜像，字节与上游一致（下发前按 sha256 校验）。 */
+const SOULX_MODELSCOPE =
+  "https://modelscope.cn/models/catterda/SoulX-Singer-GGUF/resolve/master";
 /** The score model lives in its own repo, not under HereIsMark's mirror. */
 const SHEETSAGE_MODELSCOPE =
   "https://modelscope.cn/models/audio-cpp/SheetSage2-GGUF/resolve/master";
@@ -166,17 +169,79 @@ const HOTSTEP_CPU: PluginWeight = {
 
 export const PLUGINS: PluginSpec[] = [
   {
-    id: "rvc",
-    label: "RVC 音色转换权重",
-    // 和分轨同理：直接下进 audio.cpp 的模型目录，这份文件同时就是
-    // audiocpp-rvc（task vc）的权重。
-    folder: "audiocpp/RVC-GGUF",
-    files: [
+    /**
+     * 歌曲音色转换：把一段唱换成另一个音色唱，旋律和调性留在原处。
+     *
+     * 两个模型放在两张卡上，各带两个精度。精度在这里是**各自独立的下载项**
+     * ——q8 和 f16 是两份不同大小的权重，不是同一份的两种安装方式（那才是
+     * cuda/cpu 那种「构建」）：装一份就够用，两份都留只是多占盘，所以删除也
+     * 按精度划分，删掉 f16 不影响 q8。
+     */
+    id: "soulx-singer",
+    label: "SoulX-Singer 换声权重",
+    // 和分轨同理：下进 audio.cpp 的模型目录，所以「插件装了」等于
+    // audiocpp-soulx-singer-svc 能跑，不用再下第二份。
+    folder: "audiocpp/SoulX-Singer-SVC-GGUF",
+    // 每一份精度都写在下面的 `variants` 里，这里没有「不分精度」的那一份，
+    // 所以是空的（类型要求的默认值）。
+    files: [],
+    variants: [
       {
-        url: `${MODELSCOPE}/RVC-GGUF/rvc-f16.gguf`,
-        filename: "rvc-f16.gguf",
-        size_bytes: 1_260_187_648,
-        sha256: "09bd8f233e7ae82697826513c94d754c3904e58e30ad503b83437defccf99a72",
+        id: "q8_0",
+        label: "Q8_0",
+        files: [
+          {
+            url: `${SOULX_MODELSCOPE}/SoulX-Singer-SVC-GGUF/soulx-singer-svc-q8_0.gguf`,
+            filename: "soulx-singer-svc-q8_0.gguf",
+            size_bytes: 1_593_903_776,
+            sha256: "1ed47055d338ddaadd7951fd8e19057fb9c367725c91e21b1b3761515db39bbb",
+          },
+        ],
+      },
+      {
+        id: "f16",
+        label: "F16",
+        files: [
+          {
+            url: `${SOULX_MODELSCOPE}/SoulX-Singer-SVC-GGUF/soulx-singer-svc-f16.gguf`,
+            filename: "soulx-singer-svc-f16.gguf",
+            size_bytes: 1_956_616_608,
+            sha256: "8cc3a1ad94426d2d5e6907079dc45d37734c3c03475bf53b08dc3d3e6f59d11e",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: "seed-vc",
+    label: "Seed-VC 换声权重",
+    folder: "audiocpp/SeedVC-MLX-GGUF",
+    // 同上：两份精度都在 `variants` 里。
+    files: [],
+    variants: [
+      {
+        id: "q8_0",
+        label: "Q8_0",
+        files: [
+          {
+            url: `${MODELSCOPE}/SeedVC-MLX-GGUF/seed-vc-mlx-q8_0.gguf`,
+            filename: "seed-vc-mlx-q8_0.gguf",
+            size_bytes: 3_120_809_440,
+            sha256: "17aaccb16e230a5b105187b7bccf3a67ec9899047cddac255c335c73091a88c8",
+          },
+        ],
+      },
+      {
+        id: "f16",
+        label: "F16",
+        files: [
+          {
+            url: `${MODELSCOPE}/SeedVC-MLX-GGUF/seed-vc-mlx-f16.gguf`,
+            filename: "seed-vc-mlx-f16.gguf",
+            size_bytes: 3_629_186_752,
+            sha256: "39b79042fd5560a1c642ac96cef451dbc81c08880f85e9c4b92b685add60f500",
+          },
+        ],
       },
     ],
   },
@@ -624,11 +689,14 @@ export class PluginStore {
         });
       }
       const installed = variants.find((v) => v.installed) ?? null;
-      const chosenId = (installed ?? this.variantOf(spec, undefined)).id;
+      const run = this.running.get(spec.id);
+      // A transfer in flight decides what this card is about: downloading f16
+      // while q8 is installed has to show f16's bytes, or the progress bar
+      // counts one build and the label names another.
+      const chosenId = run?.variant ?? (installed ?? this.variantOf(spec, undefined)).id;
       const active = variants.find((v) => v.id === chosenId) ?? variants[0];
       const chosen = all.find((v) => v.id === active.id) ?? all[0];
       const files = await this.fileStatus(spec, chosen);
-      const run = this.running.get(spec.id);
       const received = run ? run.received : active.bytes;
       out.push({
         id: spec.id,
@@ -892,16 +960,58 @@ export class PluginStore {
     return run?.error || run?.paused ? run.variant : undefined;
   }
 
-  /** 删掉已安装的权重 / 程序（两处都删：下载件和解压出来的那份）。 */
-  async remove(id: string): Promise<void> {
+  /**
+   * 删掉已安装的权重 / 程序（两处都删：下载件和解压出来的那份）。
+   *
+   * 给 `variantId` 就只删那一份精度：q8 和 f16 是两个独立的下载项，不是同一
+   * 个东西的两种装法，删一份不该把另一份也带走。目录只在空了之后一起删——
+   * 模型目录里少一个空文件夹，比留下一个空文件夹干净。
+   */
+  async remove(id: string, variantId?: string): Promise<void> {
     const spec = this.spec(id);
     if (!spec) throw new ModelError(`Unknown plugin ${id}.`);
+    if (variantId) {
+      const variant = this.variantOf(spec, variantId);
+      // 正在下这一份，就先把它停下来：删了文件却留着下载，会在几秒后
+      // 把同一个文件写回来，看起来像删除没生效。
+      const run = this.running.get(id);
+      if (run && run.variant === variant.id) {
+        run.cancelled = true;
+        run.controller.abort();
+        this.running.delete(id);
+      }
+      const dir = this.dirFor(spec);
+      for (const file of variant.files) {
+        await rm(join(dir, file.filename), { force: true }).catch(() => {});
+        await rm(join(dir, `${file.filename}.part`), { force: true }).catch(() => {});
+        await rm(join(dir, `${file.filename}.part.meta`), { force: true }).catch(() => {});
+      }
+      await this.rmIfEmpty(dir);
+      // A program build: its unpacked copy belongs to whichever build the
+      // marker names, so it only goes when that build is the one being removed.
+      if (spec.runtime && (await this.installedMarker(spec)) === variant.id) {
+        await rm(this.runtimeDir(spec)!, { recursive: true, force: true }).catch(() => {});
+        await rm(`${this.runtimeDir(spec)!}.unpacking`, { recursive: true, force: true }).catch(
+          () => {},
+        );
+      }
+      return;
+    }
     this.running.delete(id);
     await rm(this.dirFor(spec), { recursive: true, force: true });
     const runtime = this.runtimeDir(spec);
     if (runtime) {
       await rm(runtime, { recursive: true, force: true });
       await rm(`${runtime}.unpacking`, { recursive: true, force: true });
+    }
+  }
+
+  /** Drop a directory once nothing is left in it. */
+  private async rmIfEmpty(dir: string): Promise<void> {
+    try {
+      if ((await readdir(dir)).length === 0) await rm(dir, { recursive: true, force: true });
+    } catch {
+      // Not there, or not ours to remove: both are fine to ignore after a delete.
     }
   }
 }

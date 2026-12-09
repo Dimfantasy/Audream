@@ -2970,7 +2970,9 @@ export interface AudreamApi {
    *  server recommends for this machine. */
   downloadPlugin(id: string, variant?: string | null): Promise<{ ok: boolean }>;
   abortPluginDownload(id: string, removePartial: boolean): Promise<void>;
-  removePlugin(id: string): Promise<void>;
+  /** Remove a plugin's weights. With `variant`, only that precision goes: a
+   *  model's q8 and f16 are separate downloads, not one install in two forms. */
+  removePlugin(id: string, variant?: string | null): Promise<void>;
   revealPlugin(id: string): Promise<void>;
   /** Draw (or redraw) cover art for a sound; resolves to the updated Sound. */
   generateSoundArtwork(id: string): Promise<Sound>;
@@ -3905,8 +3907,11 @@ export const httpApi: AudreamApi = {
       method: "POST",
       body: JSON.stringify({ remove_partial: removePartial }),
     }),
-  removePlugin: (id) =>
-    request<void>(`/api/plugins/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  removePlugin: (id, variant) =>
+    request<void>(
+      `/api/plugins/${encodeURIComponent(id)}${variant ? `?variant=${encodeURIComponent(variant)}` : ""}`,
+      { method: "DELETE" },
+    ),
   revealPlugin: (id) =>
     request<void>(`/api/plugins/${encodeURIComponent(id)}/reveal`, { method: "POST" }),
   deleteImageModel: (id) =>
