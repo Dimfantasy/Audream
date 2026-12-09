@@ -224,20 +224,24 @@ writeFileSync(latestPath, latestText, "utf8");
 /**
  * The changelog, attached to the release in both languages.
  *
- * The app fetches `releases/latest/download/CHANGELOG.md` (and the Chinese one)
- * to learn what a version newer than its own changed — it is the only way a
- * build that predates a release can say what that release did. A missing
- * Chinese file is skipped rather than fatal.
+ * This release's own section only — never the repository's whole
+ * `CHANGELOG.md`: the asset answers "what did this version change" for whoever
+ * opens it on the release page, and older versions stay in the repository and
+ * in each build's bundled copy.
+ *
+ * The app still reads `releases/latest/download/CHANGELOG.md` when it meets a
+ * version newer than itself: it parses the file and merges by version number,
+ * so one section is what that needs. A missing Chinese file is skipped rather
+ * than fatal.
  */
-const changelogs = ["CHANGELOG.md", "CHANGELOG.zh.md"]
-  .map((name) => ({ name, path: join(ROOT, name) }))
-  .filter((file) => {
-    try {
-      return statSync(file.path).isFile();
-    } catch {
-      return false;
-    }
-  });
+const changelogs = [
+  { name: "CHANGELOG.md", text: changelogNotes(v) },
+  ...(notesZh ? [{ name: "CHANGELOG.zh.md", text: notesZh }] : []),
+].map((file) => {
+  const path = join(ROOT, "tmp", file.name);
+  writeFileSync(path, `${file.text}\n`, "utf8");
+  return { name: file.name, path };
+});
 
 if (dryRun) {
   console.log("\n--- tmp/latest.json ---");
