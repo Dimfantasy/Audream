@@ -62,13 +62,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/search-input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useVoiceDetailStore } from "@/lib/voice-detail-store";
 import { Textarea } from "@/components/ui/textarea";
@@ -93,17 +86,15 @@ import { useVoiceLabPrefs } from "@/lib/voice-lab-prefs";
 import { VoiceAvatar } from "@/components/voice-avatar";
 import { WaveformPlayer } from "@/components/waveform-player";
 import { VoiceClipsDialog, VoiceHistoryDialog } from "@/components/voice-clips";
-import { useJobStream, useJobStreams } from "@/hooks/use-job-stream";
+import { useJobStreams } from "@/hooks/use-job-stream";
 import {
   useCancelJob,
-  useConvertVoice,
   useDeleteVoice,
   useExportVoice,
   useImportVoice,
   useImportBuiltinVoices,
   useModels,
   useSound,
-  useSounds,
   useSpeak,
   useUpdateVoice,
   useImageStatus,
@@ -113,7 +104,6 @@ import {
 } from "@/lib/queries";
 import { isDesignOnlyModel } from "@/lib/api";
 import type { Job, Model, Voice } from "@/lib/api";
-import { formatDuration } from "@/lib/format";
 import { voiceReferenceError } from "@/lib/voice-reference";
 
 /** Below this many voices the search box is pure chrome — you can see them all
@@ -182,31 +172,6 @@ function CompareTake({ job }: { job: Job }) {
   if (!sound.data) return null;
   return (
     <div className="border-border/60 rounded-xl border px-2.5 py-2">
-      <WaveformPlayer sound={sound.data} compact />
-    </div>
-  );
-}
-
-/**
- * A finished conversion: what came out, how long it is, and the wave.
- *
- * Deliberately not `JobResult`'s `SoundCard`. That card is a Library row —
- * breakpoint grid, project button, download, delete — and at the width a
- * dialog can afford its long track name ran past the dialog's edge and over
- * the footer. The Library is one click away for the rest.
- */
-function ConvertedTake({ job }: { job: Job }) {
-  const sound = useSound(job.result?.sounds?.[0] ?? null);
-  if (sound.isLoading) return <Skeleton className="h-20 w-full rounded-xl" />;
-  if (!sound.data) return null;
-  return (
-    <div className="border-border/60 space-y-1.5 rounded-xl border px-3 py-2.5">
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="min-w-0 truncate text-sm font-medium">{sound.data.name}</span>
-        <span className="text-muted-foreground readout shrink-0">
-          {formatDuration(sound.data.duration_s)}
-        </span>
-      </div>
       <WaveformPlayer sound={sound.data} compact />
     </div>
   );
@@ -477,198 +442,6 @@ function ComparePanel({
   );
 }
 
-/* --------------------------------------------------------------- convert */
-
-/**
- * Re-voice an existing sound: keep the performance, change the speaker.
- *
- * A dialog behind a header button rather than a panel under the list, which
- * is where it used to be and where nobody found it: it sat below every voice
- * row, and with no clone saved yet its target picker was empty, so the one
- * control that explains what RVC is for looked like a disabled form at the
- * bottom of a page. Discoverability is the whole feature here — the model
- * being installed is not the same as it being usable.
- */
-function VoiceConvertDialog({
-  open,
-  onOpenChange,
-  models,
-  voices,
-  onNeedClone,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  models: Model[];
-  voices: Voice[];
-  /** Opens "New voice" on the clone form, for the case this dialog is most
-   *  likely to be opened in: the model is installed and there is nothing to
-   *  convert *to* yet. */
-  onNeedClone: () => void;
-}) {
-  const ready = models.filter(isReady);
-  const [modelId, setModelId] = useState<string>("");
-  const [soundId, setSoundId] = useState("");
-  const [voiceId, setVoiceId] = useState("");
-  const [jobId, setJobId] = useState<string | null>(null);
-
-  const sounds = useSounds({ limit: 100, offset: 0 });
-  const convert = useConvertVoice();
-  const { job } = useJobStream(jobId);
-
-  const model = ready.find((m) => m.id === modelId) ?? ready[0];
-  // Conversion works by matching reference audio, which a builtin doesn't
-  // have — the backend rejects them outright, so they never reach the picker.
-  const clones = voices
-    .filter((v) => v.kind === "clone")
-    // A singing voice is what a conversion actually wants, so it is offered
-    // first instead of wherever it happens to sit in the library's order.
-    .sort(
-      (a, b) =>
-        Number(b.purpose === "singing") - Number(a.purpose === "singing"),
-    );
-  const items = sounds.data?.items ?? [];
-
-  // Back to a blank form each time it opens, so a conversion cannot be
-  // started against whatever was left over from last time.
-  useEffect(() => {
-    if (open) {
-      setJobId(null);
-      setSoundId("");
-      setVoiceId("");
-    }
-  }, [open]);
-
-  const submit = () => {
-    if (!soundId || !voiceId || !model) return;
-    convert.mutate(
-      { model: model.id, source_sound_id: soundId, voice_id: voiceId },
-      { onSuccess: (ref) => setJobId(ref.job_id) },
-    );
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={(next) => !convert.isPending && onOpenChange(next)}>
-      {/* Two columns' worth of pickers and a waveform need the room: at the
-          default `sm:max-w-sm` the model names were truncated and the finished
-          take spilled out of the box. Capped in height and scrolled, so a long
-          failure message cannot push the buttons off screen either. */}
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Convert a voice</DialogTitle>
-          <DialogDescription>
-            Keep the performance, change the speaker: a sound from your Library is re-sung in
-            one of your cloned voices.
-          </DialogDescription>
-        </DialogHeader>
-
-        {clones.length === 0 ? (
-          /* The state this model is installed in on a fresh library. Saying
-             "No clones" in a disabled dropdown named the symptom, not the
-             cure — the cure is one button away. */
-          <div className="space-y-3">
-            <p className="text-muted-foreground text-sm">
-              A conversion needs a cloned voice to convert to: the model matches your
-              recording against that voice&apos;s reference clip, and a built-in voice has no
-              clip of its own.
-            </p>
-            <Button onClick={onNeedClone}>
-              <PlusIcon />
-              New cloned voice
-            </Button>
-          </div>
-        ) : (
-          <>
-            <div className="space-y-3">
-              {/* The model gets a row of its own: its name is the longest of
-                  the three and truncating it to a chip width ("RVC voice
-                  conversion (audi…") told the user nothing. Source and target
-                  share the row below. */}
-              <div className="space-y-1.5">
-                <Label htmlFor="voice-vc-model">Model</Label>
-                <Select value={model?.id ?? ""} onValueChange={setModelId}>
-                  <SelectTrigger id="voice-vc-model" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {ready.map((m) => (
-                      <SelectItem key={m.id} value={m.id}>
-                        {m.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="min-w-0 space-y-1.5">
-                  <Label htmlFor="voice-vc-source">Source sound</Label>
-                  <Select value={soundId} onValueChange={setSoundId}>
-                    <SelectTrigger id="voice-vc-source" className="w-full">
-                      <SelectValue placeholder={sounds.isLoading ? "Loading…" : "Pick a sound"} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {items.map((s) => (
-                        <SelectItem key={s.id} value={s.id}>
-                          {s.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="min-w-0 space-y-1.5">
-                  <Label htmlFor="voice-vc-target">Target voice</Label>
-                  <Select value={voiceId} onValueChange={setVoiceId}>
-                    <SelectTrigger id="voice-vc-target" className="w-full">
-                      <SelectValue placeholder="Pick a voice" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {clones.map((v) => (
-                        <SelectItem key={v.id} value={v.id}>
-                          {/* Radix renders the chosen item's own children inside
-                              `SelectValue`, so putting the avatar here puts it in
-                              the closed trigger too — one change, both states. */}
-                          <span className="flex items-center gap-2">
-                            <VoiceAvatar voice={v} className="size-5 rounded-full" />
-                            {v.name}
-                          </span>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-            </div>
-
-            <p className="text-muted-foreground text-xs">
-              Only cloned voices can be a conversion target — the model needs the reference
-              clip to match against, which a built-in voice has no equivalent of.
-            </p>
-
-            {/* A finished take is a line to hear, not a Library row to manage:
-                `JobResult`'s SoundCard is a viewport-breakpoint grid with a
-                menu, a project button and a delete, and inside a dialog it was
-                wider than the dialog — the name ran straight out over the
-                footer. Running and failed jobs still need its progress and
-                failure text. */}
-            {job?.status === "done" ? <ConvertedTake job={job} /> : <JobResult job={job} />}
-
-            <DialogFooter>
-              <Button variant="outline" onClick={() => onOpenChange(false)}>
-                Cancel
-              </Button>
-              <Button disabled={!soundId || !voiceId || convert.isPending} onClick={submit}>
-                <UserRoundIcon />
-                {convert.isPending ? "Starting…" : "Convert"}
-              </Button>
-            </DialogFooter>
-          </>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 export function VoiceLabPage() {
   const voices = useVoices();
   const models = useModels();
@@ -692,9 +465,6 @@ export function VoiceLabPage() {
   const imageReady = useImageStatus().data?.ready ?? false;
 
   const [addOpen, setAddOpen] = useState(false);
-  /** The RVC dialog. Opened from the header, not from a panel under the list
-   *  — see `VoiceConvertDialog`'s own note. */
-  const [convertOpen, setConvertOpen] = useState(false);
   // "Make a voice from this" on a library sound arrives as ?from=<id>: the
   // add dialog opens on that sound and the parameter goes once it closes.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -819,6 +589,16 @@ export function VoiceLabPage() {
           <MicIcon />
           Try it
         </DropdownMenuItem>
+        {/* Only a clone has a reference clip, so only a clone can be a
+            conversion target — see the conversion page's own note. */}
+        {voice.kind === "clone" && (
+          <DropdownMenuItem asChild>
+            <Link to={`/voice/convert?voice=${voice.id}`}>
+              <UserRoundIcon />
+              用这个音色换声
+            </Link>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem onSelect={() => openEdit(voice)}>
           <PencilIcon />
           Edit
@@ -894,9 +674,11 @@ export function VoiceLabPage() {
             }}
           />
           {vcModels.some(isReady) && (
-            <Button variant="outline" onClick={() => setConvertOpen(true)}>
-              <UserRoundIcon />
-              Convert a voice
+            <Button variant="outline" asChild>
+              <Link to="/voice/convert">
+                <UserRoundIcon />
+                转换音色
+              </Link>
             </Button>
           )}
           <Button asChild>
@@ -1101,18 +883,6 @@ export function VoiceLabPage() {
           onLineChange={setTryLine}
         />
       )}
-
-      <VoiceConvertDialog
-        open={convertOpen}
-        onOpenChange={setConvertOpen}
-        models={vcModels}
-        voices={all}
-        onNeedClone={() => {
-          setConvertOpen(false);
-          setAddOpen(true);
-        }}
-      />
-
 
       <AddVoiceDialog
         open={addOpen}

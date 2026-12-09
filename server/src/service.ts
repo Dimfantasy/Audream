@@ -5235,6 +5235,9 @@ export class AudreamService {
     try {
       converted = await model.convert(inputPath, refPath, {
         seed: req.seed ?? null,
+        requestOptions: Object.fromEntries(
+          Object.entries(req.request_options ?? {}).map(([k, v]) => [k, String(v)]),
+        ),
         progress: reporter(handle, 0.3, 0.62, "Converting voice"),
       });
     } finally {

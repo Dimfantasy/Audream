@@ -1248,6 +1248,11 @@ export const convertRequestSchema = z.object({
    *  match against. */
   voice_id: z.string(),
   seed: z.number().int().min(0).max(2 ** 31 - 1).nullish(),
+  /** Per-conversion knobs the model declares (audio.cpp `--request-option`):
+   *  `num_inference_steps`, `similarity_guidance_scale`, `semitone_shift` and
+   *  so on. Only what the caller changed is sent; the family's own defaults
+   *  stay in its spec. */
+  request_options: z.record(z.string(), z.union([z.string(), z.number()])).nullish(),
   session_id: z.string().nullish(),
   project_id: z.string().nullish(),
   origin: originSchema.nullish(),

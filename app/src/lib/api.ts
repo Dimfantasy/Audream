@@ -625,6 +625,9 @@ export interface ConvertRequest {
   /** Must be a "clone" voice — conversion needs reference audio to match. */
   voice_id: string;
   seed?: number | null;
+  /** Knobs the model declares, as `--request-option` values. Only what the
+   *  caller changed; the family's own defaults stay in its spec. */
+  request_options?: Record<string, string> | null;
   session_id?: string | null;
   project_id?: string | null;
   origin?: Origin;

@@ -215,7 +215,12 @@ export interface GenerationModel {
   convert(
     sourceWavPath: string,
     voiceRefPath: string,
-    options?: { seed?: number | null; progress?: ProgressFn },
+    options?: {
+      seed?: number | null;
+      /** Per-call request options, overriding the family's own defaults. */
+      requestOptions?: Record<string, string>;
+      progress?: ProgressFn;
+    },
   ): Promise<RenderedAudio>;
   separate(
     sourceWavPath: string,

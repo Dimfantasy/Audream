@@ -1,0 +1,508 @@
+/**
+ * 转换音色：把一段已有的声音换成另一个音色来说 / 来唱。
+ *
+ * Three layers, top to bottom, because the page answers three questions in
+ * order — *what am I converting*, *with what*, *what came out*:
+ *
+ *   1. source on the left, target voice on the right,
+ *   2. the model it runs on, its knobs, and the progress of one run,
+ *   3. every result of this visit, kept side by side so several target voices
+ *      can be compared on the same source.
+ *
+ * The work is a server job, so the page keeps its state in a module-scoped
+ * memo (the same trick the singing page uses): leaving to listen to something
+ * and coming back does not throw the source, the voice or the results away.
+ *
+ * One honesty note that shapes the model list: RVC ignores `--voice-ref` — two
+ * different reference clips converted byte-for-byte identically to its packaged
+ * voice — so it cannot be driven by "pick a voice". It is left out of the
+ * picker rather than offered and quietly doing something else.
+ */
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowLeftIcon,
+  Loader2Icon,
+  PlayIcon,
+  SquareIcon,
+  WandSparklesIcon,
+} from "@/lib/icons";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Progress } from "@/components/ui/progress";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { WaveformPlayer } from "@/components/waveform-player";
+import { isReady } from "@/components/voice-shared";
+import { useJobStream } from "@/hooks/use-job-stream";
+import { useConvertVoice, useModels, useSound, useSounds, useVoices } from "@/lib/queries";
+import type { Model, ModelParam } from "@/lib/api";
+import { cn } from "@/lib/utils";
+
+/** Families whose conversion ignores the reference clip. Measured, not
+ *  assumed: RVC produced byte-identical output for two very different
+ *  reference clips and always used its packaged voice, so a page that lets
+ *  you pick a voice cannot drive it honestly. */
+const IGNORES_REFERENCE = new Set(["rvc"]);
+
+interface Memo {
+  sourceId: string;
+  voiceId: string;
+  modelId: string;
+  /** Sound ids produced in this visit, newest first. */
+  results: string[];
+}
+
+const memo: Memo = { sourceId: "", voiceId: "", modelId: "", results: [] };
+
+/** One knob the model declares, as an input. Empty means "whatever the family
+ *  defaults to" — nothing is sent for a field the user never touched. */
+function ParamField({
+  param,
+  value,
+  onChange,
+  disabled,
+}: {
+  param: ModelParam;
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+}) {
+  const id = `convert-param-${param.name}`;
+  const placeholder =
+    param.placeholder ?? `默认 ${String(param.default)}${param.info ? ` · ${param.info}` : ""}`;
+
+  if (param.type === "bool") {
+    return (
+      <label htmlFor={id} className="flex items-center gap-2 text-sm">
+        <input
+          id={id}
+          type="checkbox"
+          checked={value === "true"}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.checked ? "true" : "")}
+          className="accent-signal size-4"
+        />
+        {param.label}
+      </label>
+    );
+  }
+
+  if (param.type === "choice") {
+    return (
+      <div className="space-y-1.5">
+        <Label htmlFor={id}>{param.label}</Label>
+        <Select
+          value={value || "__default__"}
+          onValueChange={(v) => onChange(v === "__default__" ? "" : v)}
+          disabled={disabled}
+        >
+          <SelectTrigger id={id} className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__default__">默认（{String(param.default)}）</SelectItem>
+            {(param.choices ?? []).map((c) => (
+              <SelectItem key={c} value={c}>
+                {c}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>{param.label}</Label>
+      <Input
+        id={id}
+        type={param.type === "text" ? "text" : "number"}
+        inputMode={param.type === "text" ? undefined : "decimal"}
+        min={param.type === "text" ? undefined : (param.minimum ?? undefined)}
+        max={param.type === "text" ? undefined : (param.maximum ?? undefined)}
+        step={param.type === "text" ? undefined : (param.step ?? undefined)}
+        value={value}
+        disabled={disabled}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </div>
+  );
+}
+
+/** One finished conversion, as a line you can hear. */
+function ResultCard({ soundId }: { soundId: string }) {
+  const { data: sound } = useSound(soundId);
+  if (!sound) {
+    return (
+      <p className="text-muted-foreground border-border rounded-lg border border-dashed px-3 py-4 text-xs">
+        读取结果…
+      </p>
+    );
+  }
+  return (
+    <div className="border-border space-y-2 rounded-lg border p-3">
+      <div className="flex items-center justify-between gap-2">
+        <Link
+          to={`/sounds/${sound.id}`}
+          className="min-w-0 truncate text-sm font-medium underline-offset-4 hover:underline"
+        >
+          {sound.name}
+        </Link>
+        <span className="readout text-muted-foreground shrink-0 text-xs">
+          {sound.duration_s.toFixed(1)}s
+        </span>
+      </div>
+      <WaveformPlayer sound={sound} compact />
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ page */
+
+export function VoiceConvertPage() {
+  const qc = useQueryClient();
+  const [searchParams] = useSearchParams();
+  const fromSource = searchParams.get("source");
+  const fromVoice = searchParams.get("voice");
+
+  const models = useModels();
+  const sounds = useSounds({ limit: 200 });
+  const voices = useVoices();
+  const convert = useConvertVoice();
+
+  /** Conversion engines that can actually be driven by a chosen voice, and are
+   *  on this machine. */
+  const vcModels = useMemo(
+    () =>
+      (models.data ?? []).filter(
+        (m) => m.task === "vc" && !IGNORES_REFERENCE.has(m.family) && isReady(m),
+      ),
+    [models.data],
+  );
+  const ignoredModels = useMemo(
+    () => (models.data ?? []).filter((m) => m.task === "vc" && IGNORES_REFERENCE.has(m.family)),
+    [models.data],
+  );
+
+  const [sourceId, setSourceId] = useState(fromSource ?? memo.sourceId);
+  const [voiceId, setVoiceId] = useState(fromVoice ?? memo.voiceId);
+  const [modelId, setModelId] = useState(memo.modelId);
+  const [options, setOptions] = useState<Record<string, string>>({});
+  const [results, setResults] = useState<string[]>(memo.results);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const { job } = useJobStream(jobId);
+  const handled = useRef<Set<string>>(new Set());
+
+  const source = useSound(sourceId || null);
+  const voice = voices.data?.find((v) => v.id === voiceId) ?? null;
+  const model = vcModels.find((m) => m.id === modelId) ?? null;
+
+  /** Clone voices, singing ones first — a singing voice is what a singing
+   *  source wants, and the shelf already says which is which. */
+  const targets = useMemo(
+    () =>
+      [...(voices.data ?? [])]
+        .filter((v) => v.kind === "clone")
+        .sort(
+          (a, b) =>
+            Number(b.purpose === "singing") - Number(a.purpose === "singing"),
+        ),
+    [voices.data],
+  );
+
+  // A model that arrived selected but is no longer offered falls back to one
+  // that is; without this the page would show a name nothing can run.
+  useEffect(() => {
+    if (modelId && vcModels.every((m) => m.id !== modelId)) setModelId(vcModels[0]?.id ?? "");
+    else if (!modelId && vcModels[0]) setModelId(vcModels[0].id);
+  }, [vcModels, modelId]);
+
+  useEffect(() => {
+    memo.sourceId = sourceId;
+    memo.voiceId = voiceId;
+    memo.modelId = modelId;
+    memo.results = results;
+  }, [sourceId, voiceId, modelId, results]);
+
+  // A finished conversion writes a new library sound.
+  useEffect(() => {
+    if (job?.status !== "done") return;
+    const id = job.result?.sounds?.[0];
+    if (!id || handled.current.has(job.id)) return;
+    handled.current.add(job.id);
+    setResults((prev) => [id, ...prev.filter((x) => x !== id)]);
+    void qc.invalidateQueries({ queryKey: ["sounds"] });
+    setJobId(null);
+  }, [job, qc]);
+
+  const referencePlaying = useRef<HTMLAudioElement>(null);
+  const [playingRef, setPlayingRef] = useState(false);
+  const toggleReference = () => {
+    const el = referencePlaying.current;
+    if (!el) return;
+    if (playingRef) {
+      el.pause();
+      return;
+    }
+    void el
+      .play()
+      .then(() => setPlayingRef(true))
+      .catch(() => setPlayingRef(false));
+  };
+
+  const tooLong =
+    Boolean(source.data && model) &&
+    (source.data?.duration_s ?? 0) > (model?.max_duration_s ?? Infinity);
+
+  const canRun =
+    Boolean(sourceId) && Boolean(voiceId) && Boolean(modelId) && !tooLong && job?.status !== "running" && !convert.isPending;
+
+  const start = async () => {
+    if (!canRun) return;
+    const cleaned = Object.fromEntries(
+      Object.entries(options).filter(([, v]) => v !== ""),
+    );
+    try {
+      const started = await convert.mutateAsync({
+        model: modelId,
+        source_sound_id: sourceId,
+        voice_id: voiceId,
+        request_options: Object.keys(cleaned).length ? cleaned : null,
+      });
+      setJobId(started.job_id);
+    } catch {
+      // The mutation toasts its own failure.
+    }
+  };
+
+  const busy = job?.status === "queued" || job?.status === "running";
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <Link
+          to="/voice/lab"
+          className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-sm"
+        >
+          <ArrowLeftIcon className="size-4" />
+          音色库
+        </Link>
+        <h1 className="font-heading mt-2 text-3xl">转换音色</h1>
+        <p className="text-muted-foreground max-w-2xl text-sm">
+          把一段已有的声音换成另一个音色来说、来唱。结果会作为新作品进作品库，不覆盖原音频。
+        </p>
+      </div>
+
+      {/* ------------------------------------------------- 1. source + voice */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="bg-card border-border space-y-3 rounded-xl border p-5">
+          <h2 className="font-display text-lg font-extrabold uppercase tracking-wide">源音频</h2>
+          <div className="space-y-1.5">
+            <Label htmlFor="convert-source">作品</Label>
+            <Select value={sourceId} onValueChange={setSourceId}>
+              <SelectTrigger id="convert-source" className="w-full">
+                <SelectValue placeholder="从作品库里选一条" />
+              </SelectTrigger>
+              <SelectContent>
+                {(sounds.data?.items ?? []).map((s) => (
+                  <SelectItem key={s.id} value={s.id}>
+                    {s.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {source.data ? (
+            <div className="space-y-2">
+              <div className="readout text-muted-foreground flex items-center justify-between text-xs">
+                <span className="truncate">{source.data.model}</span>
+                <span>{source.data.duration_s.toFixed(1)}s</span>
+              </div>
+              <WaveformPlayer sound={source.data} compact />
+            </div>
+          ) : (
+            <p className="text-muted-foreground border-border rounded-lg border border-dashed px-3 py-6 text-center text-sm">
+              选一条要换声的作品。
+            </p>
+          )}
+        </div>
+
+        <div className="bg-card border-border space-y-3 rounded-xl border p-5">
+          <h2 className="font-display text-lg font-extrabold uppercase tracking-wide">目标音色</h2>
+          <div className="space-y-1.5">
+            <Label htmlFor="convert-voice">音色</Label>
+            <Select value={voiceId} onValueChange={setVoiceId}>
+              <SelectTrigger id="convert-voice" className="w-full">
+                <SelectValue placeholder="选一个克隆音色" />
+              </SelectTrigger>
+              <SelectContent>
+                {targets.map((v) => (
+                  <SelectItem key={v.id} value={v.id}>
+                    {v.purpose === "singing" ? "唱歌 · " : "语音 · "}
+                    {v.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {voice ? (
+            <div className="space-y-2">
+              <div className="readout text-muted-foreground flex items-center gap-2 text-xs">
+                <span>
+                  {voice.purpose === "singing" ? "唱歌" : "语音"} · {voice.samples?.length ?? 0}{" "}
+                  段参考
+                </span>
+                {voice.reference_file && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 gap-1 px-2 text-xs"
+                    onClick={toggleReference}
+                  >
+                    {playingRef ? <SquareIcon className="size-3" /> : <PlayIcon className="size-3" />}
+                    {playingRef ? "停止" : "试听参考"}
+                  </Button>
+                )}
+              </div>
+              {voice.reference_file && (
+                <audio
+                  ref={referencePlaying}
+                  src={voice.reference_file}
+                  preload="none"
+                  onPause={() => setPlayingRef(false)}
+                  onEnded={() => setPlayingRef(false)}
+                  className="hidden"
+                />
+              )}
+            </div>
+          ) : (
+            <p className="text-muted-foreground border-border rounded-lg border border-dashed px-3 py-6 text-center text-sm">
+              选一个音色。换声需要它自带参考片段，所以只有克隆音色能选。
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* --------------------------------------- 2. model, knobs, progress */}
+      <div className="bg-card border-border space-y-3 rounded-xl border p-5">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="convert-model">模型</Label>
+            {vcModels.length === 0 ? (
+              <p className="text-muted-foreground text-sm">
+                没有可用的换声模型。{" "}
+                <Link to="/models" className="text-foreground underline underline-offset-4">
+                  去模型页
+                </Link>{" "}
+                下载 Seed-VC。
+              </p>
+            ) : (
+              <Select value={modelId} onValueChange={setModelId}>
+                <SelectTrigger id="convert-model" className="w-full">
+                  <SelectValue placeholder="选一个模型" />
+                </SelectTrigger>
+                <SelectContent>
+                  {vcModels.map((m) => (
+                    <SelectItem key={m.id} value={m.id}>
+                      {m.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </div>
+          <div className="space-y-1.5">
+            <Label>上限</Label>
+            <p className="readout text-muted-foreground text-xs">
+              {model ? `单次最长 ${model.max_duration_s} 秒 · ${model.sample_rate} Hz` : "—"}
+            </p>
+          </div>
+        </div>
+
+        {tooLong && (
+          <p className="text-destructive text-xs">
+            这条源音频 {source.data?.duration_s.toFixed(0)} 秒，超过这个模型单次的上限{" "}
+            {model?.max_duration_s} 秒。先在作品详情里截一段再换。
+          </p>
+        )}
+
+        {model && model.params.length > 0 && (
+          <details className="border-border rounded-lg border">
+            <summary className="cursor-pointer px-3 py-2 text-sm font-medium">更多设置</summary>
+            <div className="grid gap-3 px-3 pb-3 sm:grid-cols-2">
+              {model.params.map((p) => (
+                <ParamField
+                  key={p.name}
+                  param={p}
+                  value={options[p.name] ?? ""}
+                  onChange={(v) => setOptions((prev) => ({ ...prev, [p.name]: v }))}
+                  disabled={busy}
+                />
+              ))}
+            </div>
+          </details>
+        )}
+
+        <div className="flex flex-wrap items-center gap-3">
+          <Button disabled={!canRun} onClick={() => void start()}>
+            {busy || convert.isPending ? (
+              <Loader2Icon className="animate-spin" />
+            ) : (
+              <WandSparklesIcon />
+            )}
+            {busy ? "正在换声…" : "开始换声"}
+          </Button>
+          {busy && (
+            <span className="readout text-muted-foreground text-xs">
+              {job?.message ?? "转换中…"}
+            </span>
+          )}
+          {job?.status === "error" && (
+            <span className="text-destructive text-xs">{job.error ?? "换声失败。"}</span>
+          )}
+        </div>
+
+        {busy && <Progress value={Math.round((job?.progress ?? 0) * 100)} />}
+
+        {ignoredModels.length > 0 && (
+          <p className="text-muted-foreground text-xs">
+            已忽略：{ignoredModels.map((m: Model) => m.name).join("、")} —— 它只用模型包内自带的音色，
+            不认你选的参考片段，所以不在这里列。
+          </p>
+        )}
+      </div>
+
+      {/* ------------------------------------------------------- 3. results */}
+      <div className="bg-card border-border space-y-3 rounded-xl border p-5">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-display text-lg font-extrabold uppercase tracking-wide">结果</h2>
+          <span className="readout text-muted-foreground text-xs">
+            {results.length > 0 ? `${results.length} 条` : ""}
+          </span>
+        </div>
+        {results.length === 0 ? (
+          <p className="text-muted-foreground border-border rounded-lg border border-dashed px-3 py-8 text-center text-sm">
+            {busy ? "第一次换声完成后会出现在这里。" : "还没有结果。换声完成的结果会留在这里，可以换几个音色对着听。"}
+          </p>
+        ) : (
+          <div className={cn("grid gap-3", results.length > 1 && "sm:grid-cols-2")}>
+            {results.map((id) => (
+              <ResultCard key={id} soundId={id} />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
