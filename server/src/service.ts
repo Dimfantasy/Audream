@@ -5318,6 +5318,7 @@ export class AudreamService {
         notes: aligned.notes,
         lyrics,
         referenceSeconds,
+        referenceTokens: phoneTokens(req.reference_text ?? ""),
       });
       const targetPath = join(tmp, "target.json");
       const referencePath = join(tmp, "reference.json");

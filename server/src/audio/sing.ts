@@ -267,6 +267,10 @@ export function buildSingMetadata(input: {
   lyrics: string;
   /** Length of the reference clip, in seconds: its segment is stretched to it. */
   referenceSeconds: number;
+  /** The words the *reference clip* sings, when the person told us. Without
+   *  them the reference segment reuses the target's tokens — an approximation,
+   *  since the runtime has no way to hear them for itself. */
+  referenceTokens?: string[];
 }): { target: string; reference: string } {
   const target = `[${segment(input, 0)}]`;
   const melodySeconds = input.notes.reduce((a, n) => a + n.durS, 0);
@@ -275,9 +279,14 @@ export function buildSingMetadata(input: {
   // stretch aims just inside the clip and never exceeds it.
   const usable = Math.max(0.2, input.referenceSeconds - 0.2);
   const scale = melodySeconds > 0.2 ? Math.min(1, usable / melodySeconds) : 1;
+  const stretchedNotes = input.notes.map((n) => ({ ...n, durS: n.durS * scale }));
   const stretched: SingSegmentInput = {
     ...input,
-    notes: input.notes.map((n) => ({ ...n, durS: n.durS * scale })),
+    notes: stretchedNotes,
+    tokens: input.referenceTokens?.length
+      ? alignSyllables(input.referenceTokens, stretchedNotes).tokens
+      : input.tokens,
+    lyrics: input.referenceTokens?.length ? input.referenceTokens.join(" ") : input.lyrics,
   };
   const reference = `[${segment(stretched, 0)}]`;
   return { target, reference };

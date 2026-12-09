@@ -630,32 +630,30 @@ export function VoiceConvertPage() {
                 分隔每一句；出来的只有人声，伴奏要另外分轨再混回去。
               </p>
             </div>
-            {/* Only the family that reads a transcript gets this field: SoulX SVS
-                takes the words from the lyric box and never looks at the
-                reference clip's own, so an optional box there would be a
-                promise the run does not keep. "参考音色" is the voice on the
-                right — the target — not the melody on the left. */}
-            {needsReferenceText && (
-              <div className="space-y-1">
-                <Label
-                  htmlFor="convert-ref-text"
-                  className="text-muted-foreground text-xs font-normal"
-                >
-                  参考音色唱的是什么（必填）
-                </Label>
-                <Input
-                  id="convert-ref-text"
-                  value={referenceText}
-                  onChange={(e) => setReferenceText(e.target.value)}
-                  disabled={busy}
-                  placeholder="目标音色那段参考片段里的原词，缺了它模型会拒绝运行"
-                  className="text-sm"
-                />
-                <p className="text-muted-foreground text-[11px] leading-relaxed">
-                  指右侧选中的那个音色——它的参考片段唱的是什么，不是左边借旋律的歌。
-                </p>
-              </div>
-            )}
+            {/* Named for what it is: the words in the *target* voice's own
+                reference clip. Both lyric models take it — YingMusic refuses to
+                run without it, and SVS uses it to describe the reference segment
+                (without it, that segment reuses the words it is meant to sing). */}
+            <div className="space-y-1">
+              <Label
+                htmlFor="convert-ref-text"
+                className="text-muted-foreground text-xs font-normal"
+              >
+                目标音色的原词{needsReferenceText ? "（必填）" : ""}
+              </Label>
+              <Input
+                id="convert-ref-text"
+                value={referenceText}
+                onChange={(e) => setReferenceText(e.target.value)}
+                disabled={busy}
+                placeholder={
+                  needsReferenceText
+                    ? "目标音色的参考片段里唱的原词，缺了它模型会拒绝运行"
+                    : "目标音色的参考片段里唱的原词"
+                }
+                className="text-sm"
+              />
+            </div>
           </div>
         )}
 
