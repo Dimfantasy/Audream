@@ -40,13 +40,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { WaveformPlayer } from "@/components/waveform-player";
+import { SoundCard } from "@/components/sound-card";
 import { WaveSelection, type Selection } from "@/components/wave-selection";
 import { isReady } from "@/components/voice-shared";
 import { useJobStream } from "@/hooks/use-job-stream";
 import { useConvertVoice, useModels, useSound, useSounds, useVoices } from "@/lib/queries";
 import type { Model, ModelParam } from "@/lib/api";
-import { cn } from "@/lib/utils";
 
 /** Families whose conversion ignores the reference clip. Measured, not
  *  assumed: RVC produced byte-identical output for two very different
@@ -54,11 +53,11 @@ import { cn } from "@/lib/utils";
  *  you pick a voice cannot drive it honestly. */
 const IGNORES_REFERENCE = new Set(["rvc"]);
 
+/** One finished conversion: the library sound it wrote. The stretch it came
+ *  from is in that sound's own name, so there is nothing to keep beside it —
+ *  the row is a library row, and every take in it is an ordinary sound. */
 interface Converted {
   id: string;
-  /** The stretch this result came from, or null for the whole take. */
-  start: number | null;
-  end: number | null;
 }
 
 interface Memo {
@@ -187,34 +186,39 @@ function ParamField({
   );
 }
 
-/** One finished conversion, as a line you can hear. */
-function ResultCard({ result }: { result: Converted }) {
+/** One finished conversion, as a library row: one take per line, with the
+ *  project it is filed under, its download and the menu that renames, opens or
+ *  deletes it. The row is the same component the Library uses, so a result is
+ *  not a second kind of object that only this page understands — the stretch it
+ *  came from is already in its name, and everything else a take can be asked
+ *  to do works here too. */
+function ResultRow({
+  result,
+  modelNames,
+  onDeleted,
+}: {
+  result: Converted;
+  /** Model id → display name, the same map the Library rows are given. */
+  modelNames: Map<string, string>;
+  onDeleted: (id: string) => void;
+}) {
   const { data: sound } = useSound(result.id);
   if (!sound) {
     return (
-      <p className="text-muted-foreground border-border rounded-lg border border-dashed px-3 py-4 text-xs">
+      <li className="text-muted-foreground border-border rounded-lg border border-dashed px-3 py-3 text-xs">
         读取结果…
-      </p>
+      </li>
     );
   }
   return (
-    <div className="border-border space-y-2 rounded-lg border p-3">
-      <div className="flex items-center justify-between gap-2">
-        <Link
-          to={`/sounds/${sound.id}`}
-          className="min-w-0 truncate text-sm font-medium underline-offset-4 hover:underline"
-        >
-          {sound.name}
-        </Link>
-        <span className="readout text-muted-foreground shrink-0 text-xs">
-          {result.start !== null && result.end !== null
-            ? `${result.start.toFixed(1)}–${result.end.toFixed(1)}s · `
-            : ""}
-          {sound.duration_s.toFixed(1)}s
-        </span>
-      </div>
-      <WaveformPlayer sound={sound} compact />
-    </div>
+    <li>
+      <SoundCard
+        track
+        sound={sound}
+        modelName={modelNames.get(sound.model)}
+        onDeleted={onDeleted}
+      />
+    </li>
   );
 }
 
@@ -244,6 +248,11 @@ export function VoiceConvertPage() {
     () => (models.data ?? []).filter((m) => m.task === "vc" && IGNORES_REFERENCE.has(m.family)),
     [models.data],
   );
+  /** For the result rows: the model a take ran on, by display name. */
+  const modelNames = useMemo(
+    () => new Map((models.data ?? []).map((m) => [m.id, m.name])),
+    [models.data],
+  );
 
   const [sourceId, setSourceId] = useState(fromSource ?? memo.sourceId);
   const [voiceId, setVoiceId] = useState(fromVoice ?? memo.voiceId);
@@ -254,8 +263,6 @@ export function VoiceConvertPage() {
   const [jobId, setJobId] = useState<string | null>(memo.jobId);
   const { job } = useJobStream(jobId);
   const handled = useRef<Set<string>>(new Set());
-  /** The stretch the run in flight is working on, read when it lands. */
-  const runningRange = useRef<Selection | null>(null);
 
   const source = useSound(sourceId || null);
   const voice = voices.data?.find((v) => v.id === voiceId) ?? null;
@@ -268,7 +275,6 @@ export function VoiceConvertPage() {
     const found = source.data;
     if (!found || sourceRef.current === found.id) return;
     sourceRef.current = found.id;
-    runningRange.current = null;
     setRange({ start: 0, end: found.duration_s });
   }, [source.data]);
 
@@ -308,11 +314,7 @@ export function VoiceConvertPage() {
     const id = job.result?.sounds?.[0];
     if (!id || handled.current.has(job.id)) return;
     handled.current.add(job.id);
-    const at = runningRange.current;
-    setResults((prev) => [
-      { id, start: at ? at.start : null, end: at ? at.end : null },
-      ...prev.filter((x) => x.id !== id),
-    ]);
+    setResults((prev) => [{ id }, ...prev.filter((x) => x.id !== id)]);
     void qc.invalidateQueries({ queryKey: ["sounds"] });
     setJobId(null);
   }, [job, qc]);
@@ -374,7 +376,6 @@ export function VoiceConvertPage() {
     const whole =
       !source.data ||
       (range.start <= 0.01 && range.end >= source.data.duration_s - 0.01);
-    runningRange.current = whole ? null : { start: range.start, end: range.end };
     try {
       const started = await convert.mutateAsync({
         model: modelId,
@@ -386,7 +387,6 @@ export function VoiceConvertPage() {
       });
       setJobId(started.job_id);
     } catch {
-      runningRange.current = null;
       // The mutation toasts its own failure.
     }
   };
@@ -645,11 +645,16 @@ export function VoiceConvertPage() {
             {busy ? "第一次换声完成后会出现在这里。" : "还没有结果。换声完成的结果会留在这里，可以换几个音色对着听。"}
           </p>
         ) : (
-          <div className={cn("grid gap-3", results.length > 1 && "sm:grid-cols-2")}>
+          <ul aria-label="结果" className="@container grid gap-1.5">
             {results.map((result) => (
-              <ResultCard key={result.id} result={result} />
+              <ResultRow
+                key={result.id}
+                result={result}
+                modelNames={modelNames}
+                onDeleted={(id) => setResults((prev) => prev.filter((r) => r.id !== id))}
+              />
             ))}
-          </div>
+          </ul>
         )}
       </div>
     </div>

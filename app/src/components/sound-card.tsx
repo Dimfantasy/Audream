@@ -102,6 +102,10 @@ interface SoundCardProps {
    *  composer to put the edit into (the Music studio) passes this; the menu
    *  only shows each entry when some generation model can run it. */
   onEdit?: (kind: EditKind, sound: Sound) => void;
+  /** Told when this row deletes its sound. A list that was handed the rows by
+   *  id (the conversion page keeps the results of a visit) has to drop the id
+   *  as well, or it goes on asking for a sound that no longer exists. */
+  onDeleted?: (id: string) => void;
   /** Multi-select, as the Library's batch mode uses it: the row then shows a
    *  checkbox, and a click on the row selects instead of playing. Only the
    *  `track` layout draws the checkbox — that is the one a list of many uses. */
@@ -123,6 +127,7 @@ export function SoundCard({
   dense,
   track,
   onEdit,
+  onDeleted,
   selectable,
   selected,
   onSelect,
@@ -320,6 +325,7 @@ export function SoundCard({
             variant="destructive"
             onClick={() => {
               remove.mutate(sound.id);
+              onDeleted?.(sound.id);
               setConfirmOpen(false);
             }}
           >
