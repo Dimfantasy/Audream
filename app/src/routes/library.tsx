@@ -59,6 +59,7 @@ import { usePlayerStore } from "@/lib/player-store";
 import { useSizeClass } from "@/hooks/use-size-class";
 import { useDeleteProject, useModels, useProjects, useTags, qk } from "@/lib/queries";
 import { shortTakeName } from "@/lib/format";
+import { useDraft } from "@/lib/draft";
 import { MergeSoundsDialog } from "@/components/merge-sounds-dialog";
 import { ImportSoundsDialog } from "@/components/import-sounds-dialog";
 import { clampDuration, preferredModel } from "@/lib/session-store";
@@ -126,7 +127,7 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
   const listCategory: LibraryCategory | undefined =
     category ?? (kindFilter === "all" ? undefined : kindFilter);
 
-  const [q, setQ] = useState("");
+  const [q, setQ] = useDraft("library.query", "");
   const [tag, setTag] = useState<string>(() => searchParams.get("tag") ?? ALL);
   const [modelId, setModelId] = useState<string>(ALL);
   const [duration, setDuration] = useState<DurationKey | typeof ALL>(ALL);

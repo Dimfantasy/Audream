@@ -36,6 +36,7 @@ import {
 import { useNewStudioPicker } from "@/components/new-studio-dialog";
 import { useDeleteStory, useProjects, useRenameStory, useStories } from "@/lib/queries";
 import { formatDuration, formatRelative } from "@/lib/format";
+import { useDraft } from "@/lib/draft";
 import { studioPath, type Story, type StoryBuilder, type TimelineClip } from "@/lib/api";
 
 /** Below this many, a filter box is chrome — the same threshold the sidebar
@@ -72,7 +73,7 @@ export function StudioIndexPage() {
   const renameStory = useRenameStory();
   const deleteStory = useDeleteStory();
   const [params, setParams] = useSearchParams();
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useDraft("studio.index.search", "");
   const picker = useNewStudioPicker();
   /** Which row's actions menu is open, by story id. */
   const [actionsFor, setActionsFor] = useState<string | null>(null);

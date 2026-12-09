@@ -334,7 +334,21 @@ export function VoiceConvertPage() {
     memo.lyrics = lyrics;
     memo.referenceText = referenceText;
     memo.results = results;
-  }, [sourceId, voiceId, modelId, jobId, options, range, pitchMode, results]);
+    // `lyrics` and `referenceText` were written here but left out of this list,
+    // so the two boxes emptied themselves on every route change: the memo kept
+    // the previous render's text (usually "") and the page came back to it.
+  }, [
+    sourceId,
+    voiceId,
+    modelId,
+    jobId,
+    options,
+    range,
+    pitchMode,
+    lyrics,
+    referenceText,
+    results,
+  ]);
 
   // A finished conversion writes a new library sound.
   useEffect(() => {

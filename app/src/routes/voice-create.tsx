@@ -62,6 +62,7 @@ import { useRecorder } from "@/hooks/use-recorder";
 import { AUDIO_ACCEPT, stemOf, toWav } from "@/lib/audio-file";
 import { ApiError, api, designPreviewUrl } from "@/lib/api";
 import type { Model, VoiceDesignPreview } from "@/lib/api";
+import { clearDrafts, useDraft } from "@/lib/draft";
 import { formatBytes } from "@/lib/format";
 import {
   qk,
@@ -1181,7 +1182,10 @@ export function VoiceDesignCreatePage() {
     designModels.find((m) => m.id === RECOMMENDED_DESIGN_MODEL) ?? designModels[0] ?? null;
 
   const [modelId, setModelId] = useState("");
-  const [name, setName] = useState("");
+  // The two typed fields are drafts: a voice description is three lines of
+  // prose, and stepping over to the model list must not empty it. The pickers
+  // below are one click each, so they are left to the page.
+  const [name, setName] = useDraft("voice.design.name", "");
   const [gender, setGender] = useState("any");
   // Left open by default: a form that guessed "青年" would put that in the
   // instruction while the description says "中年", and the two would fight.
@@ -1189,7 +1193,7 @@ export function VoiceDesignCreatePage() {
   const [pitch, setPitch] = useState("none");
   const [rate, setRate] = useState("none");
   const [tone, setTone] = useState("none");
-  const [description, setDescription] = useState("");
+  const [description, setDescription] = useDraft("voice.design.description", "");
 
   const [preview, setPreview] = useState<VoiceDesignPreview | null>(null);
   /** The form that produced `preview`, serialised: a kept preview whose form
@@ -1267,6 +1271,9 @@ export function VoiceDesignCreatePage() {
     if (!preview) return;
     try {
       await save.mutateAsync({ preview_id: preview.preview_id, name: name.trim() });
+      // The description has become a stored voice: a draft of it would only
+      // reappear as a form that has already been used.
+      clearDrafts("voice.design.");
       navigate("/voice/lab");
     } catch {
       // Toasted by the mutation.

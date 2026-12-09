@@ -22,6 +22,7 @@ import { Portrait } from "@/calls/components/character-grid";
 import { MakeCallVoice } from "@/calls/components/make-call-voice";
 import { calls, CallApiError, fileToDataUrl } from "@/calls/live-client";
 import { callKeys, useCharacter } from "@/calls/queries";
+import { clearDrafts, hasDraft, useDraft } from "@/lib/draft";
 
 const PERSONA_HINT = `Who they are, how they talk, what they ask about. Everything they say is spoken aloud, so ask for plain spoken sentences: no lists, no emoji, nothing in brackets.`;
 
@@ -39,11 +40,15 @@ export function CharacterEditorPage() {
   const nav = useNavigate();
   const qc = useQueryClient();
 
-  const [name, setName] = useState("");
-  const [persona, setPersona] = useState("");
+  /** The three typed fields are drafts: a persona is a paragraph, and leaving
+   *  the page to look at the voice list must not throw it away. Kept per
+   *  character, so editing someone else is not editing this one. */
+  const draftKey = `calls.character.${characterId ?? "new"}`;
+  const [name, setName] = useDraft(`${draftKey}.name`, "");
+  const [persona, setPersona] = useDraft(`${draftKey}.persona`, "");
   const [voice, setVoice] = useState("");
   const [image, setImage] = useState<string | null>(null);
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useDraft(`${draftKey}.portrait`, "");
   const [source, setSource] = useState<PortraitSource>("none");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -58,8 +63,14 @@ export function CharacterEditorPage() {
   useEffect(() => {
     if (!c || loaded.current) return;
     loaded.current = true;
-    setName(c.name); setPersona(c.persona); setVoice(c.voice_id ?? "");
-  }, [c]);
+    // The saved copy fills a field only when that field holds no draft: coming
+    // back to a half-written persona must not replace it with what the server
+    // already has.
+    if (!hasDraft(`${draftKey}.name`)) setName(c.name);
+    if (!hasDraft(`${draftKey}.persona`)) setPersona(c.persona);
+    setVoice(c.voice_id ?? "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fills once per character; setters are stable
+  }, [c, draftKey]);
 
   /** The portrait part of a save: an uploaded picture, a description to draw, or nothing. */
   function portraitBody(): { image?: string; prompt?: string } {
@@ -78,10 +89,14 @@ export function CharacterEditorPage() {
         await calls.updateCharacter(characterId!, { name, persona, voice_id: voice || null, ...portraitBody() });
         setSaved(true);
         setImage(null); setPrompt(""); setSource("none");
+        // What was just stored is no longer a draft: the next visit reads the
+        // saved copy rather than an edit that is already in it.
+        clearDrafts(draftKey);
         await qc.invalidateQueries({ queryKey: callKeys.characters });
         await existing.refetch();
       } else {
         const made = await calls.createCharacter({ name, persona: persona.trim() || undefined, voice_id: voice || null, ...portraitBody() });
+        clearDrafts(draftKey);
         await qc.invalidateQueries({ queryKey: callKeys.characters });
         nav(`/calls/characters/${made.id}`, { replace: true });
       }
