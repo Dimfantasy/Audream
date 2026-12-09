@@ -57,11 +57,24 @@ interface Memo {
   sourceId: string;
   voiceId: string;
   modelId: string;
+  /** The run in flight, so coming back mid-conversion re-attaches to it and
+   *  still collects the sound it writes. */
+  jobId: string | null;
+  /** Knobs already turned, so a route change does not quietly fall back to the
+   *  engine's defaults halfway through a comparison. */
+  options: Record<string, string>;
   /** Sound ids produced in this visit, newest first. */
   results: string[];
 }
 
-const memo: Memo = { sourceId: "", voiceId: "", modelId: "", results: [] };
+const memo: Memo = {
+  sourceId: "",
+  voiceId: "",
+  modelId: "",
+  jobId: null,
+  options: {},
+  results: [],
+};
 
 /** One knob the model declares, as an input. Empty means "whatever the family
  *  defaults to" — nothing is sent for a field the user never touched. */
@@ -77,26 +90,43 @@ function ParamField({
   disabled?: boolean;
 }) {
   const id = `convert-param-${param.name}`;
-  const placeholder =
-    param.placeholder ?? `默认 ${String(param.default)}${param.info ? ` · ${param.info}` : ""}`;
+  const placeholder = `默认 ${String(param.default)}`;
+  const hint = param.info ? (
+    <p className="text-muted-foreground text-[11px] leading-tight">{param.info}</p>
+  ) : null;
+  /** The engine's own key, kept beside the Chinese name: it is what a caller
+   *  typing `request_options` has to send. Skipped by the i18n layer, which
+   *  would otherwise translate it to the name we are already showing. */
+  const key = (
+    <p className="readout text-muted-foreground/70 text-[10px]" data-i18n-skip>
+      {param.name}
+    </p>
+  );
 
   if (param.type === "bool") {
     return (
-      <label htmlFor={id} className="flex items-center gap-2 text-sm">
-        <input
-          id={id}
-          type="checkbox"
-          checked={value === "true"}
-          disabled={disabled}
-          onChange={(e) => onChange(e.target.checked ? "true" : "")}
-          className="accent-signal size-4"
-        />
-        {param.label}
-      </label>
+      <div className="space-y-0.5">
+        <label htmlFor={id} className="flex items-center gap-2 text-sm">
+          <input
+            id={id}
+            type="checkbox"
+            checked={value === "true"}
+            disabled={disabled}
+            onChange={(e) => onChange(e.target.checked ? "true" : "")}
+            className="accent-signal size-4"
+          />
+          {param.label}
+        </label>
+        {key}
+        {hint}
+      </div>
     );
   }
 
   if (param.type === "choice") {
+    // An empty string among the choices means "whatever the task decides";
+    // that is what the explicit 默认 entry already says.
+    const choices = (param.choices ?? []).filter((c) => c !== "");
     return (
       <div className="space-y-1.5">
         <Label htmlFor={id}>{param.label}</Label>
@@ -109,14 +139,18 @@ function ParamField({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="__default__">默认（{String(param.default)}）</SelectItem>
-            {(param.choices ?? []).map((c) => (
+            <SelectItem value="__default__">
+              {String(param.default) === "" ? "默认" : `默认（${String(param.default)}）`}
+            </SelectItem>
+            {choices.map((c) => (
               <SelectItem key={c} value={c}>
                 {c}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
+        {key}
+        {hint}
       </div>
     );
   }
@@ -136,6 +170,8 @@ function ParamField({
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
       />
+      {key}
+      {hint}
     </div>
   );
 }
@@ -198,9 +234,9 @@ export function VoiceConvertPage() {
   const [sourceId, setSourceId] = useState(fromSource ?? memo.sourceId);
   const [voiceId, setVoiceId] = useState(fromVoice ?? memo.voiceId);
   const [modelId, setModelId] = useState(memo.modelId);
-  const [options, setOptions] = useState<Record<string, string>>({});
+  const [options, setOptions] = useState<Record<string, string>>(memo.options);
   const [results, setResults] = useState<string[]>(memo.results);
-  const [jobId, setJobId] = useState<string | null>(null);
+  const [jobId, setJobId] = useState<string | null>(memo.jobId);
   const { job } = useJobStream(jobId);
   const handled = useRef<Set<string>>(new Set());
 
@@ -232,8 +268,10 @@ export function VoiceConvertPage() {
     memo.sourceId = sourceId;
     memo.voiceId = voiceId;
     memo.modelId = modelId;
+    memo.jobId = jobId;
+    memo.options = options;
     memo.results = results;
-  }, [sourceId, voiceId, modelId, results]);
+  }, [sourceId, voiceId, modelId, jobId, options, results]);
 
   // A finished conversion writes a new library sound.
   useEffect(() => {
