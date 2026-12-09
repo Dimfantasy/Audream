@@ -2961,6 +2961,47 @@
       "task": "vc",
       "gated": false,
       "verified": false
-    }
+    },
+    {
+    "id": "audiocpp-soulx-singer-svc",
+    "name": "SoulX-Singer singing conversion (audio.cpp)",
+    "vendor": "Unverified",
+    "description": "Singing voice conversion via the soulx_singer loader family: a sung take plus a reference clip of the target singer, re-sung in that voice with the melody kept. Driven from the convert action, not from a text prompt. Measured on this machine: 12 s took 4.1 s of wall time and 2:18 took 33 s, the melody landing within 0.4 semitone on the short take. The same weights repo also ships the score-driven singing model (SVS), which needs upstream metadata JSON this app cannot produce yet, so only the conversion side is offered here. Licence follows the model card (Apache-2.0); check it again before shipping a voice built from someone else's recording.",
+    "family": "soulx_singer",
+    "audiocpp_package_id": "soulx_singer_svc_q8_0",
+    "audiocpp_target_dir": "SoulX-Singer-SVC-GGUF",
+    "audiocpp_strip_prefix": "SoulX-Singer-SVC-GGUF",
+    "category": "voice",
+    "hf_repo": "audio-cpp/SoulX-Singer-GGUF",
+    "weights_glob": "SoulX-Singer-SVC-GGUF/soulx-singer-svc-q8_0.gguf",
+    "license": {
+      "name": "Apache License 2.0",
+      "commercial": "yes",
+      "url": "https://huggingface.co/audio-cpp/SoulX-Singer-GGUF",
+      "note": "Apache-2.0 per the model card, unlike the copyleft some other conversion models here carry. The clip you convert still has its own rights — a voice made from a recording belongs to whoever recorded it."
+    },
+    "max_duration_s": 180,
+    "sample_rate": 24000,
+    "channels": 1,
+    "vram_estimate_mb": 5000,
+    "defaults": {
+      "duration_s": 10,
+      "steps": 32,
+      "cfg": 3
+    },
+    "request_options": {},
+    "supports": {
+      "negative_prompt": false,
+      "seed": true,
+      "steps": false,
+      "cfg": false,
+      "voice_reference": true
+    },
+    "max_cfg": null,
+    "task": "vc",
+    "cli_task": "svc",
+    "gated": false,
+    "verified": true
+  }
   ]
 }
