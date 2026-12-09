@@ -102,6 +102,7 @@ export class EndpointModel implements GenerationModel {
       voice_ids: speech ? [...ep.voices] : [],
       requires_voice_reference: false,
       reference_text_required: false,
+      sings_from_score: false,
       category: ep.task === "speech" ? "voice" : ep.task,
       max_duration_s: ep.max_duration_s,
       // Only consulted for audio-to-audio edits, which an endpoint does not do.

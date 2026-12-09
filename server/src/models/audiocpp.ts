@@ -415,6 +415,10 @@ export interface ModelSpec {
    * conversion entries — the composer has no reference clip to describe.
    */
   reference_text_required: boolean;
+  /** True for a family that sings written words on a melody it is given (SoulX
+   *  SVS): the page asks for lyrics and reads the melody off the source sound's
+   *  score, instead of re-voicing what the source already sings. */
+  sings_from_score: boolean;
   /**
    * The family's own request-option name for the target length, for a `gen`
    * family that does not accept the generic `duration_seconds` field.
@@ -580,6 +584,7 @@ interface RawEntry {
   hidden?: boolean;
   lyrics_required?: boolean;
   reference_text_required?: boolean;
+  sings_from_score?: boolean;
   duration_option?: string;
   /** Per-family step / guidance option names — see `ModelSpec.steps_option`. */
   steps_option?: string;
@@ -827,6 +832,7 @@ function readUseCases(raw: RawEntry["use_cases"]): string[] {
     hidden: entry.hidden ?? false,
     lyrics_required: entry.lyrics_required ?? false,
     reference_text_required: entry.reference_text_required ?? false,
+    sings_from_score: entry.sings_from_score ?? false,
     duration_option: entry.duration_option ?? null,
     steps_option: entry.steps_option ?? null,
     cfg_option: entry.cfg_option ?? null,
@@ -1987,6 +1993,7 @@ export class AudioCppModel {
       stem_names: s.task === "sep" ? stemsForFamily(s.family) : [],
       requires_voice_reference: s.requires_voice_reference,
       reference_text_required: s.reference_text_required,
+      sings_from_score: s.sings_from_score,
       category: s.category,
       max_duration_s: s.max_duration_s,
       sample_rate: s.sample_rate,
@@ -3706,6 +3713,61 @@ export class AudioCppModel {
         throw new ModelError(`audio.cpp finished but wrote no audio.\n\n${tail}`);
       }
       progress?.(0.97, "Decoding");
+      return await readWav(out);
+    } finally {
+      await rm(tmp, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  /**
+   * Sing `lyrics` on a melody the caller already read into metadata.
+   *
+   * SVS is a different package from SVC and takes a different request: the
+   * runtime wants the upstream metadata JSON for both the reference clip and
+   * the target, not audio plus a reference. The caller builds those files (see
+   * `audio/sing.ts`); this only runs the family.
+   */
+  async sing(
+    voiceRefPath: string,
+    metadata: { targetPath: string; referencePath: string },
+    options: {
+      seed?: number | null;
+      requestOptions?: Record<string, string>;
+      progress?: ProgressFn;
+    } = {},
+  ): Promise<Awaited<ReturnType<typeof readWav>>> {
+    if (!this.loaded) await this.load();
+    const weights = this.model!;
+    const binary = await findBinary();
+    if (binary === null) throw new ModelError("audiocpp_cli disappeared mid-render.");
+    const tmp = await mkdtemp(join(tmpdir(), "audream-audiocpp-svs-"));
+    try {
+      const out = join(tmp, "out.wav");
+      const cmd = [
+        binary,
+        "--task", "gen",
+        "--family", this.spec.family,
+        "--model", weights,
+        "--backend", backend(),
+        "--voice-ref", voiceRefPath,
+        "--request-option", `reference_metadata_file=${metadata.referencePath}`,
+        "--request-option", `target_metadata_file=${metadata.targetPath}`,
+        "--request-option", "control=score",
+        "--out", out,
+        "--log",
+        "--metrics",
+      ];
+      if (options.seed !== null && options.seed !== undefined) {
+        cmd.push("--seed", String(options.seed));
+      }
+      for (const [key, value] of Object.entries(options.requestOptions ?? {})) {
+        cmd.push("--request-option", `${key}=${value}`);
+      }
+      options.progress?.(0.35, "Singing");
+      const tail = await runChild(cmd, options.progress);
+      if (!(await isFile(out))) {
+        throw new ModelError(`audio.cpp finished but wrote no audio.\n\n${tail}`);
+      }
       return await readWav(out);
     } finally {
       await rm(tmp, { recursive: true, force: true }).catch(() => {});

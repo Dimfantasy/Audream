@@ -343,6 +343,8 @@ export interface ModelInfo {
   requires_voice_reference: boolean;
   /** The reference clip must come with its transcript (YingMusic). */
   reference_text_required: boolean;
+  /** Sings written lyrics on a melody it is given (SoulX SVS). */
+  sings_from_score?: boolean;
   /** What kind of model this is, for the Generate composer's category tabs.
    *  "sfx"/"music"/"voice" are prompt-driven generation flavours, "utility"
    *  covers non-generative engines like stem separation. */

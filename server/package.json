@@ -41,6 +41,7 @@
     "@opentelemetry/semantic-conventions": "^1.43.0",
     "better-sqlite3": "^12.11.1",
     "fastify": "^5.12.8",
+    "pinyin-pro": "^3.29.5",
     "wavefile": "^11.0.0",
     "zod": "^4.6.7"
   },
