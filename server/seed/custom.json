@@ -2173,50 +2173,6 @@
       }
     },
     {
-      "id": "audiocpp-rvc",
-      "name": "RVC voice conversion (audio.cpp)",
-      "vendor": "RVC Project",
-      "description": "把已有的一段录音（或一首歌）重新念/唱成参考音色的声音。rvc loader 家族，驱动方式是在音色库的「转换音色」面板里选一条克隆音色，不是提示词生成。只发布了 f16 GGUF，所以下载比同门重。",
-      "use_cases": [
-        "vc"
-      ],
-      "family": "rvc",
-      "audiocpp_package_id": "rvc_f16",
-      "audiocpp_target_dir": "RVC-GGUF",
-      "audiocpp_strip_prefix": "RVC-GGUF",
-      "category": "voice",
-      "hf_repo": "HereIsMark/audio.cpp-gguf",
-      "weights_glob": "RVC-GGUF/rvc-f16.gguf",
-      "weights_source": "modelscope",
-      "license": {
-        "name": "MIT License",
-        "commercial": "conditional",
-        "url": "https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI/blob/main/LICENSE",
-        "note": "代码与权重仓库都标 MIT；标成有条件是因为 RVC 打包了第三方组件（ContentVec/HuBERT、RMVPE），它们的上游许可未核实，MIT 的授权不覆盖它们。"
-      },
-      "max_duration_s": 60,
-      "sample_rate": 40000,
-      "channels": 1,
-      "vram_estimate_mb": 3200,
-      "defaults": {
-        "duration_s": 10,
-        "steps": 8,
-        "cfg": 1
-      },
-      "request_options": {},
-      "supports": {
-        "negative_prompt": false,
-        "seed": true,
-        "steps": false,
-        "cfg": false,
-        "voice_reference": true
-      },
-      "max_cfg": null,
-      "task": "vc",
-      "gated": false,
-      "verified": false
-    },
-    {
       "vendor": "audio.cpp conversion",
       "category": "utility",
       "hf_repo": "HereIsMark/audio.cpp-gguf",

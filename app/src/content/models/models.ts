@@ -1494,59 +1494,6 @@ export const MODELS: ModelContent[] = [
     sources: [gh("Plachtaa/seed-vc"), hf("Plachta/Seed-VC"), GGUF_TABLE],
   },
   {
-    slug: "rvc",
-    catalogId: "audiocpp-rvc",
-    name: "RVC voice conversion",
-    vendor: "RVC-Project",
-    category: "voice",
-    tier: "extra",
-    verified: false,
-    capabilities: ["voice-conversion"],
-    metaTitle: "RVC voice conversion, MIT | Audream",
-    metaDescription:
-      "Retrieval-based Voice Conversion through audio.cpp. MIT on both code and weights, with the caveat that RVC bundles third-party components that were not separately checked.",
-    tagline: "MIT on both code and weights. Bundled components not separately checked.",
-    distinctiveness:
-      "The best-known open voice-conversion stack, and one of the few voice entries with the same permissive licence on code and weights. The upstream project states its base model was trained on the openly licensed VCTK set, so the training-data provenance is documented. The caveat: RVC bundles third-party pieces (ContentVec/HuBERT, RMVPE) whose own licences were not separately verified.",
-    spec: {
-      vendor: "RVC-Project",
-      family: "rvc",
-      hfRepo: GGUF_REPO,
-      weightsGlob: ["RVC-GGUF/rvc-f16.gguf"],
-      maxDurationS: 60,
-      sampleRate: 44100,
-      channels: 1,
-      vramEstimateMb: 3200,
-    },
-    license: {
-      ...mit([
-        {
-          label: "RVC LICENSE (MIT)",
-          href: "https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI/blob/main/LICENSE",
-        },
-        hf("lj1995/VoiceConversionWebUI"),
-      ]),
-      commercial: "conditional",
-      summary:
-        "MIT on the code and MIT tagged on the weights repo; no divergence found. It is shown as conditional for one reason: RVC bundles third-party components (ContentVec/HuBERT, RMVPE) whose upstream licences were not verified, and the MIT grant on RVC does not speak for them.",
-      conditions: [
-        "The bundled ContentVec/HuBERT and RMVPE components have their own upstream licences, which were not checked here. Check them before shipping.",
-      ],
-      correction:
-        'The shipped catalog says "Unknown". Both the code and the weights are MIT. The remaining uncertainty is about RVC\'s dependencies, not about RVC.',
-    },
-    downloadSize: null,
-    quirks: [
-      "Voice conversion, not text-to-speech.",
-      "Opt-in and untested here.",
-    ],
-    sources: [
-      gh("RVC-Project/Retrieval-based-Voice-Conversion-WebUI"),
-      hf("lj1995/VoiceConversionWebUI"),
-      GGUF_TABLE,
-    ],
-  },
-  {
     slug: "miocodec-vc",
     catalogId: "audiocpp-miocodec-vc",
     name: "MioCodec voice conversion",

@@ -820,46 +820,6 @@
       "verified": false
     },
     {
-      "id": "audiocpp-rvc",
-      "name": "RVC voice conversion (audio.cpp)",
-      "vendor": "Unverified",
-      "description": "Voice conversion via the rvc loader family — takes an existing recording plus a reference clip of the target voice, and re-says the recording in that voice. Driven from the Voice studio's convert action, not from a text prompt. Only an f16 GGUF is published for this one (no q8_0 yet), so it's a heavier download than its siblings. Untested end-to-end; licence needs confirming against the model card before real use.",
-      "family": "rvc",
-      "audiocpp_package_id": "rvc_f16",
-      "audiocpp_target_dir": "RVC-GGUF",
-      "audiocpp_strip_prefix": "RVC-GGUF",
-      "category": "voice",
-      "hf_repo": "audio-cpp/audio.cpp-gguf",
-      "weights_glob": "RVC-GGUF/rvc-f16.gguf",
-      "license": {
-        "name": "MIT License",
-        "commercial": "conditional",
-        "url": "https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI/blob/main/LICENSE",
-        "note": "MIT on the code and MIT tagged on the weights repo — no divergence found, which is unusual here. It is shown as conditional for one reason only: RVC bundles third-party components (ContentVec/HuBERT, RMVPE) whose upstream licences were not verified, and the MIT grant on RVC does not speak for them."
-      },
-      "max_duration_s": 60.0,
-      "sample_rate": 44100,
-      "channels": 1,
-      "vram_estimate_mb": 3200,
-      "defaults": {
-        "duration_s": 10.0,
-        "steps": 8,
-        "cfg": 1.0
-      },
-      "request_options": {},
-      "supports": {
-        "negative_prompt": false,
-        "seed": true,
-        "steps": false,
-        "cfg": false,
-        "voice_reference": true
-      },
-      "max_cfg": null,
-      "task": "vc",
-      "gated": false,
-      "verified": false
-    },
-    {
       "id": "audiocpp-seed-vc",
       "convert_modes": [
         { "id": "melody", "task": "svc" },

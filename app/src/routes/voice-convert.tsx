@@ -13,10 +13,9 @@
  * memo (the same trick the singing page uses): leaving to listen to something
  * and coming back does not throw the source, the voice or the results away.
  *
- * One honesty note that shapes the model list: RVC ignores `--voice-ref` — two
- * different reference clips converted byte-for-byte identically to its packaged
- * voice — so it cannot be driven by "pick a voice". It is left out of the
- * picker rather than offered and quietly doing something else.
+ * The model list is every conversion engine on this machine that takes a
+ * reference clip, which is the shape this page is built around: pick a source,
+ * pick a voice, run.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -45,13 +44,7 @@ import { WaveSelection, type Selection } from "@/components/wave-selection";
 import { isReady } from "@/components/voice-shared";
 import { useJobStream } from "@/hooks/use-job-stream";
 import { useConvertVoice, useModels, useSound, useSounds, useVoices } from "@/lib/queries";
-import type { Model, ModelParam } from "@/lib/api";
-
-/** Families whose conversion ignores the reference clip. Measured, not
- *  assumed: RVC produced byte-identical output for two very different
- *  reference clips and always used its packaged voice, so a page that lets
- *  you pick a voice cannot drive it honestly. */
-const IGNORES_REFERENCE = new Set(["rvc"]);
+import type { ModelParam } from "@/lib/api";
 
 /** One finished conversion: the library sound it wrote. The stretch it came
  *  from is in that sound's own name, so there is nothing to keep beside it —
@@ -253,14 +246,7 @@ export function VoiceConvertPage() {
   /** Conversion engines that can actually be driven by a chosen voice, and are
    *  on this machine. */
   const vcModels = useMemo(
-    () =>
-      (models.data ?? []).filter(
-        (m) => m.task === "vc" && !IGNORES_REFERENCE.has(m.family) && isReady(m),
-      ),
-    [models.data],
-  );
-  const ignoredModels = useMemo(
-    () => (models.data ?? []).filter((m) => m.task === "vc" && IGNORES_REFERENCE.has(m.family)),
+    () => (models.data ?? []).filter((m) => m.task === "vc" && isReady(m)),
     [models.data],
   );
   /** For the result rows: the model a take ran on, by display name. */
@@ -683,12 +669,6 @@ export function VoiceConvertPage() {
 
         {busy && <Progress value={Math.round((job?.progress ?? 0) * 100)} />}
 
-        {ignoredModels.length > 0 && (
-          <p className="text-muted-foreground text-xs">
-            已忽略：{ignoredModels.map((m: Model) => m.name).join("、")} —— 它只用模型包内自带的音色，
-            不认你选的参考片段，所以不在这里列。
-          </p>
-        )}
       </div>
 
       {/* ------------------------------------------------------- 3. results */}
