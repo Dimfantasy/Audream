@@ -284,6 +284,8 @@ export interface Model {
    *  (e.g. Chatterbox) — pickers must not offer a "Model default" choice for
    *  one of these. */
   requires_voice_reference?: boolean;
+  /** The reference clip must come with its transcript (YingMusic). */
+  reference_text_required?: boolean;
   /** What kind of model this is, for the Generate composer's category tabs.
    *  "sfx"/"music"/"voice" are prompt-driven generation flavours, "utility"
    *  covers non-generative engines like stem separation. */
@@ -638,6 +640,11 @@ export interface ConvertRequest {
   /** What to do with the source's pitch, for a model that offers both: keep
    *  its melody, or move it into the reference voice's range. */
   pitch_mode?: "melody" | "fit" | null;
+  /** New words, for a model that re-sings the melody it was given instead of
+   *  re-voicing the words already in it (YingMusic). */
+  lyrics?: string | null;
+  /** The reference clip's transcript, for families that read one. */
+  reference_text?: string | null;
   /** Knobs the model declares, as `--request-option` values. Only what the
    *  caller changed; the family's own defaults stay in its spec. */
   request_options?: Record<string, string> | null;

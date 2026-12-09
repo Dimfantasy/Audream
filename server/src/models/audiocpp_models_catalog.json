@@ -2927,6 +2927,79 @@
       "verified": false
     },
     {
+      "id": "audiocpp-yingmusic-singer-plus",
+    "reference_text_required": true,
+      "name": "YingMusic-Singer-Plus (audio.cpp)",
+      "vendor": "ASLP-lab",
+      "description": "Rewrites the words of a sung take: an isolated vocal is the melody, new lyrics replace what it sings, and a reference voice (with its transcript) sets the timbre. Driven from the convert action rather than a text prompt, because there is no melody to generate from text. Measured on this machine from locally converted weights: a 12 s vocal re-sung in 3 s of wall time at 44.1 kHz stereo, the melody landing on the same median F0 as the source (0.00 semitone over 760 frames) in both English and Chinese. Only the vocal comes out — the backing has to be separated and mixed separately. Licence: the model is CC BY 4.0, but the bundled Stable Audio codec carries Stability's community licence, which has commercial conditions.",
+      "family": "yingmusic_singer_plus",
+      "task": "vc",
+      "cli_task": "gen",
+      "category": "music",
+      "audiocpp_package_id": "yingmusic_singer_plus_q8_0",
+      "audiocpp_target_dir": "YingMusic-Singer-Plus-GGUF",
+      "audiocpp_strip_prefix": "YingMusic-Singer-Plus-GGUF",
+      "hf_repo": "audio-cpp/audio.cpp-gguf",
+      "weights_glob": "YingMusic-Singer-Plus-GGUF/yingmusic-singer-plus-q8_0.gguf",
+      "variants": [
+        {
+          "id": "q8_0",
+          "label": "Q8",
+          "glob": "YingMusic-Singer-Plus-GGUF/yingmusic-singer-plus-q8_0.gguf",
+          "size_bytes": 1566263648
+        },
+        {
+          "id": "f16",
+          "label": "F16",
+          "glob": "YingMusic-Singer-Plus-GGUF/yingmusic-singer-plus-f16.gguf",
+          "size_bytes": 1868515552
+        },
+        {
+          "id": "f32",
+          "label": "ORIG",
+          "glob": "YingMusic-Singer-Plus-GGUF/yingmusic-singer-plus-f32.gguf",
+          "size_bytes": 2515155296
+        }
+      ],
+      "license": {
+        "name": "CC BY 4.0 (model) + Stability AI Community License (codec)",
+        "commercial": "conditional",
+        "url": "https://huggingface.co/ASLP-lab/YingMusic-Singer-Plus",
+        "note": "The model itself is CC BY 4.0 — attribution required, commercial use allowed. The Stable Audio codec it carries is under Stability AI's community licence, which is free below a revenue threshold and needs their licence above it. The melody and the reference voice you feed it are someone's recording; the output belongs to whoever holds those rights."
+      },
+      "max_duration_s": 190,
+      "sample_rate": 44100,
+      "channels": 2,
+      "vram_estimate_mb": 4500,
+      "defaults": {
+        "duration_s": 10,
+        "steps": 32,
+        "cfg": 3
+      },
+      "request_options": {},
+      "supports": {
+        "negative_prompt": false,
+        "seed": true,
+        "steps": true,
+        "cfg": true,
+        "lyrics": true,
+        "text": true,
+        "voice_reference": true,
+        "voice_design": false,
+        "extend": false,
+        "cover": false,
+        "repaint": false,
+        "streaming": false,
+        "style_control": false,
+        "emotion_control": false,
+        "dialect_control": false,
+        "sampler_control": false
+      },
+      "max_cfg": null,
+      "gated": false,
+      "verified": true
+    },
+    {
     "id": "audiocpp-soulx-singer-svc",
     "name": "SoulX-Singer singing conversion (audio.cpp)",
     "vendor": "Unverified",

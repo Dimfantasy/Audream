@@ -409,6 +409,13 @@ export interface ModelSpec {
    */
   lyrics_required: boolean;
   /**
+   * Families that refuse a request with no `reference_text` (YingMusic: the
+   * reference clip has to come with the words it sings, or the loader cannot
+   * line it up). Only meaningful when `supports.lyrics` is true, and only on
+   * conversion entries — the composer has no reference clip to describe.
+   */
+  reference_text_required: boolean;
+  /**
    * The family's own request-option name for the target length, for a `gen`
    * family that does not accept the generic `duration_seconds` field.
    *
@@ -572,6 +579,7 @@ interface RawEntry {
   /** Shadow a built-in entry without listing this one. See `ModelSpec.hidden`. */
   hidden?: boolean;
   lyrics_required?: boolean;
+  reference_text_required?: boolean;
   duration_option?: string;
   /** Per-family step / guidance option names — see `ModelSpec.steps_option`. */
   steps_option?: string;
@@ -818,6 +826,7 @@ function readUseCases(raw: RawEntry["use_cases"]): string[] {
     requires_voice_reference: entry.requires_voice_reference ?? false,
     hidden: entry.hidden ?? false,
     lyrics_required: entry.lyrics_required ?? false,
+    reference_text_required: entry.reference_text_required ?? false,
     duration_option: entry.duration_option ?? null,
     steps_option: entry.steps_option ?? null,
     cfg_option: entry.cfg_option ?? null,
@@ -1977,6 +1986,7 @@ export class AudioCppModel {
       builtin_voices: [...s.builtin_voices],
       stem_names: s.task === "sep" ? stemsForFamily(s.family) : [],
       requires_voice_reference: s.requires_voice_reference,
+      reference_text_required: s.reference_text_required,
       category: s.category,
       max_duration_s: s.max_duration_s,
       sample_rate: s.sample_rate,
@@ -3601,6 +3611,12 @@ export class AudioCppModel {
       /** Which conversion mode this run is: a mode's `--task`, or the entry's
        *  own `cli_task` when the caller did not pick one. */
       cliTask?: string | null;
+      /** New words, for a family that re-sings a melody it was given rather
+       *  than re-voicing the words already in it (yingmusic_singer_plus).
+       *  Null for the rest, which is what keeps `--text` off their command. */
+      lyrics?: string | null;
+      /** The reference clip's transcript, for families that read one. */
+      referenceText?: string | null;
       progress?: ProgressFn;
     } = {},
   ): Promise<Awaited<ReturnType<typeof readWav>>> {
@@ -3639,6 +3655,8 @@ export class AudioCppModel {
         voice_ref: voiceRefPath,
       };
       if (options.seed !== null && options.seed !== undefined) body["seed"] = options.seed;
+      if (options.lyrics) body["text"] = options.lyrics;
+      if (options.referenceText) body["reference_text"] = options.referenceText;
       if (Object.keys(requestOptions).length) {
         body["options"] = { ...requestOptions };
       }
@@ -3674,6 +3692,10 @@ export class AudioCppModel {
       if (options.seed !== null && options.seed !== undefined) {
         cmd.push("--seed", String(options.seed));
       }
+      // A melody rewrite sings these words instead of the ones in the source;
+      // the transcript lets the family line the reference clip up with it.
+      if (options.lyrics) cmd.push("--text", options.lyrics);
+      if (options.referenceText) cmd.push("--reference-text", options.referenceText);
       for (const [key, value] of Object.entries(requestOptions)) {
         cmd.push("--request-option", `${key}=${value}`);
       }

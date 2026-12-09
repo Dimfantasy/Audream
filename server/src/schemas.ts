@@ -341,6 +341,8 @@ export interface ModelInfo {
    *  (e.g. Chatterbox) — the UI must not offer a "Model default" choice for
    *  one of these, since there is nothing behind it. */
   requires_voice_reference: boolean;
+  /** The reference clip must come with its transcript (YingMusic). */
+  reference_text_required: boolean;
   /** What kind of model this is, for the Generate composer's category tabs.
    *  "sfx"/"music"/"voice" are prompt-driven generation flavours, "utility"
    *  covers non-generative engines like stem separation. */
@@ -1268,6 +1270,13 @@ export const convertRequestSchema = z.object({
    * the catalogue. Absent means the model's own single mode.
    */
   pitch_mode: z.enum(["melody", "fit"]).nullish(),
+  /** What a melody-rewriting model should sing: the source is the melody, this
+   *  is the new text (audio.cpp's yingmusic_singer_plus). Absent for every
+   *  model that only re-voices what the source already says. */
+  lyrics: z.string().max(4000).nullish(),
+  /** The transcript of the reference clip, for families that read it (YingMusic
+   *  uses it to line the reference up with its own text). */
+  reference_text: z.string().max(4000).nullish(),
   /** Per-conversion knobs the model declares (audio.cpp `--request-option`):
    *  `num_inference_steps`, `similarity_guidance_scale`, `semitone_shift` and
    *  so on. Only what the caller changed is sent; the family's own defaults

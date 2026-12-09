@@ -5305,6 +5305,10 @@ export class AudreamService {
       converted = await model.convert(inputPath, refPath, {
         seed: req.seed ?? null,
         cliTask,
+        // What a melody-rewriting model should sing, and the transcript its
+        // reference clip carries. Null for every model that only re-voices.
+        lyrics: req.lyrics ?? null,
+        referenceText: req.reference_text ?? null,
         requestOptions: Object.fromEntries(
           Object.entries(req.request_options ?? {}).map(([k, v]) => [k, String(v)]),
         ),

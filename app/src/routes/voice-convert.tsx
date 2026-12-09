@@ -69,6 +69,10 @@ interface Memo {
    *  both. Remembered like the rest: re-running after looking something up
    *  should not silently transpose the take. */
   pitchMode: ConvertMode;
+  /** What a melody-rewriting model should sing, and the reference clip's own
+   *  words. Empty for every model that only re-voices. */
+  lyrics: string;
+  referenceText: string;
   /** Results of this visit, newest first, each with the stretch it came from. */
   results: Converted[];
 }
@@ -84,6 +88,8 @@ const memo: Memo = {
   options: {},
   range: { start: 0, end: 0 },
   pitchMode: "melody",
+  lyrics: "",
+  referenceText: "",
   results: [],
 };
 
@@ -261,6 +267,8 @@ export function VoiceConvertPage() {
   const [options, setOptions] = useState<Record<string, string>>(memo.options);
   const [range, setRange] = useState<Selection>(memo.range);
   const [pitchMode, setPitchMode] = useState<ConvertMode>(memo.pitchMode);
+  const [lyrics, setLyrics] = useState(memo.lyrics);
+  const [referenceText, setReferenceText] = useState(memo.referenceText);
   const [results, setResults] = useState<Converted[]>(memo.results);
   const [jobId, setJobId] = useState<string | null>(memo.jobId);
   const { job } = useJobStream(jobId);
@@ -276,6 +284,11 @@ export function VoiceConvertPage() {
    *  one for every model that offers both. */
   const pitchModes = model?.convert_modes ?? [];
   const showPitch = pitchModes.length > 1;
+  /** A model that rewrites the words (YingMusic) sings what is typed below
+   *  instead of what the source says. */
+  const needsLyrics = Boolean(model?.supports.lyrics) && !showPitch;
+  /** YingMusic refuses a request without the reference clip's own words. */
+  const needsReferenceText = needsLyrics && Boolean(model?.reference_text_required);
   const pitch: ConvertMode = pitchModes.some((m) => m.id === pitchMode)
     ? pitchMode
     : (pitchModes[0]?.id ?? "melody");
@@ -318,6 +331,8 @@ export function VoiceConvertPage() {
     memo.options = options;
     memo.range = range;
     memo.pitchMode = pitchMode;
+    memo.lyrics = lyrics;
+    memo.referenceText = referenceText;
     memo.results = results;
   }, [sourceId, voiceId, modelId, jobId, options, range, pitchMode, results]);
 
@@ -374,6 +389,8 @@ export function VoiceConvertPage() {
     Boolean(sourceId) &&
     Boolean(voiceId) &&
     Boolean(modelId) &&
+    (!needsLyrics || lyrics.trim().length > 0) &&
+    (!needsReferenceText || referenceText.trim().length > 0) &&
     span >= 0.5 &&
     !overLimit &&
     job?.status !== "running" &&
@@ -397,6 +414,8 @@ export function VoiceConvertPage() {
         source_start_s: whole ? null : range.start,
         source_end_s: whole ? null : range.end,
         pitch_mode: showPitch ? pitch : null,
+        lyrics: needsLyrics ? lyrics.trim() : null,
+        reference_text: needsLyrics ? referenceText.trim() || null : null,
         request_options: Object.keys(cleaned).length ? cleaned : null,
       });
       setJobId(started.job_id);
@@ -589,6 +608,47 @@ export function VoiceConvertPage() {
             </p>
           </div>
         </div>
+
+        {/* A model that rewrites the words sings what is typed here instead of
+            what the source says — the source is still the melody and the voice
+            is still the reference, so nothing else on the page moves. */}
+        {needsLyrics && (
+          <div className="space-y-2">
+            <div className="space-y-1">
+              <Label htmlFor="convert-lyrics">新歌词</Label>
+              <textarea
+                id="convert-lyrics"
+                value={lyrics}
+                onChange={(e) => setLyrics(e.target.value)}
+                rows={4}
+                disabled={busy}
+                placeholder="此刻记忆中的点滴啊|能否再次被珍藏"
+                className="border-input bg-background focus-visible:ring-ring w-full resize-y rounded-md border px-3 py-2 text-sm leading-relaxed focus-visible:ring-1 focus-visible:outline-none disabled:opacity-60"
+              />
+              <p className="text-muted-foreground text-[11px] leading-relaxed">
+                旋律不动，换的是唱的词。用 <code className="font-mono">|</code>{" "}
+                分隔每一句；出来的只有人声，伴奏要另外分轨再混回去。
+              </p>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="convert-ref-text" className="text-muted-foreground text-xs font-normal">
+                参考音色唱的是什么{needsReferenceText ? "（必填）" : "（可选）"}
+              </Label>
+              <Input
+                id="convert-ref-text"
+                value={referenceText}
+                onChange={(e) => setReferenceText(e.target.value)}
+                disabled={busy}
+                placeholder={
+                  needsReferenceText
+                    ? "这个模型必须知道参考片段唱的是什么，否则会拒绝运行"
+                    : "参考片段里的原词，帮助模型对齐"
+                }
+                className="text-sm"
+              />
+            </div>
+          </div>
+        )}
 
         {/* The pitch question, for the models that make it a choice: "keep the
             melody" is what a song wants (a sung phrase converted through

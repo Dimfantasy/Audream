@@ -222,6 +222,10 @@ export interface GenerationModel {
       /** Which conversion mode to run: a mode's `--task` from the model's own
        *  `convert_modes`, or null for its single default mode. */
       cliTask?: string | null;
+      /** New words for a melody-rewriting model; ignored by the rest. */
+      lyrics?: string | null;
+      /** The reference clip's transcript, for families that read one. */
+      referenceText?: string | null;
       progress?: ProgressFn;
     },
   ): Promise<RenderedAudio>;
