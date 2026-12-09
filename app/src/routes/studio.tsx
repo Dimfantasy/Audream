@@ -143,7 +143,6 @@ import {
   useRepaintSound,
   useSeparateSound,
   useSplitSegment,
-  useSounds,
   useStory,
   useTracks,
   useDeleteTrack,
@@ -581,28 +580,10 @@ export function StudioEditor({
   } | null>(null);
   const [repaintOptions, setRepaintOptions] = useState<RepaintOptions>(DEFAULT_REPAINT);
   const [separating, setSeparating] = useState(false);
-  /** The material the 分离 panel can take from the library: music that has not
-   *  already been split. A story built from stems has no song on its timeline,
-   *  and "which song" is the only question that panel asks. */
-  const splitMusicIds = useMemo(
-    () => (models.data ?? []).filter((m) => m.category === "music").map((m) => m.id),
-    [models.data],
-  );
-  const splitLibrary = useSounds(
-    { limit: 60, category: "music", models: splitMusicIds },
-    splitMusicIds.length > 0,
-  );
   /** Separator model ids: what makes a sound a stem, here and on the server. */
   const separatorIds = useMemo(
     () => new Set((models.data ?? []).filter((m) => m.task === "sep").map((m) => m.id)),
     [models.data],
-  );
-  const splitSources = useMemo(
-    () =>
-      (splitLibrary.data?.items ?? [])
-        .filter((s) => !separatorIds.has(s.model))
-        .map((s) => ({ id: s.id, name: s.name, duration_s: s.duration_s })),
-    [splitLibrary.data, separatorIds],
   );
   const exportStory = useExportStory(storyId);
   const exportFilm = useExportStoryVideo(storyId);
@@ -3064,7 +3045,6 @@ export function StudioEditor({
                 body: (
                   <SplitPanel
                     lines={lines}
-                    sounds={splitSources}
                     stemModels={separatorIds}
                     separators={separators(models.data)}
                     busy={separating}
