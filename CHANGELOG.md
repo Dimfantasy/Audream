@@ -6,6 +6,10 @@ to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-09
+
+**A reply to the suggestions.** The plan is to keep finishing the audio-production side and then build text-to-image and text-to-video; nothing else is planned for now. For anything else, search Bilibili first — an open-source tool may already do it.
+
 ### Added
 - **A download can be FLAC.** Settings → General → Output format has a third choice: lossless, and much smaller than the WAV on disk. Measured on a 2:18 take at 192 kHz / 24-bit, 159.1 MB as WAV came out 70.0 MB as FLAC — 44% of the size — and decoding it back gave PCM with the same checksum as the source, sample for sample. MP3 is still there for size (3.3 MB for the same take, lossy). Like MP3, FLAC is written by ffmpeg at download time, so a machine without ffmpeg gets the WAV back and the app says so instead of handing over a file with the wrong extension. The library itself still stores WAV: playback, waveforms and the studio's mix read those bytes directly, which is a separate and much larger change.
 - **The Agents page lost two things it did not need, and its call log no longer grows forever.** The "Want MCP calls in Jaeger, Honeycomb or another OTLP backend?" banner is gone: the collector setting lives on another page, and this one already shows whether anything is being exported, so the box was standing in the middle pointing the way. "Install all skills" is gone with its client picker — all it did was copy the same few files into a client's skills directory, which that client then has to re-read anyway, and next to an agent that already works it read as a missing step; the one-line `audream skills install` is what that button actually did. In the call list, the argument summary is cut at 120 characters (the whole text stays in the hover title and in the expanded row) and a long client name truncates instead of stretching the card past the page. The log keeps five days now, on top of the existing 5000-row cap, and an app left open prunes once an hour rather than only at startup.
@@ -598,7 +602,8 @@ Initial public release, MIT-licensed. Everything below is new.
   `SOUNDBOX_ALLOWED_HOSTS`), and requires JSON or an `X-Soundbox` header on
   mutating API requests.
 
-[Unreleased]: https://github.com/Dimfantasy/Audream/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/Dimfantasy/Audream/compare/v0.7.2...HEAD
+[0.7.2]: https://github.com/Dimfantasy/Audream/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/Dimfantasy/Audream/compare/v0.6.13...v0.7.1
 [0.6.13]: https://github.com/Dimfantasy/Audream/compare/v0.6.12...v0.6.13
 [0.6.12]: https://github.com/Dimfantasy/Audream/compare/v0.6.11...v0.6.12
