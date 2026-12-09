@@ -51,7 +51,10 @@ export function FeedbackCard() {
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState<false | "build" | "send">(false);
 
-  const ready = (models ?? []).filter((m) => m.status === "installed" || m.status === "loaded");
+  /** Models that can run right now. `models` is the whole catalogue, installed
+   *  or not — counting its length as "installed" made every first-run report
+   *  read "0 ready / 23 installed", which looks like a fault and is not one. */
+  const usable = (models ?? []).filter((m) => m.status === "installed" || m.status === "loaded");
   const address = (settings?.feedback_endpoint ?? "").trim();
   const hasEndpoint = address !== "";
 
@@ -72,8 +75,10 @@ export function FeedbackCard() {
         .join(" · ") || "?"}`,
     );
     parts.push(`system: ${navigator.userAgent}`);
-    parts.push(`models: ${ready.length} ready / ${(models ?? []).length} installed`);
-    if (ready.length) parts.push(`  ${ready.map((m) => m.id).join(", ")}`);
+    parts.push(
+      `models: ${usable.length} installed / ${(models ?? []).length} in the catalogue`,
+    );
+    if (usable.length) parts.push(`  ${usable.map((m) => m.id).join(", ")}`);
     if (settings) {
       parts.push(
         `settings: device ${settings.device ?? "auto"} · engine ${settings.audiocpp_mode ?? "?"} · ` +

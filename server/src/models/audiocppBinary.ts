@@ -30,7 +30,7 @@ import { basename, delimiter, dirname, join, sep } from "node:path";
 import { defaultDataDir, desktopInstallRoot, getConfig } from "../config.js";
 import { extractArchive } from "../archive.js";
 import { enginesRoot } from "../engines.js";
-import { DownloadError, downloadToFile } from "../download.js";
+import { DownloadError, downloadToFile, fmtBytes } from "../download.js";
 import {
   acceleratedUrl,
   checkRelease,
@@ -626,12 +626,17 @@ async function download(
     const { sha256 } = await downloadToFile(target, dest, {
       headers: { "User-Agent": "audream" },
       onProgress: (done, total) => {
-        if (progress && total) {
-          progress(
-            Math.min(0.9, done / total),
-            `Downloading audiocpp_cli — ${Math.floor(done / 1024)} KB`,
-          );
-        }
+        // Reported even when the server never said how big the file is: the
+        // job log is throttled to one line per 10% of progress, so a transfer
+        // with an unknown total used to log nothing at all — a gigabyte of
+        // downloads looked like a stalled install.
+        if (!progress) return;
+        progress(
+          total ? Math.min(0.9, done / total) : 0,
+          total
+            ? `Downloading audiocpp_cli — ${fmtBytes(done)} / ${fmtBytes(total)}`
+            : `Downloading audiocpp_cli — ${fmtBytes(done)}`,
+        );
       },
     });
     return sha256;
@@ -752,7 +757,10 @@ export async function install(
   const asset = pickAsset(release, backend);
 
   const destDir = versionDir(resolvedVersion);
-  progress?.(0.0, `Installing audio.cpp ${resolvedVersion} (${asset.name})`);
+  // The first thing this does is download, so the first line has to say so:
+  // "Installing …" at 0% for the minutes a slow link takes reads as a hang,
+  // and was reported as one.
+  progress?.(0.0, `Downloading audio.cpp ${resolvedVersion} (${asset.name})`);
 
   // A CUDA profile package is useless without the shared runtime DLLs, so the
   // two are fetched and unpacked as one unit — a half-installed CUDA build
