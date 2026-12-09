@@ -2396,12 +2396,23 @@ export class Database {
     );
   }
 
-  pruneMcpCalls(keep = 5000): number {
-    const info = this.prep(
+  /**
+   * Forget old calls: anything older than `maxAgeDays`, then anything past the
+   * last `keep` rows.
+   *
+   * Two rules because they answer different questions — the age one is what a
+   * person means by "don't keep last month's probe calls", the count one is the
+   * backstop for a machine an agent hammers. `ts` is an ISO-8601 UTC string, so
+   * comparing it to a cutoff string is the same as comparing times.
+   */
+  pruneMcpCalls(keep = 5000, maxAgeDays = 5): number {
+    const cutoff = new Date(Date.now() - maxAgeDays * 86_400_000).toISOString();
+    const byAge = this.prep("DELETE FROM mcp_calls WHERE ts < ?").run(cutoff);
+    const byCount = this.prep(
       "DELETE FROM mcp_calls WHERE id IN " +
         "(SELECT id FROM mcp_calls ORDER BY ts DESC LIMIT -1 OFFSET ?)",
     ).run(keep);
-    return info.changes;
+    return byAge.changes + byCount.changes;
   }
 
   listMcpCalls(options: ListMcpCallsOptions = {}): McpCall[] {

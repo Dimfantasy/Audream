@@ -43,8 +43,11 @@ export const ACTIVE_WINDOW_MS = 10 * 60 * 1000;
 /** Long argument strings are truncated for display; the log/DB row is not the
  *  place to store a 2000-character prompt four times over. */
 const ARG_MAX = 300;
-/** Retention for the persisted call log. */
+/** Retention for the persisted call log: five days of calls, and 5000 rows as
+ *  the backstop for a machine an agent hammers all day. */
 const KEEP_CALLS = 5000;
+/** How rarely the log is pruned while the app stays open. */
+const PRUNE_EVERY_MS = 3_600_000;
 
 const SERVICE_NAME = "audream";
 
@@ -53,7 +56,7 @@ const SERVICE_NAME = "audream";
 export interface TelemetryDatabase {
   insertMcpCall(call: McpCall): void;
   finishMcpCall(call: McpCall): void;
-  pruneMcpCalls(keep: number): number;
+  pruneMcpCalls(keep?: number, maxAgeDays?: number): number;
 }
 
 function now(): string {
@@ -296,6 +299,8 @@ export class McpTelemetry {
   readonly otel: OtelBridge;
   private readonly subscribers: AsyncQueue<McpCall>[] = [];
   private readonly runningCalls = new Map<string, McpCall>();
+  /** When the log was last pruned; see `pruneIfDue`. */
+  private lastPruneAt = 0;
 
   constructor(db: TelemetryDatabase, config: Config) {
     this.db = db;
@@ -410,7 +415,28 @@ export class McpTelemetry {
         `could not persist MCP call ${call.id}: ${exc instanceof Error ? exc.message : String(exc)}`,
       );
     }
+    if (isNew) this.pruneIfDue();
     this.publish(call);
+  }
+
+  /**
+   * Drop what has aged out, at most once an hour.
+   *
+   * Startup and profile switches prune too, but an app that stays open for a
+   * week would otherwise keep everything from that week — and "calls older than
+   * five days go" is the promise the page makes. Hourly rather than per call:
+   * a chatty agent calls this dozens of times a minute, and the statement is
+   * only worth running when something could have expired.
+   */
+  private pruneIfDue(): void {
+    const now = Date.now();
+    if (now - this.lastPruneAt < PRUNE_EVERY_MS) return;
+    this.lastPruneAt = now;
+    try {
+      this.db.pruneMcpCalls(KEEP_CALLS);
+    } catch {
+      // Best-effort, like the prune at startup: never fail a call over it.
+    }
   }
 
   // ------------------------------------------- calls reported by the bridge

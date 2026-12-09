@@ -16,11 +16,9 @@
 import { useMemo, useState } from "react";
 import {
   ActivityIcon,
-  AlertTriangleIcon,
   BotIcon,
   CheckCircle2Icon,
   CircleSlashIcon,
-  DownloadIcon,
   FileTextIcon,
   Loader2Icon,
   PlugZapIcon,
@@ -30,22 +28,14 @@ import {
 } from "@/lib/icons";
 
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CopyBlock } from "@/components/docs-primitives";
 import { formatRelative } from "@/lib/format";
 import { SearchInput } from "@/components/search-input";
-import { useCan, useInstallSkills, useMcpCalls, useMcpStatus } from "@/lib/queries";
-import type { McpCall, McpClient, SkillInfo, SkillTarget } from "@/lib/api";
+import { useCan, useMcpCalls, useMcpStatus } from "@/lib/queries";
+import type { McpCall, McpClient, SkillInfo } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 /* --------------------------------------------------------------- helpers */
@@ -53,6 +43,10 @@ import { cn } from "@/lib/utils";
 function toolShortName(tool: string): string {
   return tool.replace(/^soundbox\./, "");
 }
+
+/** How much of a call's arguments the one-line row shows. A prompt can be
+ *  paragraphs long, and the row is a list item, not a document. */
+const ARG_SUMMARY_MAX = 120;
 
 const STATUS_ICON: Record<McpCall["status"], React.ReactNode> = {
   ok: <CheckCircle2Icon className="text-ok size-3.5" aria-hidden="true" />,
@@ -117,16 +111,7 @@ function ConnectCard({
 
 /* ---------------------------------------------------------------- skills */
 
-function SkillsCard({
-  skills,
-  targets,
-}: {
-  skills: SkillInfo[];
-  targets: SkillTarget[];
-}) {
-  const [target, setTarget] = useState(() => targets.find((t) => t.exists)?.id ?? targets[0]?.id);
-  const install = useInstallSkills();
-
+function SkillsCard({ skills }: { skills: SkillInfo[] }) {
   return (
     <Card>
       <CardHeader>
@@ -137,9 +122,7 @@ function SkillsCard({
       </CardHeader>
       <CardContent className="space-y-4">
         <p className="text-muted-foreground text-sm leading-relaxed">
-          Audream ships agent skills that teach a connected agent how to use it well — prompting
-          text-to-audio models, checking licences, running a full sound pass over a project. Install
-          them once and any agent that reads skills from this machine picks them up.
+          Audream ships agent skills that teach a connected agent how to use it well.
         </p>
 
         <ul className="space-y-2">
@@ -163,35 +146,14 @@ function SkillsCard({
           )}
         </ul>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Select value={target} onValueChange={setTarget}>
-            <SelectTrigger className="w-44" aria-label="Install target">
-              <SelectValue placeholder="Choose a target" />
-            </SelectTrigger>
-            <SelectContent>
-              {targets.map((t) => (
-                <SelectItem key={t.id} value={t.id} disabled={!t.exists}>
-                  {t.label}
-                  {!t.exists ? " (not found)" : ""}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Button
-            size="sm"
-            disabled={!target || install.isPending}
-            onClick={() => target && install.mutate({ target })}
-          >
-            {install.isPending ? (
-              <Loader2Icon className="animate-spin" />
-            ) : (
-              <DownloadIcon />
-            )}
-            Install all skills
-          </Button>
-        </div>
+        {/* No install button: it wrote copies of these files into a client's
+            skills directory, which the client then has to re-read anyway, and
+            a button that looks like "turn this on" while the agent beside it
+            already works was reading as a missing step. The CLI line is the
+            honest version — one command, for whoever wants the files on disk. */}
         <p className="text-muted-foreground text-xs">
-          Or from a terminal: <code className="font-mono">audream skills install</code>
+          To keep them on disk for an agent that reads skills from this machine:{" "}
+          <code className="font-mono">audream skills install</code>
         </p>
       </CardContent>
     </Card>
@@ -257,13 +219,23 @@ function CallRow({ call }: { call: McpCall }) {
   const argSummary = useMemo(() => {
     const { prompt, sound_id, q, ...rest } = call.args as Record<string, unknown>;
     const text = typeof prompt === "string" ? prompt : typeof q === "string" ? q : sound_id;
-    if (typeof text === "string" && text) return text;
-    const keys = Object.keys(rest);
-    return keys.length ? `${keys[0]}: ${String(rest[keys[0]])}` : "";
+    const summary =
+      typeof text === "string" && text
+        ? text
+        : (() => {
+            const keys = Object.keys(rest);
+            return keys.length ? `${keys[0]}: ${String(rest[keys[0]])}` : "";
+          })();
+    // One line, bounded here as well as in CSS: a prompt can be paragraphs
+    // long, and a row that pushes the card wider than the page is not a list
+    // any more. The whole of it is in the row's title and in the expanded view.
+    return summary.length > ARG_SUMMARY_MAX
+      ? `${summary.slice(0, ARG_SUMMARY_MAX - 1)}…`
+      : summary;
   }, [call.args]);
 
   return (
-    <li className={cn("px-3 py-2", fresh && "sb-feed-in")}>
+    <li className={cn("overflow-hidden px-3 py-2", fresh && "sb-feed-in")}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -276,10 +248,12 @@ function CallRow({ call }: { call: McpCall }) {
         <Badge variant="outline" className="shrink-0 font-mono text-[0.65rem]">
           {toolShortName(call.tool)}
         </Badge>
-        <span className="text-muted-foreground shrink-0 text-xs">
+        <span className="text-muted-foreground max-w-32 shrink-0 truncate text-xs">
           {call.client_name ?? "unknown"}
         </span>
-        <span className="min-w-0 flex-1 truncate text-xs">{argSummary}</span>
+        <span className="min-w-0 flex-1 truncate text-xs" title={argSummary || undefined}>
+          {argSummary}
+        </span>
         {call.sound_ids.length > 0 && (
           <Badge variant="secondary" className="shrink-0 text-[0.65rem]">
             {call.sound_ids.length} sound{call.sound_ids.length === 1 ? "" : "s"}
@@ -455,22 +429,6 @@ export function AgentsPage({ bare = false }: { bare?: boolean } = {}) {
             </Card>
           </div>
 
-          {can.custom_endpoints && status && !status.otel.enabled && !status.otel.error && (
-            <div className="flex items-start gap-2 rounded-lg border px-3 py-2.5 text-sm">
-              <AlertTriangleIcon
-                className="mt-0.5 size-4 shrink-0 text-warn"
-                aria-hidden="true"
-              />
-              <p className="text-muted-foreground">
-                Want MCP calls in Jaeger, Honeycomb or another OTLP backend? Set a collector
-                endpoint in{" "}
-                <a href="#/settings/agents" className="text-foreground underline underline-offset-2">
-                  Settings
-                </a>{" "}
-                — no extra install needed.
-              </p>
-            </div>
-          )}
           {status?.otel.enabled && (
             <div className="flex items-center gap-2 rounded-lg border px-3 py-2.5 text-sm">
               <ActivityIcon className="size-4 shrink-0 text-ok" aria-hidden="true" />
@@ -516,7 +474,7 @@ export function AgentsPage({ bare = false }: { bare?: boolean } = {}) {
                 />
               )}
             </CardHeader>
-            <CardContent className="p-0">
+            <CardContent className="overflow-hidden p-0">
               {callsLoading ? (
                 <div className="space-y-2 p-3">
                   {Array.from({ length: 6 }).map((_, i) => (
@@ -547,7 +505,7 @@ export function AgentsPage({ bare = false }: { bare?: boolean } = {}) {
           {statusLoading ? (
             <Skeleton className="h-64 rounded-xl" />
           ) : status ? (
-            <SkillsCard skills={status.skills} targets={status.skill_targets} />
+            <SkillsCard skills={status.skills} />
           ) : null}
         </TabsContent>
       </Tabs>
