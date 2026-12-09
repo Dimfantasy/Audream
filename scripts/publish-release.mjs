@@ -74,8 +74,18 @@ function changelogNotesZh(v) {
   }
 }
 
-/** The tag the previous release carried: `0.6.5` → `v0.6.4`. */
+/** The tag the previous release carried: the version heading below this one in
+ *  `CHANGELOG.md`, which is the record of what was actually released. Counting
+ *  down from the version breaks the moment a number is skipped — this fork
+ *  went 0.6.13 → 0.7.1, and arithmetic would point at a `v0.7.0` that was
+ *  never tagged. The count only answers for a version the changelog has not
+ *  got yet. */
 function previousTag(v) {
+  const headings = [...read("CHANGELOG.md").matchAll(/^## \[(\d+\.\d+\.\d+)\][^\n]*$/gm)].map(
+    (m) => m[1],
+  );
+  const at = headings.indexOf(v);
+  if (at >= 0 && headings[at + 1]) return `v${headings[at + 1]}`;
   const [major, minor, patch] = v.split(".").map(Number);
   if (patch > 0) return `v${major}.${minor}.${patch - 1}`;
   if (minor > 0) return `v${major}.${minor - 1}.0`;

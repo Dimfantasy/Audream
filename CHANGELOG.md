@@ -6,6 +6,10 @@ to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-09
+
+**A substantial update.**
+
 ### Added
 - **New conversion models, and the panel they run in.** 转换音色 became a page of its own: source on the left, target voice on the right, the model and its knobs in the middle, and every result of the visit underneath — and each result is an ordinary library row (its project button, its download, a delete button in the row itself, renameable), so nothing has to be filed or thrown away somewhere else. The source is a waveform you can drag a selection on, and only that stretch is converted; a long take is several conversions, cut by the server at the ranges the page drew, and each result carries its stretch in its name and its row. The knobs come from what the model declares and only the ones you changed are sent; leaving to listen to something and coming back keeps the source, the voice, the knobs and the results. SoulX-Singer is new — a singing voice conversion model; measured here, 12 seconds of material converted in 4.1 s of wall time and 2:18 in 33 s, with the melody landing within 0.4 semitone. It sits in 设置 → 插件 beside Seed-VC, one row per precision (Q8_0 / F16, downloaded and deleted separately), from the ModelScope mirror — 38 MB/s here against roughly 50 KB/s from the Hugging Face Xet store, with HF as the fallback. Seed-VC also gained a 音高 choice: keep the melody, or move it into the target voice's range — 7.62 semitones apart on the same material, so anything already sung wants the first. RVC is gone from the app: it does not take a reference clip at all, only a community `.pth` voice pack, and those packs are unauthorised clones of real people and characters. **A word on quality: what comes out is serviceable rather than impressive — use your judgement, and give it a reference clip of someone actually singing in tune; a spoken clip as the reference sounds noticeably worse.**
 - **The music builder has an 音频分离 panel.** Splitting a clip was only reachable from its context menu; the gesture people actually make — take a song apart, hear the vocal alone, put the backing under a re-voiced take — starts from the arrangement, so it is a panel now: pick the audio, pick what to keep (人声 + 伴奏 / 只人声 / 每轨分开), pick the separator, run. Two sources, both gestures rather than another list to search: a clip is split in place (same code path as the menu item, and the same undo covers it), and any sound dragged out of the Library pane onto the panel is split onto new lanes at the playhead, with the sound left where it is. Stems are left out of the clip list — they have already been taken apart, and in a story built from stems they were the only thing on offer — and there is deliberately no copy of the library inside the panel, because it is right there and a second list of it would be a second thing to keep in step with what the pane is showing. Music builder only; the script builder has no arrangement to split.
@@ -584,7 +588,8 @@ Initial public release, MIT-licensed. Everything below is new.
   `SOUNDBOX_ALLOWED_HOSTS`), and requires JSON or an `X-Soundbox` header on
   mutating API requests.
 
-[Unreleased]: https://github.com/Dimfantasy/Audream/compare/v0.6.13...HEAD
+[Unreleased]: https://github.com/Dimfantasy/Audream/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/Dimfantasy/Audream/compare/v0.6.13...v0.7.1
 [0.6.13]: https://github.com/Dimfantasy/Audream/compare/v0.6.12...v0.6.13
 [0.6.12]: https://github.com/Dimfantasy/Audream/compare/v0.6.11...v0.6.12
 [0.6.11]: https://github.com/Dimfantasy/Audream/compare/v0.6.10...v0.6.11
