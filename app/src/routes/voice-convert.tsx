@@ -72,9 +72,16 @@ interface Memo {
   options: Record<string, string>;
   /** The stretch of the source being worked on, in seconds. */
   range: Selection;
+  /** Keep the melody or fit the target voice's range, for a model that offers
+   *  both. Remembered like the rest: re-running after looking something up
+   *  should not silently transpose the take. */
+  pitchMode: ConvertMode;
   /** Results of this visit, newest first, each with the stretch it came from. */
   results: Converted[];
 }
+
+/** One conversion mode: what the engine is told to do with the source's pitch. */
+type ConvertMode = "melody" | "fit";
 
 const memo: Memo = {
   sourceId: "",
@@ -83,6 +90,7 @@ const memo: Memo = {
   jobId: null,
   options: {},
   range: { start: 0, end: 0 },
+  pitchMode: "melody",
   results: [],
 };
 
@@ -266,6 +274,7 @@ export function VoiceConvertPage() {
   const [modelId, setModelId] = useState(memo.modelId);
   const [options, setOptions] = useState<Record<string, string>>(memo.options);
   const [range, setRange] = useState<Selection>(memo.range);
+  const [pitchMode, setPitchMode] = useState<ConvertMode>(memo.pitchMode);
   const [results, setResults] = useState<Converted[]>(memo.results);
   const [jobId, setJobId] = useState<string | null>(memo.jobId);
   const { job } = useJobStream(jobId);
@@ -274,6 +283,16 @@ export function VoiceConvertPage() {
   const source = useSound(sourceId || null);
   const voice = voices.data?.find((v) => v.id === voiceId) ?? null;
   const model = vcModels.find((m) => m.id === modelId) ?? null;
+
+  /** The pitch choice, when the selected model has more than one mode. The
+   *  remembered mode may belong to another model, so it is only used when this
+   *  one declares it — falling back to the first, which is the melody-keeping
+   *  one for every model that offers both. */
+  const pitchModes = model?.convert_modes ?? [];
+  const showPitch = pitchModes.length > 1;
+  const pitch: ConvertMode = pitchModes.some((m) => m.id === pitchMode)
+    ? pitchMode
+    : (pitchModes[0]?.id ?? "melody");
 
   // A source arrives (chosen, or handed over by a take's menu): work on the
   // whole of it until the user drags something narrower.
@@ -312,8 +331,9 @@ export function VoiceConvertPage() {
     memo.jobId = jobId;
     memo.options = options;
     memo.range = range;
+    memo.pitchMode = pitchMode;
     memo.results = results;
-  }, [sourceId, voiceId, modelId, jobId, options, range, results]);
+  }, [sourceId, voiceId, modelId, jobId, options, range, pitchMode, results]);
 
   // A finished conversion writes a new library sound.
   useEffect(() => {
@@ -390,6 +410,7 @@ export function VoiceConvertPage() {
         voice_id: voiceId,
         source_start_s: whole ? null : range.start,
         source_end_s: whole ? null : range.end,
+        pitch_mode: showPitch ? pitch : null,
         request_options: Object.keys(cleaned).length ? cleaned : null,
       });
       setJobId(started.job_id);
@@ -582,6 +603,37 @@ export function VoiceConvertPage() {
             </p>
           </div>
         </div>
+
+        {/* The pitch question, for the models that make it a choice: "keep the
+            melody" is what a song wants (a sung phrase converted through
+            Seed-VC's speech route was moved 7.6 semitones), "fit the range" is
+            what a spoken take wants when the target voice sits elsewhere. A
+            model with one mode shows nothing here. */}
+        {showPitch && (
+          <div className="space-y-1.5">
+            <Label>音高</Label>
+            <div className="flex flex-wrap gap-1.5">
+              {pitchModes.map((mode) => (
+                <Button
+                  key={mode.id}
+                  type="button"
+                  size="sm"
+                  variant={mode.id === pitch ? "secondary" : "ghost"}
+                  aria-pressed={mode.id === pitch}
+                  onClick={() => setPitchMode(mode.id)}
+                  disabled={busy}
+                >
+                  {mode.id === "melody" ? "保持旋律" : "贴合音域"}
+                </Button>
+              ))}
+            </div>
+            <p className="text-muted-foreground text-[11px] leading-relaxed">
+              {pitch === "melody"
+                ? "原样的旋律和调性，只换音色——唱好的素材用这个。"
+                : "把音高搬到目标音色的音域里——说话素材、或者目标音色偏高偏低时用这个。"}
+            </p>
+          </div>
+        )}
 
         {overLimit && (
           <p className="text-destructive text-xs">

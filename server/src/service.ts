@@ -5294,10 +5294,17 @@ export class AudreamService {
 
     handle.checkCancelled();
     handle.phase("generating", "Converting voice");
+    // Which conversion mode: the page's choice when the model offers more than
+    // one, otherwise the model's own. Resolved from the spec rather than
+    // passed through as a raw task string, so a page cannot ask for a mode the
+    // model never declared.
+    const cliTask =
+      (info.convert_modes ?? []).find((mode) => mode.id === req.pitch_mode)?.task ?? null;
     let converted;
     try {
       converted = await model.convert(inputPath, refPath, {
         seed: req.seed ?? null,
+        cliTask,
         requestOptions: Object.fromEntries(
           Object.entries(req.request_options ?? {}).map(([k, v]) => [k, String(v)]),
         ),

@@ -262,6 +262,11 @@ export interface Model {
    *
    *  Only "gen" appears in the Generate composer's model picker. */
   task: "gen" | "sep" | "tts" | "vc" | "asr";
+  /** The conversion modes this model offers, when the choice is musical rather
+   *  than technical: `melody` keeps the source's tune, `fit` moves it into the
+   *  reference voice's range. Empty or absent means its one mode, and the
+   *  convert page shows no control at all. */
+  convert_modes?: { id: "melody" | "fit"; task: string }[];
   /** Built-in voice names this model ships (for a "tts" model that has them),
    *  or empty when a reference clip is the only way to pick a voice. */
   voice_ids: string[];
@@ -630,6 +635,9 @@ export interface ConvertRequest {
    *  the engines cap one run at their own duration. */
   source_start_s?: number | null;
   source_end_s?: number | null;
+  /** What to do with the source's pitch, for a model that offers both: keep
+   *  its melody, or move it into the reference voice's range. */
+  pitch_mode?: "melody" | "fit" | null;
   /** Knobs the model declares, as `--request-option` values. Only what the
    *  caller changed; the family's own defaults stay in its spec. */
   request_options?: Record<string, string> | null;

@@ -159,6 +159,10 @@ export interface ModelVariant {
  * model needs a flag no other model needs — prefer a subclass over growing
  * this into a bag of optionals.
  */
+/** What a conversion does with the source's pitch: keep its melody, or move it
+ *  to fit the reference voice's range. See `ModelSpec.convert_modes`. */
+export type ConvertMode = "melody" | "fit";
+
 export interface ModelSpec {
   id: string;
   name: string;
@@ -338,6 +342,18 @@ export interface ModelSpec {
    * supports VoiceCloning and VoiceConversion" before it ever looks at
    * `--voice-ref`. Defaults to `task` when unset. */
   cli_task: string;
+  /**
+   * The other `--task` values a conversion model can be driven through, when
+   * the choice is a *musical* one rather than a technical one.
+   *
+   * Seed-VC is the case that made this necessary: driven as `vc` it converts
+   * speech and re-pitches the take to sit in the reference voice's range, and
+   * driven as `svc` it keeps the source's melody. On the same sung phrase the
+   * first moved the melody 7.6 semitones and the second moved it none — so
+   * "which task" is a question the page has to ask, not one this file can
+   * answer. Empty means the family has exactly one mode, `cli_task`.
+   */
+  convert_modes: { id: ConvertMode; task: string }[];
   /** Built-in voice names this family ships (audio.cpp's `--voice-id`), for
    *  families that have them. Empty means the only way to pick a voice is a
    *  reference clip. */
@@ -548,6 +564,7 @@ interface RawEntry {
   gated?: boolean;
   task?: "gen" | "sep" | "tts" | "vc" | "asr";
   cli_task?: string;
+  convert_modes?: { id?: string; task?: string }[];
   voice_ids?: string[];
   builtin_voice_groups?: { base: string; emotions: string[] }[];
   builtin_voices?: string[];
@@ -641,6 +658,24 @@ function readWeightsMirror(
         ? [...raw.glob]
         : [raw.glob];
   return { source, repo, glob };
+}
+
+/** The entry's conversion modes, normalised: an unknown id or a missing task
+ *  is dropped rather than offered as a switch that sends nothing. More than
+ *  one mode is what makes the page ask which one it is. */
+function readConvertModes(raw: RawEntry["convert_modes"]): { id: ConvertMode; task: string }[] {
+  if (!Array.isArray(raw)) return [];
+  const out: { id: ConvertMode; task: string }[] = [];
+  const seen = new Set<string>();
+  for (const mode of raw) {
+    if (!mode || typeof mode !== "object") continue;
+    const id = mode.id === "melody" || mode.id === "fit" ? mode.id : null;
+    const task = typeof mode.task === "string" ? mode.task.trim() : "";
+    if (id === null || !task || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, task });
+  }
+  return out;
 }
 
 /** The entry's quantisation list, normalised: id + pattern are required, and
@@ -773,6 +808,7 @@ function readUseCases(raw: RawEntry["use_cases"]): string[] {
     gated: entry.gated ?? false,
     task: entry.task ?? "gen",
     cli_task: entry.cli_task ?? entry.task ?? "gen",
+    convert_modes: readConvertModes(entry.convert_modes),
     voice_ids: [...(entry.voice_ids ?? [])],
     builtin_voice_groups: (entry.builtin_voice_groups ?? []).map((g) => ({
       base: g.base,
@@ -1932,6 +1968,7 @@ export class AudioCppModel {
       family: s.family,
       params: paramsFor(s.family),
       task: s.task,
+      convert_modes: s.convert_modes.map((mode) => ({ ...mode })),
       voice_ids: [...s.voice_ids],
       builtin_voice_groups: s.builtin_voice_groups.map((g) => ({
         base: g.base,
@@ -3561,6 +3598,9 @@ export class AudioCppModel {
     options: {
       seed?: number | null;
       requestOptions?: Record<string, string>;
+      /** Which conversion mode this run is: a mode's `--task`, or the entry's
+       *  own `cli_task` when the caller did not pick one. */
+      cliTask?: string | null;
       progress?: ProgressFn;
     } = {},
   ): Promise<Awaited<ReturnType<typeof readWav>>> {
@@ -3572,6 +3612,19 @@ export class AudioCppModel {
     if (!this.loaded) await this.load();
     const weights = this.model!;
     const { progress } = options;
+    // A mode the entry does not declare is refused rather than sent: the
+    // runtime would accept any task string and quietly run something else.
+    const cliTask = options.cliTask ?? this.cliTask;
+    if (
+      options.cliTask &&
+      options.cliTask !== this.spec.cli_task &&
+      !this.spec.convert_modes.some((mode) => mode.task === options.cliTask)
+    ) {
+      throw new ModelError(
+        `${this.spec.name} has no conversion mode '${options.cliTask}'. Known: ` +
+          `${this.spec.convert_modes.map((m) => m.task).join(", ") || this.spec.cli_task}.`,
+      );
+    }
     // The call's own knobs win over the entry's: a page that exposed a slider
     // must not be silently overridden by a value written into the catalogue.
     const requestOptions: Record<string, string> = {
@@ -3581,7 +3634,7 @@ export class AudioCppModel {
 
     {
       const body: Record<string, unknown> = {
-        task: this.cliTask,
+        task: cliTask,
         audio: sourceWavPath,
         voice_ref: voiceRefPath,
       };
@@ -3589,7 +3642,14 @@ export class AudioCppModel {
       if (Object.keys(requestOptions).length) {
         body["options"] = { ...requestOptions };
       }
-      const served = await this.serverRun(body, progress);
+      // A resident session fixes the task when the model is loaded (see
+      // `makeResident`), and the request's `task` is not a way to change it —
+      // measured: `melody` and `fit` came back byte-identical through the
+      // server for the same seed, while the CLI honoured `--task`. So a mode
+      // that is not the one the session was built for goes through the CLI,
+      // which takes the task per process.
+      const served =
+        cliTask === this.cliTask ? await this.serverRun(body, progress) : null;
       if (served?.audio) return decodeAudio(served.audio);
     }
 
@@ -3601,7 +3661,7 @@ export class AudioCppModel {
       const out = join(tmp, "out.wav");
       const cmd = [
         binary,
-        "--task", this.spec.cli_task,
+        "--task", cliTask,
         "--family", this.spec.family,
         "--model", weights,
         "--backend", backend(),

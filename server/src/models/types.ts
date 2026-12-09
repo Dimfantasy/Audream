@@ -219,6 +219,9 @@ export interface GenerationModel {
       seed?: number | null;
       /** Per-call request options, overriding the family's own defaults. */
       requestOptions?: Record<string, string>;
+      /** Which conversion mode to run: a mode's `--task` from the model's own
+       *  `convert_modes`, or null for its single default mode. */
+      cliTask?: string | null;
       progress?: ProgressFn;
     },
   ): Promise<RenderedAudio>;

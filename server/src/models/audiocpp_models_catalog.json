@@ -861,6 +861,10 @@
     },
     {
       "id": "audiocpp-seed-vc",
+      "convert_modes": [
+        { "id": "melody", "task": "svc" },
+        { "id": "fit", "task": "vc" }
+      ],
       "name": "Seed-VC voice conversion (audio.cpp)",
       "vendor": "Unverified",
       "description": "Voice conversion via the seed_vc loader family — takes an existing recording plus a reference clip of the target voice, and re-says the recording in that voice. Driven from the Voice studio's convert action, not from a text prompt. The repo names this build 'SeedVC-MLX' but ships plain .gguf files, so it loads the same as any other family here. Untested end-to-end; licence needs confirming against the model card before real use.",

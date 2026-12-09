@@ -319,6 +319,10 @@ export interface ModelInfo {
    *
    *  Only "gen" appears in the Generate composer's model picker. */
   task: "gen" | "sep" | "tts" | "vc" | "asr";
+  /** The conversion modes this model offers, when the choice is musical rather
+   *  than technical (`melody` keeps the source's tune, `fit` moves it into the
+   *  reference voice's range). Empty means its one mode. */
+  convert_modes?: { id: "melody" | "fit"; task: string }[];
   /** Built-in voice names this model ships (audio.cpp's `--voice-id`), or
    *  empty when the only way to pick a voice is a reference clip. */
   voice_ids: string[];
@@ -1254,6 +1258,16 @@ export const convertRequestSchema = z.object({
    *  duration (Seed-VC 60 s). */
   source_start_s: z.number().min(0).nullish(),
   source_end_s: z.number().min(0).nullish(),
+  /**
+   * What to do with the source's pitch, for a model that offers both.
+   *
+   * "melody" keeps the source's melody (audio.cpp's `svc` route), "fit" moves
+   * it into the reference voice's range (`vc`). Measured on one sung phrase
+   * through Seed-VC: "fit" moved it 7.6 semitones, "melody" none at all — so
+   * this is a musical choice, not a technical one, and it cannot be made in
+   * the catalogue. Absent means the model's own single mode.
+   */
+  pitch_mode: z.enum(["melody", "fit"]).nullish(),
   /** Per-conversion knobs the model declares (audio.cpp `--request-option`):
    *  `num_inference_steps`, `similarity_guidance_scale`, `semitone_shift` and
    *  so on. Only what the caller changed is sent; the family's own defaults
