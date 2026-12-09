@@ -216,6 +216,13 @@ function ResultRow({
         track
         sound={sound}
         modelName={modelNames.get(sound.model)}
+        // The prompt on a converted take is the source's, inherited at
+        // conversion time — not something this page asked for, so copying it
+        // is a button about someone else's sentence. Deleting, on the other
+        // hand, is what a list of results is constantly used for, so it sits
+        // in the row rather than behind the menu.
+        showCopyPrompt={false}
+        inlineDelete
         onDeleted={onDeleted}
       />
     </li>

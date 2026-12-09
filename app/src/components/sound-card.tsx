@@ -106,6 +106,14 @@ interface SoundCardProps {
    *  id (the conversion page keeps the results of a visit) has to drop the id
    *  as well, or it goes on asking for a sound that no longer exists. */
   onDeleted?: (id: string) => void;
+  /** Whether the rail offers "copy prompt". Off where the prompt is not this
+   *  row's own — a converted take carries its source's prompt, which the page
+   *  it is listed on never asked for. */
+  showCopyPrompt?: boolean;
+  /** Put delete in the rail as its own button instead of behind the kebab.
+   *  For a list whose whole point is the takes in it — one click to throw a
+   *  result away beats opening a menu to find it. */
+  inlineDelete?: boolean;
   /** Multi-select, as the Library's batch mode uses it: the row then shows a
    *  checkbox, and a click on the row selects instead of playing. Only the
    *  `track` layout draws the checkbox — that is the one a list of many uses. */
@@ -128,6 +136,8 @@ export function SoundCard({
   track,
   onEdit,
   onDeleted,
+  showCopyPrompt = true,
+  inlineDelete,
   selectable,
   selected,
   onSelect,
@@ -405,27 +415,35 @@ export function SoundCard({
       </Tooltip>
     ) : null;
 
+  /** Whether this row draws the copy-prompt button — see `showCopyPrompt`. */
+  const copyPromptButton = showCopyPrompt && Boolean(sound.prompt);
+
   /** Move-to-project and the kebab. Shared by every layout so the track
    *  row cannot drift from the card on what a sound can do. */
   const actions = (
     <>
           {/* The prompt, copied where you are. Every layout gets this one:
               the recipe line already shows the model and the settings, and
-              the prompt is the part you take somewhere else. */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Copy prompt"
-                disabled={!sound.prompt}
-                onClick={copyPrompt}
-              >
-                {copiedPrompt ? <CheckIcon /> : <ClipboardCopyIcon />}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>{copiedPrompt ? "Copied" : "Copy prompt"}</TooltipContent>
-          </Tooltip>
+              the prompt is the part you take somewhere else — unless the row
+              is showing a take whose prompt belongs to something else (a
+              converted take inherits its source's), where it is a button that
+              copies a sentence this page never asked for. */}
+          {copyPromptButton && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Copy prompt"
+                  disabled={!sound.prompt}
+                  onClick={copyPrompt}
+                >
+                  {copiedPrompt ? <CheckIcon /> : <ClipboardCopyIcon />}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{copiedPrompt ? "Copied" : "Copy prompt"}</TooltipContent>
+            </Tooltip>
+          )}
           {/* Removing a sound from the project you are looking at: it leaves
               this shelf and stays in the Library. Its own icon rather than an
               item in the project menu, because inside a project this is the
@@ -467,6 +485,26 @@ export function SoundCard({
             <TooltipContent>Download</TooltipContent>
           </Tooltip>
           {download.dialog}
+
+          {/* Delete as its own button, where the list is the takes and getting
+              rid of one should cost one click rather than two. It still asks
+              first — the file leaves the disk. */}
+          {inlineDelete && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Delete ${sound.name}`}
+                  className="text-muted-foreground hover:text-destructive"
+                  onClick={() => setConfirmOpen(true)}
+                >
+                  <Trash2Icon />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Delete</TooltipContent>
+            </Tooltip>
+          )}
 
           {/* Everything less frequent — open, favourite, studio, split,
               delete — folds behind one kebab instead of five more icons
@@ -548,10 +586,12 @@ export function SoundCard({
                   Split into stems…
                 </DropdownMenuItem>
               )}
-              <DropdownMenuItem variant="destructive" onClick={() => setConfirmOpen(true)}>
-                <Trash2Icon />
-                Delete
-              </DropdownMenuItem>
+              {!inlineDelete && (
+                <DropdownMenuItem variant="destructive" onClick={() => setConfirmOpen(true)}>
+                  <Trash2Icon />
+                  Delete
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
     </>
