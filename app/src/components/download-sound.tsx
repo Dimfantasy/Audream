@@ -35,7 +35,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { Sound } from "@/lib/api";
-import { downloadSound } from "@/lib/format";
+import { downloadSound, type DownloadFormat } from "@/lib/format";
 
 /** Delivery rates a download can be written at, besides its own. */
 const RATES = [44100, 48000, 88200, 96000, 192000];
@@ -45,8 +45,8 @@ export function useSoundDownload({
   format,
 }: {
   sound: Sound | null;
-  /** The user's download preference; mp3 cannot carry a rate. */
-  format?: "wav" | "mp3";
+  /** The user's download preference; a compressed format cannot carry a rate. */
+  format?: DownloadFormat;
 }): { start: () => void; busy: boolean; dialog: ReactNode } {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -59,8 +59,9 @@ export function useSoundDownload({
   // imported file may already be at 192 kHz, and a catalogue track is not a
   // library WAV at all.
   const higher = RATES.filter((hz) => hz > own);
+  const compressed = format === "mp3" || format === "flac";
   const hasChoice =
-    sound !== null && sound.file.startsWith("/files/") && format !== "mp3" && higher.length > 0;
+    sound !== null && sound.file.startsWith("/files/") && !compressed && higher.length > 0;
 
   const run = async (target?: number) => {
     if (!sound) return;
@@ -71,8 +72,11 @@ export function useSoundDownload({
       const delivered = await downloadSound(sound.file, sound.name, format, target, {
         signal: controller.signal,
       });
-      if (format === "mp3" && delivered === "wav") {
-        toast.info("Downloaded as WAV — mp3 needs ffmpeg on the server", {
+      if (compressed && delivered === "wav") {
+        // ffmpeg is not bundled, so the server hands back the WAV it has and
+        // says so in a header. Naming the format the person asked for is the
+        // only way they can tell that apart from the setting not working.
+        toast.info(`Downloaded as WAV — ${format} needs ffmpeg on the server`, {
           description: "Install ffmpeg and it'll transcode automatically next time.",
         });
       }

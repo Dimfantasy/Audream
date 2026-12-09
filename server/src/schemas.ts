@@ -1969,7 +1969,7 @@ export const feedbackRequestSchema = z.object({
 });
 export type FeedbackRequest = z.infer<typeof feedbackRequestSchema>;
 
-export const settingsPatchSchema = z.object({  output_format: z.enum(["wav", "mp3"]).nullish(),
+export const settingsPatchSchema = z.object({  output_format: z.enum(["wav", "mp3", "flac"]).nullish(),
   normalize_lufs: z.number().nullish(),
   trim_silence: z.boolean().nullish(),
   auto_unload_minutes: z.number().int().min(0).max(600).nullish(),

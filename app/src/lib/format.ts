@@ -133,14 +133,18 @@ export function shortGpuName(name: string | null | undefined): string {
  * song instead of its UUID: a download's name comes from this URL whenever
  * anything opens it directly (the studio's link, a right-click → Save as).
  */
+/** What a download can be delivered as. `wav` is the file on disk; the other
+ *  two are written at download time (see the server's file route). */
+export type DownloadFormat = "wav" | "mp3" | "flac";
+
 export function soundFileUrl(
   file: string,
-  format: "wav" | "mp3" | undefined,
+  format: DownloadFormat | undefined,
   name?: string | null,
   sampleRate?: number,
 ): string {
   const params = new URLSearchParams();
-  if (format === "mp3") params.set("format", "mp3");
+  if (format && format !== "wav") params.set("format", format);
   if (name?.trim()) params.set("name", name.trim());
   // A delivery rate is a download's own choice (see the sound's download
   // dialog): the server writes the same take again at that rate.
@@ -151,13 +155,13 @@ export function soundFileUrl(
 
 export function soundDownloadName(
   name: string,
-  format: "wav" | "mp3" | undefined,
+  format: DownloadFormat | undefined,
   sampleRate?: number,
 ): string {
   // The rate rides in the name so two downloads of one take stay apart on
   // disk: "Song.wav" and "Song (96 kHz).wav".
   const rate = sampleRate ? ` (${sampleRate / 1000} kHz)` : "";
-  return `${name}${rate}.${format === "mp3" ? "mp3" : "wav"}`;
+  return `${name}${rate}.${format && format !== "wav" ? format : "wav"}`;
 }
 
 /** The subset of the File System Access API this app uses. Declared by hand
@@ -202,23 +206,25 @@ function savePicker(): SaveFilePicker | null {
  * `sampleRate` asks for the same take written at another rate (44.1–192 kHz).
  * It only makes sense for WAV, so a rate request always delivers one.
  *
- * Returns "mp3" | "wav" — the format actually delivered — so the caller can
- * decide whether it owes the user an explanation.
+ * Returns the format actually delivered — never a rate, and never one this
+ * machine could not encode — so the caller can decide whether it owes the user
+ * an explanation.
  */
 export async function downloadSound(
   file: string,
   name: string,
-  format: "wav" | "mp3" | undefined,
+  format: DownloadFormat | undefined,
   sampleRate?: number,
   opts?: {
     /** Aborts the transfer; the caller catches `AbortError` from `fetch`. */
     signal?: AbortSignal;
   },
-): Promise<"wav" | "mp3"> {
+): Promise<DownloadFormat> {
   const res = await fetch(soundFileUrl(file, format, name, sampleRate), { signal: opts?.signal });
   if (!res.ok) throw new Error(`Download failed (${res.status})`);
   const fellBack = res.headers.get("X-Audream-Format-Fallback") === "wav";
-  const delivered: "wav" | "mp3" = !sampleRate && format === "mp3" && !fellBack ? "mp3" : "wav";
+  const delivered: DownloadFormat =
+    !sampleRate && format && format !== "wav" && !fellBack ? format : "wav";
   await saveBlob(await res.blob(), soundDownloadName(name, delivered, sampleRate));
   return delivered;
 }
@@ -247,6 +253,7 @@ export async function saveBlob(
     const kinds: Record<string, { description: string; accept: Record<string, string[]> }> = {
       wav: { description: "WAV audio", accept: { "audio/wav": [".wav"] } },
       mp3: { description: "MP3 audio", accept: { "audio/mpeg": [".mp3"] } },
+      flac: { description: "FLAC audio", accept: { "audio/flac": [".flac"] } },
       zip: { description: "ZIP archive", accept: { "application/zip": [".zip"] } },
       mid: { description: "MIDI", accept: { "audio/midi": [".mid"] } },
       mp4: { description: "MP4 video", accept: { "video/mp4": [".mp4"] } },

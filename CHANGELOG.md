@@ -6,6 +6,9 @@ to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **A download can be FLAC.** Settings → General → Output format has a third choice: lossless, and much smaller than the WAV on disk. Measured on a 2:18 take at 192 kHz / 24-bit, 159.1 MB as WAV came out 70.0 MB as FLAC — 44% of the size — and decoding it back gave PCM with the same checksum as the source, sample for sample. MP3 is still there for size (3.3 MB for the same take, lossy). Like MP3, FLAC is written by ffmpeg at download time, so a machine without ffmpeg gets the WAV back and the app says so instead of handing over a file with the wrong extension. The library itself still stores WAV: playback, waveforms and the studio's mix read those bytes directly, which is a separate and much larger change.
+
 ## [0.7.1] - 2026-12-09
 
 **A substantial update.**

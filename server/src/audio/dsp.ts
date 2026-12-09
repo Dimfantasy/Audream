@@ -804,12 +804,43 @@ export function processAndWrite(
   };
 }
 
-/** How long one MP3 transcode may run before it is killed. Minutes of WAV
- *  encode in seconds; this is for an ffmpeg that has hung, not a slow one. */
+/** The formats a delivered file can be written in, besides the WAV on disk. */
+export type TranscodeFormat = "mp3" | "flac";
+
+/** How long one transcode may run before it is killed. Minutes of WAV encode
+ *  in seconds; this is for an ffmpeg that has hung, not a slow one. */
 export const TRANSCODE_TIMEOUT_MS = 120_000;
 
 /**
- * Best-effort WAV -> MP3 via ffmpeg. Resolves false if ffmpeg is absent,
+ * ffmpeg's own arguments for writing one of those formats.
+ *
+ * MP3 is lossy at a fixed bitrate. FLAC is lossless and the encoder is told to
+ * spend a little effort on the size (`-compression_level 5`, ffmpeg's default):
+ * a level high enough to matter triples the encode time for a few percent, and
+ * a WAV of a synth stem — already very predictable — compresses well regardless.
+ */
+function transcodeArgs(src: string, tmp: string, format: TranscodeFormat): string[] {
+  if (format === "mp3") {
+    return ["-y", "-loglevel", "error", "-i", src, "-b:a", "192k", "-f", "mp3", tmp];
+  }
+  return [
+    "-y",
+    "-loglevel",
+    "error",
+    "-i",
+    src,
+    "-c:a",
+    "flac",
+    "-compression_level",
+    "5",
+    "-f",
+    "flac",
+    tmp,
+  ];
+}
+
+/**
+ * Best-effort WAV -> MP3 / FLAC via ffmpeg. Resolves false if ffmpeg is absent,
  * fails, or runs past `timeoutMs` (it is killed then).
  *
  * Asynchronous on purpose: this runs inside a GET handler, and a synchronous
@@ -819,10 +850,10 @@ export const TRANSCODE_TIMEOUT_MS = 120_000;
  * half-way never leaves a truncated file at the cache path the route checks
  * first.
  */
-export function transcodeMp3(
+export function transcodeAudio(
   src: string,
   dst: string,
-  bitrate = "192k",
+  format: TranscodeFormat,
   timeoutMs = TRANSCODE_TIMEOUT_MS,
 ): Promise<boolean> {
   mkdirSync(dirname(dst), { recursive: true });
@@ -847,11 +878,10 @@ export function transcodeMp3(
     };
     let proc: ReturnType<typeof spawn>;
     try {
-      proc = spawn(
-        "ffmpeg",
-        ["-y", "-loglevel", "error", "-i", src, "-b:a", bitrate, "-f", "mp3", tmp],
-        { stdio: "ignore", windowsHide: true },
-      );
+      proc = spawn("ffmpeg", transcodeArgs(src, tmp, format), {
+        stdio: "ignore",
+        windowsHide: true,
+      });
     } catch {
       resolve(false);
       return;
@@ -864,6 +894,16 @@ export function transcodeMp3(
     proc.on("error", () => finish(false));
     proc.on("close", (code) => finish(code === 0));
   });
+}
+
+/** WAV -> MP3, for the callers that were written before FLAC existed. */
+export function transcodeMp3(
+  src: string,
+  dst: string,
+  _bitrate = "192k",
+  timeoutMs = TRANSCODE_TIMEOUT_MS,
+): Promise<boolean> {
+  return transcodeAudio(src, dst, "mp3", timeoutMs);
 }
 
 // ------------------------------------------------------------------ FFT

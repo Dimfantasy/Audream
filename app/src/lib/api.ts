@@ -1819,7 +1819,7 @@ export interface Settings {
   data_dir: string;
   hf_token_set: boolean;
   github_token_set: boolean;
-  output_format: "wav" | "mp3";
+  output_format: "wav" | "mp3" | "flac";
   normalize_lufs: number | null;
   trim_silence: boolean;
   auto_unload_minutes: number;
@@ -2010,7 +2010,7 @@ export interface ChangelogEntry {
 
 /** `hf_token` is write-only — the server never echoes it back. */
 export interface SettingsPatch {
-  output_format?: "wav" | "mp3";
+  output_format?: "wav" | "mp3" | "flac";
   normalize_lufs?: number | null;
   trim_silence?: boolean;
   auto_unload_minutes?: number;

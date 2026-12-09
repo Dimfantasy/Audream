@@ -153,8 +153,9 @@ export const SETTINGS: SettingMeta[] = [
     id: "output-format",
     group: "sound",
     label: "File format",
-    description: "WAV keeps full quality; MP3 is transcoded on download.",
-    keywords: ["wav", "mp3", "export", "codec"],
+    description:
+      "WAV keeps full quality; FLAC is lossless at about half the size; MP3 is smaller still and lossy. Both are transcoded on download.",
+    keywords: ["wav", "mp3", "flac", "export", "codec", "lossless"],
   },
   {
     id: "normalize",

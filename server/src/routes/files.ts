@@ -8,7 +8,6 @@ import { basename, join } from "node:path";
 import type { FastifyInstance } from "fastify";
 
 import * as dsp from "../audio/dsp.js";
-import { transcodeMp3 } from "../audio/dsp.js";
 import type { Config } from "../config.js";
 import { FORMAT_FALLBACK_HEADER, HttpError, strQuery } from "./helpers.js";
 
@@ -21,6 +20,11 @@ import { FORMAT_FALLBACK_HEADER, HttpError, strQuery } from "./helpers.js";
  * is a wider container for the same music (see `deliverAtRate`).
  */
 const DELIVERY_RATES: readonly number[] = [44100, 48000, 88200, 96000, 192000];
+
+/** The compressed deliveries: what the file is called and how it is served.
+ *  MP3 for size, FLAC for size without losing anything. */
+const MP3 = { ext: "mp3", mime: "audio/mpeg" } as const;
+const FLAC = { ext: "flac", mime: "audio/flac" } as const;
 
 /** The rate in a WAV's `fmt ` chunk, from the bytes already in hand — no
  *  decode, so asking a 60 MB take for its own rate costs a copy, not a pass
@@ -128,19 +132,20 @@ export function registerFiles(
     }
 
     const format = strQuery((request.query as Record<string, string | undefined>).format);
-    if (format === "mp3") {
+    if (format === "mp3" || format === "flac") {
+      const spec = format === "mp3" ? MP3 : FLAC;
       const stem = filename.replace(/\.[^.]*$/, "");
-      const dst = join(config.paths.cache, `${stem}.mp3`);
-      if (isFile(dst) || (await transcodeMp3(src, dst))) {
-        return send(reply, dst, "audio/mpeg", wanted ? `${wanted}.mp3` : basename(dst));
+      const dst = join(config.paths.cache, `${stem}.${spec.ext}`);
+      if (isFile(dst) || (await dsp.transcodeAudio(src, dst, format))) {
+        return send(reply, dst, spec.mime, wanted ? `${wanted}.${spec.ext}` : basename(dst));
       }
       // ffmpeg missing (or the transcode itself failed) is common enough —
       // Audream doesn't bundle ffmpeg — that erroring here would make "set
-      // output format to mp3" break downloads outright. Falling back to the
-      // WAV is the friendlier outcome, but doing that silently is its own bug:
-      // a user who asked for mp3 and always gets a .wav with no explanation has
-      // no way to tell the fallback from the setting simply not working. This
-      // header lets the UI say which one actually happened.
+      // output format to mp3/flac" break downloads outright. Falling back to
+      // the WAV is the friendlier outcome, but doing that silently is its own
+      // bug: a user who asked for a compressed file and always gets a .wav with
+      // no explanation has no way to tell the fallback from the setting simply
+      // not working. This header lets the UI say which one actually happened.
       reply.header(FORMAT_FALLBACK_HEADER, "wav");
       return send(reply, src, "audio/wav", wanted ? `${wanted}.wav` : filename);
     }
