@@ -41,6 +41,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { WaveformPlayer } from "@/components/waveform-player";
+import { WaveSelection, type Selection } from "@/components/wave-selection";
 import { isReady } from "@/components/voice-shared";
 import { useJobStream } from "@/hooks/use-job-stream";
 import { useConvertVoice, useModels, useSound, useSounds, useVoices } from "@/lib/queries";
@@ -53,6 +54,13 @@ import { cn } from "@/lib/utils";
  *  you pick a voice cannot drive it honestly. */
 const IGNORES_REFERENCE = new Set(["rvc"]);
 
+interface Converted {
+  id: string;
+  /** The stretch this result came from, or null for the whole take. */
+  start: number | null;
+  end: number | null;
+}
+
 interface Memo {
   sourceId: string;
   voiceId: string;
@@ -63,8 +71,10 @@ interface Memo {
   /** Knobs already turned, so a route change does not quietly fall back to the
    *  engine's defaults halfway through a comparison. */
   options: Record<string, string>;
-  /** Sound ids produced in this visit, newest first. */
-  results: string[];
+  /** The stretch of the source being worked on, in seconds. */
+  range: Selection;
+  /** Results of this visit, newest first, each with the stretch it came from. */
+  results: Converted[];
 }
 
 const memo: Memo = {
@@ -73,6 +83,7 @@ const memo: Memo = {
   modelId: "",
   jobId: null,
   options: {},
+  range: { start: 0, end: 0 },
   results: [],
 };
 
@@ -177,8 +188,8 @@ function ParamField({
 }
 
 /** One finished conversion, as a line you can hear. */
-function ResultCard({ soundId }: { soundId: string }) {
-  const { data: sound } = useSound(soundId);
+function ResultCard({ result }: { result: Converted }) {
+  const { data: sound } = useSound(result.id);
   if (!sound) {
     return (
       <p className="text-muted-foreground border-border rounded-lg border border-dashed px-3 py-4 text-xs">
@@ -196,6 +207,9 @@ function ResultCard({ soundId }: { soundId: string }) {
           {sound.name}
         </Link>
         <span className="readout text-muted-foreground shrink-0 text-xs">
+          {result.start !== null && result.end !== null
+            ? `${result.start.toFixed(1)}–${result.end.toFixed(1)}s · `
+            : ""}
           {sound.duration_s.toFixed(1)}s
         </span>
       </div>
@@ -235,14 +249,28 @@ export function VoiceConvertPage() {
   const [voiceId, setVoiceId] = useState(fromVoice ?? memo.voiceId);
   const [modelId, setModelId] = useState(memo.modelId);
   const [options, setOptions] = useState<Record<string, string>>(memo.options);
-  const [results, setResults] = useState<string[]>(memo.results);
+  const [range, setRange] = useState<Selection>(memo.range);
+  const [results, setResults] = useState<Converted[]>(memo.results);
   const [jobId, setJobId] = useState<string | null>(memo.jobId);
   const { job } = useJobStream(jobId);
   const handled = useRef<Set<string>>(new Set());
+  /** The stretch the run in flight is working on, read when it lands. */
+  const runningRange = useRef<Selection | null>(null);
 
   const source = useSound(sourceId || null);
   const voice = voices.data?.find((v) => v.id === voiceId) ?? null;
   const model = vcModels.find((m) => m.id === modelId) ?? null;
+
+  // A source arrives (chosen, or handed over by a take's menu): work on the
+  // whole of it until the user drags something narrower.
+  const sourceRef = useRef<string | null>(null);
+  useEffect(() => {
+    const found = source.data;
+    if (!found || sourceRef.current === found.id) return;
+    sourceRef.current = found.id;
+    runningRange.current = null;
+    setRange({ start: 0, end: found.duration_s });
+  }, [source.data]);
 
   /** Clone voices, singing ones first — a singing voice is what a singing
    *  source wants, and the shelf already says which is which. */
@@ -270,8 +298,9 @@ export function VoiceConvertPage() {
     memo.modelId = modelId;
     memo.jobId = jobId;
     memo.options = options;
+    memo.range = range;
     memo.results = results;
-  }, [sourceId, voiceId, modelId, jobId, options, results]);
+  }, [sourceId, voiceId, modelId, jobId, options, range, results]);
 
   // A finished conversion writes a new library sound.
   useEffect(() => {
@@ -279,7 +308,11 @@ export function VoiceConvertPage() {
     const id = job.result?.sounds?.[0];
     if (!id || handled.current.has(job.id)) return;
     handled.current.add(job.id);
-    setResults((prev) => [id, ...prev.filter((x) => x !== id)]);
+    const at = runningRange.current;
+    setResults((prev) => [
+      { id, start: at ? at.start : null, end: at ? at.end : null },
+      ...prev.filter((x) => x.id !== id),
+    ]);
     void qc.invalidateQueries({ queryKey: ["sounds"] });
     setJobId(null);
   }, [job, qc]);
@@ -299,27 +332,61 @@ export function VoiceConvertPage() {
       .catch(() => setPlayingRef(false));
   };
 
-  const tooLong =
-    Boolean(source.data && model) &&
-    (source.data?.duration_s ?? 0) > (model?.max_duration_s ?? Infinity);
+  // Source preview: the engine gets a stretch, so it is worth being able to
+  // hear what is in it — but this is a plain element, not the shared player,
+  // because it plays a file that is not the thing being edited.
+  const sourceAudio = useRef<HTMLAudioElement>(null);
+  const [playingSource, setPlayingSource] = useState(false);
+  const toggleSource = () => {
+    const el = sourceAudio.current;
+    if (!el) return;
+    if (playingSource) {
+      el.pause();
+      return;
+    }
+    el.currentTime = range.start;
+    void el
+      .play()
+      .then(() => setPlayingSource(true))
+      .catch(() => setPlayingSource(false));
+  };
+
+  const span = Math.max(0, range.end - range.start);
+  const overLimit = Boolean(model) && span > (model?.max_duration_s ?? Infinity);
+  const tooShort = span > 0 && span < 0.5;
 
   const canRun =
-    Boolean(sourceId) && Boolean(voiceId) && Boolean(modelId) && !tooLong && job?.status !== "running" && !convert.isPending;
+    Boolean(sourceId) &&
+    Boolean(voiceId) &&
+    Boolean(modelId) &&
+    span >= 0.5 &&
+    !overLimit &&
+    job?.status !== "running" &&
+    !convert.isPending;
 
   const start = async () => {
     if (!canRun) return;
     const cleaned = Object.fromEntries(
       Object.entries(options).filter(([, v]) => v !== ""),
     );
+    // The whole take is sent as "no range" rather than 0..duration, so the
+    // server path that does no slicing stays the one a full conversion uses.
+    const whole =
+      !source.data ||
+      (range.start <= 0.01 && range.end >= source.data.duration_s - 0.01);
+    runningRange.current = whole ? null : { start: range.start, end: range.end };
     try {
       const started = await convert.mutateAsync({
         model: modelId,
         source_sound_id: sourceId,
         voice_id: voiceId,
+        source_start_s: whole ? null : range.start,
+        source_end_s: whole ? null : range.end,
         request_options: Object.keys(cleaned).length ? cleaned : null,
       });
       setJobId(started.job_id);
     } catch {
+      runningRange.current = null;
       // The mutation toasts its own failure.
     }
   };
@@ -365,9 +432,50 @@ export function VoiceConvertPage() {
             <div className="space-y-2">
               <div className="readout text-muted-foreground flex items-center justify-between text-xs">
                 <span className="truncate">{source.data.model}</span>
-                <span>{source.data.duration_s.toFixed(1)}s</span>
+                <span>
+                  {source.data.duration_s.toFixed(1)}s
+                  {span > 0 && span < source.data.duration_s - 0.05
+                    ? ` · 选区 ${range.start.toFixed(1)}–${range.end.toFixed(1)}s（${span.toFixed(1)}s）`
+                    : ""}
+                </span>
               </div>
-              <WaveformPlayer sound={source.data} compact />
+              <WaveSelection
+                peaks={source.data.peaks ?? null}
+                duration={source.data.duration_s}
+                selection={range}
+                onChange={setRange}
+                empty="这条作品没有波形数据"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 gap-1 px-2 text-xs"
+                  onClick={toggleSource}
+                >
+                  {playingSource ? <SquareIcon className="size-3" /> : <PlayIcon className="size-3" />}
+                  {playingSource ? "停止" : "试听"}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 gap-1 px-2 text-xs"
+                  onClick={() => setRange({ start: 0, end: source.data?.duration_s ?? 0 })}
+                >
+                  全选
+                </Button>
+                <span className="text-muted-foreground text-[11px]">
+                  在波形上拖出要换的那一段；只有这一段会被送去换声。
+                </span>
+              </div>
+              <audio
+                ref={sourceAudio}
+                src={source.data.file}
+                preload="none"
+                onPause={() => setPlayingSource(false)}
+                onEnded={() => setPlayingSource(false)}
+                className="hidden"
+              />
             </div>
           ) : (
             <p className="text-muted-foreground border-border rounded-lg border border-dashed px-3 py-6 text-center text-sm">
@@ -468,11 +576,14 @@ export function VoiceConvertPage() {
           </div>
         </div>
 
-        {tooLong && (
+        {overLimit && (
           <p className="text-destructive text-xs">
-            这条源音频 {source.data?.duration_s.toFixed(0)} 秒，超过这个模型单次的上限{" "}
-            {model?.max_duration_s} 秒。先在作品详情里截一段再换。
+            选区 {span.toFixed(1)} 秒，超过这个模型单次的上限 {model?.max_duration_s} 秒。
+            把选区拉短，或者在波形上分成几段分别换。
           </p>
+        )}
+        {tooShort && (
+          <p className="text-destructive text-xs">选区太短了，至少 0.5 秒。</p>
         )}
 
         {model && model.params.length > 0 && (
@@ -535,8 +646,8 @@ export function VoiceConvertPage() {
           </p>
         ) : (
           <div className={cn("grid gap-3", results.length > 1 && "sm:grid-cols-2")}>
-            {results.map((id) => (
-              <ResultCard key={id} soundId={id} />
+            {results.map((result) => (
+              <ResultCard key={result.id} result={result} />
             ))}
           </div>
         )}

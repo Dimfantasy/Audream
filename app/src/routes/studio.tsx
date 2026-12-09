@@ -57,6 +57,7 @@ import {
   PianoIcon,
   PlayIcon,
   ScrollTextIcon,
+  ScissorsIcon,
   SlidersHorizontalIcon,
   SparklesIcon,
   SquareIcon,
@@ -103,6 +104,7 @@ import { DeviceCards, DeviceLanes } from "@/components/device-rack";
 import { ArtifactStack, type Artifact } from "@/components/artifact-stack";
 import { CanvasZoomControls } from "@/components/canvas-zoom-controls";
 import { PanelCanvas, type CanvasColumn } from "@/components/panel-canvas";
+import { SplitPanel } from "@/components/studio-split-panel";
 import { PopoutPanelFrame, PopoutWindow } from "@/components/popout-window";
 import { openPopoutWindow, type PopOutAt } from "@/lib/popout";
 import { useUiPrefs } from "@/lib/ui-prefs";
@@ -296,6 +298,10 @@ const PANELS: {
   { id: "history", label: "History", key: "i", icon: HistoryIcon },
   { id: "sample", label: "Sample", key: "e", icon: AudioWaveformIcon },
   { id: "devices", label: "Devices", key: "f", icon: SlidersHorizontalIcon },
+  // 音频分离: the music builder's own module for taking a clip apart. Not in
+  // the script builder — a read is one voice, and splitting it is what a
+  // re-voicing pass starts with, which is a music-side job.
+  { id: "split", label: "分离", key: "u", icon: ScissorsIcon, builders: ["music"] },
   // Notes, under the timeline beside the rack: it is a performance surface
   // that produces clips, so it belongs on the side of the studio where the
   // tracks are, not in the column of things that describe them.
@@ -2202,7 +2208,7 @@ export function StudioEditor({
       );
   };
 
-  const separateClip = (segment: StorySegment, stems: StemSelection, separatorId: string): void => {
+  const separateClip = (segment: StorySegment, stems: StemSelection | null, separatorId: string): void => {
     if (!segment.sound_id) return;
     setSeparating(true);
     separateSound.mutateAsync({ modelId: separatorId, sourceSoundId: segment.sound_id, stems }).then(
@@ -2893,6 +2899,30 @@ export function StudioEditor({
                   />
                 ),
                 onClose: () => showPanel("library", false),
+              },
+              // 音频分离 as a panel of its own: the clip menu has had "split
+              // into stems…" for a while, but the gesture people actually make
+              // is "take this song apart and put the backing under a re-voiced
+              // take", which starts from the arrangement rather than from one
+              // clip's context menu. Same code path as the menu item
+              // (`separateClip`), so the lanes land the same way either way.
+              {
+                id: "split",
+                icon: panelIcon("split"),
+                label: "分离",
+                minOpenPx: 268,
+                title: <span className="text-xs font-medium">音频分离</span>,
+                body: (
+                  <SplitPanel
+                    lines={lines}
+                    separators={separators(models.data)}
+                    busy={separating}
+                    onSplit={(segment, stems, separatorId) =>
+                      separateClip(segment, stems, separatorId)
+                    }
+                  />
+                ),
+                onClose: () => showPanel("split", false),
               },
               // The transport is this panel's header, and the panel's body is
               // the clip behind it: the same waveform, stems and provenance

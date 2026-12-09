@@ -625,6 +625,11 @@ export interface ConvertRequest {
   /** Must be a "clone" voice — conversion needs reference audio to match. */
   voice_id: string;
   seed?: number | null;
+  /** Convert only this stretch of the source (seconds). Absent on both ends
+   *  means the whole take; a long take is cut into segments this way, because
+   *  the engines cap one run at their own duration. */
+  source_start_s?: number | null;
+  source_end_s?: number | null;
   /** Knobs the model declares, as `--request-option` values. Only what the
    *  caller changed; the family's own defaults stay in its spec. */
   request_options?: Record<string, string> | null;

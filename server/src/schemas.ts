@@ -1248,6 +1248,12 @@ export const convertRequestSchema = z.object({
    *  match against. */
   voice_id: z.string(),
   seed: z.number().int().min(0).max(2 ** 31 - 1).nullish(),
+  /** Convert only this stretch of the source, in seconds. Absent on both ends
+   *  means the whole take; a long take is cut into segments this way rather
+   *  than converted whole, because the engines cap one run at their own
+   *  duration (Seed-VC 60 s). */
+  source_start_s: z.number().min(0).nullish(),
+  source_end_s: z.number().min(0).nullish(),
   /** Per-conversion knobs the model declares (audio.cpp `--request-option`):
    *  `num_inference_steps`, `similarity_guidance_scale`, `semitone_shift` and
    *  so on. Only what the caller changed is sent; the family's own defaults

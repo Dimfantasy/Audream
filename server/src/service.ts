@@ -5219,12 +5219,34 @@ export class AudreamService {
     let inputPath = sourcePath;
     let tmpDir: string | null = null;
     const { audio: sourceAudio, sampleRate: sourceRate } = dsp.readWav(sourcePath);
-    if (sourceRate !== info.sample_rate) {
+
+    // A segment is cut here, at the source's own rate, so what the engine gets
+    // is exactly the stretch the page drew — resampling first and cutting
+    // second would drift by a few samples at the edges.
+    const startS = req.source_start_s ?? null;
+    const endS = req.source_end_s ?? null;
+    const sliced = startS !== null || endS !== null;
+    let working = sourceAudio;
+    if (sliced) {
+      const from = Math.max(0, Math.round((startS ?? 0) * sourceRate));
+      const to = Math.min(
+        dsp.frameCount(sourceAudio),
+        Math.round((endS ?? source.duration_s) * sourceRate),
+      );
+      if (to - from < sourceRate * 0.5) {
+        throw new ModelError("That stretch is under half a second — pick a longer one.");
+      }
+      working = sourceAudio.map((ch) => ch.slice(from, to));
+    }
+
+    if (sliced || sourceRate !== info.sample_rate) {
       tmpDir = await mkdtemp(join(tmpdir(), "audream-vc-resample-"));
-      inputPath = join(tmpDir, "resampled.wav");
+      inputPath = join(tmpDir, "input.wav");
       dsp.writeWav(
         inputPath,
-        dsp.resampleAudio(sourceAudio, sourceRate, info.sample_rate),
+        sourceRate === info.sample_rate
+          ? working
+          : dsp.resampleAudio(working, sourceRate, info.sample_rate),
         info.sample_rate,
       );
     }
@@ -5275,7 +5297,9 @@ export class AudreamService {
       peaks,
       favorite: false,
       tags: source.tags,
-      name: `${source.name} (${voice?.name ?? "converted"})`,
+      name: sliced
+        ? `${source.name} ${(startS ?? 0).toFixed(1)}–${(endS ?? source.duration_s).toFixed(1)}s (${voice?.name ?? "converted"})`
+        : `${source.name} (${voice?.name ?? "converted"})`,
       size_bytes: sizeBytes,
       session_id: req.session_id ?? source.session_id,
       project_id: req.project_id ?? null,
