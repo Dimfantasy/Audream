@@ -29,7 +29,7 @@ import {
   alignSyllables,
   buildSingMetadata,
   parseAbcNotes,
-  phoneTokens,
+  singTokens,
 } from "./audio/sing.js";
 import {
   captionAudio,
@@ -5257,10 +5257,16 @@ export class AudreamService {
     if (!lyrics) {
       throw new ModelError("这个模型要唱你写的词——先把歌词填上。");
     }
-    const tokens = phoneTokens(lyrics);
-    if (!tokens.length) {
+    const words = await singTokens(lyrics);
+    if (!words.tokens.length) {
       throw new ModelError(
-        "歌词里要有汉字：这个模型的音素是拼音，它不认识的字符会被丢掉。",
+        "歌词要用中文或英文写：这个模型的音素是拼音和 CMU 音标，其它字符没有对应的声音。",
+      );
+    }
+    if (words.unknown.length) {
+      const shown = words.unknown.slice(0, 6).join("、");
+      throw new ModelError(
+        `这些英文词查不到发音：${shown}。换成常见拼写，或者用中文写这一句。`,
       );
     }
 
@@ -5311,14 +5317,19 @@ export class AudreamService {
       }
       handle.checkCancelled();
 
-      const aligned = alignSyllables(tokens, notes);
+      const aligned = alignSyllables(words.tokens, notes);
       const referenceSeconds = this.referenceSeconds(req.voice_id);
+      // The reference clip's own words are a hint, not the song: a word the
+      // dictionary cannot sing is left out instead of failing the run.
+      const referenceWords = await singTokens(req.reference_text ?? "");
       const metadata = buildSingMetadata({
         tokens: aligned.tokens,
         notes: aligned.notes,
         lyrics,
         referenceSeconds,
-        referenceTokens: phoneTokens(req.reference_text ?? ""),
+        referenceTokens: referenceWords.tokens,
+        language: words.language,
+        referenceLanguage: referenceWords.tokens.length ? referenceWords.language : words.language,
       });
       const targetPath = join(tmp, "target.json");
       const referencePath = join(tmp, "reference.json");

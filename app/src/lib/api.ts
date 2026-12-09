@@ -286,6 +286,10 @@ export interface Model {
   requires_voice_reference?: boolean;
   /** The reference clip must come with its transcript (YingMusic). */
   reference_text_required?: boolean;
+  /** Sings from a score this app builds out of the source's melody, rather
+   *  than re-voicing the source's own words (SoulX-Singer): its lyrics are
+   *  turned into phonemes before the model sees them. */
+  sings_from_score?: boolean;
   /** What kind of model this is, for the Generate composer's category tabs.
    *  "sfx"/"music"/"voice" are prompt-driven generation flavours, "utility"
    *  covers non-generative engines like stem separation. */

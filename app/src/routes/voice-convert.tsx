@@ -643,6 +643,17 @@ export function VoiceConvertPage() {
                 旋律不动，换的是唱的词。用 <code className="font-mono">|</code>{" "}
                 分隔每一句；出来的只有人声，伴奏要另外分轨再混回去。
               </p>
+              {/* Which languages these words may be in. Said here rather than in
+                  the model's description because it is the box being typed in:
+                  the words are turned into phonemes before they are sung. */}
+              <p className="text-muted-foreground text-[11px] leading-relaxed">
+                歌词可以写中文，也可以写英文，一句里混着写也行。
+              </p>
+              {model?.sings_from_score && (
+                <p className="text-muted-foreground text-[11px] leading-relaxed">
+                  粤语暂不支持。
+                </p>
+              )}
             </div>
             {/* Named for what it is: the words in the *target* voice's own
                 reference clip. Both lyric models take it — YingMusic refuses to

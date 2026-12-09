@@ -5,8 +5,15 @@
  * metadata format, one JSON array of segments whose `phoneme`, `duration`,
  * `note_pitch` and `note_type` arrays line up token for token, with segment
  * times in milliseconds and durations in seconds. What makes that reachable
- * here is the phoneme vocabulary: every Chinese token is `<pinyin><tone>`
- * (`zh_ci3`, `zh_ke4`, `zh_a5`), so a pinyin library is the whole front end.
+ * here is the phoneme vocabulary, which is the model's own `phone_set.json`
+ * (2820 tokens): every Chinese token is `<pinyin><tone>` (`zh_ci3`, `zh_ke4`,
+ * `zh_a5`) and every English one is `<ARPAbet><stress>` (`en_HH`, `en_AH0`,
+ * `en_OW1`) — the CMU set, 25 consonants and 15 vowels in three stresses. So a
+ * pinyin library plus a pronouncing dictionary is the whole front end.
+ *
+ * Cantonese has its own third of the vocabulary (`yue_<Jyutping>`, 1529
+ * tokens) and the model was trained on it, but there is no Jyutping dictionary
+ * here yet, so nothing emits those tokens.
  *
  * Two inputs come out of what this app already has: the melody is read off a
  * score (SheetSage2, the same transcription the score panel uses), and the
@@ -176,19 +183,160 @@ export function parseAbcNotes(abc: string, voice?: string): SingNote[] {
   return notes;
 }
 
-/** One `zh_<pinyin><tone>` token per Chinese character; other characters go. */
-export function phoneTokens(lyrics: string): string[] {
-  const out: string[] = [];
-  for (const ch of lyrics) {
-    if (!/[\u4e00-\u9fff]/.test(ch)) continue;
-    const [syllable] = pinyin(ch, { type: "array", toneType: "num", nonZh: "removed" });
-    if (!syllable) continue;
-    // The vocabulary spells the neutral tone 5; pinyin-pro writes it 0.
-    const token = syllable.replace(/0$/, "5").toLowerCase();
-    out.push(`zh_${token}`);
-  }
-  return out;
+/** The languages the phone set can sing, spelled as the metadata spells them.
+ *  Cantonese exists in the vocabulary but no dictionary here produces its
+ *  tokens, so it is not one of these yet. */
+export type SingLanguage = "Chinese" | "English";
+
+export interface SingTokens {
+  /** One token per note. Chinese is a syllable per character (`zh_ci3`);
+   *  English is one token per sound (`en_HH`, `en_AH0`), because that is what
+   *  the phone set carries — 70 tokens for 25 consonants and 15 vowels in
+   *  three stresses. */
+  tokens: string[];
+  /** The hint the segment carries. A mixed line reports whichever it has more
+   *  of; the tokens themselves say which language each sound is. */
+  language: SingLanguage;
+  /** English words no pronunciation is known for. The caller names them
+   *  instead of singing a line with holes in it. */
+  unknown: string[];
 }
+
+const CJK = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+const LATIN = /[A-Za-z]/;
+const DIGIT = /[0-9]/;
+
+/** A digit sung as its English name — how a year or a number is said aloud. */
+const DIGIT_WORDS = [
+  "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+];
+
+/** Sounds after which a plural is `/ɪz/` (the "-es" that is a syllable). */
+const SIBILANT = new Set(["S", "Z", "SH", "ZH", "CH", "JH"]);
+/** Sounds after which a plural or a past tense is voiceless: `cats`, `walked`. */
+const VOICELESS = new Set(["P", "T", "K", "F", "TH", "S", "SH", "CH", "HH"]);
+
+/** The CMU dictionary, loaded once and only when English is actually sung. */
+let cmuCache: Record<string, string> | null = null;
+
+async function cmu(): Promise<Record<string, string>> {
+  if (cmuCache) return cmuCache;
+  const { dictionary } = await import("cmu-pronouncing-dictionary");
+  cmuCache = dictionary as Record<string, string>;
+  return cmuCache;
+}
+
+/** What an ending adds to a base pronunciation, when the inflected word is not
+ *  in the dictionary itself (`soulxing` never is; `walked` is). */
+function withSuffix(phones: string[], suffix: string): string[] | null {
+  const bare = (phones.at(-1) ?? "").replace(/\d$/, "");
+  switch (suffix) {
+    case "'s":
+    case "s":
+    case "es":
+      return [...phones, SIBILANT.has(bare) ? "IH0" : VOICELESS.has(bare) ? "S" : "Z"];
+    case "ed":
+      if (bare === "T" || bare === "D") return [...phones, "IH0", "D"];
+      return [...phones, VOICELESS.has(bare) ? "T" : "D"];
+    case "ing":
+      return [...phones, "IH0", "NG"];
+    case "ly":
+      return [...phones, "L", "IY0"];
+    case "er":
+      return [...phones, "ER0"];
+    case "est":
+      return [...phones, "IH0", "S", "T"];
+    default:
+      return null;
+  }
+}
+
+/** ARPAbet for one English word, or null when it cannot be worked out. */
+async function englishPhones(word: string): Promise<string[] | null> {
+  const dict = await cmu();
+  const key = word
+    .toLowerCase()
+    .replace(/\u2019/g, "'")
+    .replace(/^[-']+|[-']+$/g, "");
+  if (!key) return null;
+  const split = (text: string | undefined): string[] | null =>
+    text ? text.split(/\s+/).filter(Boolean) : null;
+  const direct = split(dict[key]) ?? split(dict[key.replace(/'/g, "")]);
+  if (direct) return direct;
+  // Longest ending first: "es" before "s", "est" before "er".
+  for (const suffix of ["'s", "est", "ing", "es", "ed", "ly", "er", "s"]) {
+    if (!key.endsWith(suffix)) continue;
+    const base = key.slice(0, -suffix.length);
+    if (base.length < 2) continue;
+    const basePhones = split(dict[base]) ?? split(dict[base.replace(/'/g, "")]);
+    if (!basePhones) continue;
+    const extended = withSuffix(basePhones, suffix);
+    if (extended) return extended;
+  }
+  return null;
+}
+
+/**
+ * The lyric as one token per note, in either language the phone set can sing.
+ *
+ * Chinese characters go through pinyin (the vocabulary spells the neutral tone
+ * 5, pinyin-pro writes it 0); English words go through the CMU dictionary. A
+ * line may mix the two — the tokens are unambiguous, and only the segment's
+ * language hint has to pick one, so it takes whichever there is more of.
+ *
+ * Punctuation, `|` and anything else that is neither is skipped: what the
+ * model gets is sounds, not characters.
+ */
+export async function singTokens(lyrics: string): Promise<SingTokens> {
+  const tokens: string[] = [];
+  const unknown: string[] = [];
+  let chinese = 0;
+  let english = 0;
+  const chars = [...lyrics];
+  let i = 0;
+  while (i < chars.length) {
+    const ch = chars[i]!;
+    if (CJK.test(ch)) {
+      const [syllable] = pinyin(ch, { type: "array", toneType: "num", nonZh: "removed" });
+      if (syllable) {
+        tokens.push(`zh_${syllable.replace(/0$/, "5").toLowerCase()}`);
+        chinese += 1;
+      }
+      i += 1;
+      continue;
+    }
+    if (LATIN.test(ch)) {
+      // A hyphen or an apostrophe is part of the word only when the dictionary
+      // knows the whole of it; splitting at the hyphen finds "sun" and "set".
+      let j = i + 1;
+      while (j < chars.length && /[A-Za-z'\u2019]/.test(chars[j]!)) j += 1;
+      const word = chars.slice(i, j).join("");
+      i = j;
+      const phones = await englishPhones(word);
+      if (!phones) {
+        unknown.push(word);
+        continue;
+      }
+      for (const phone of phones) tokens.push(`en_${phone}`);
+      english += phones.length;
+      continue;
+    }
+    if (DIGIT.test(ch)) {
+      let j = i;
+      while (j < chars.length && DIGIT.test(chars[j]!)) j += 1;
+      for (const digit of chars.slice(i, j)) {
+        const phones = (await englishPhones(DIGIT_WORDS[Number(digit)]!)) ?? [];
+        for (const phone of phones) tokens.push(`en_${phone}`);
+        english += phones.length;
+      }
+      i = j;
+      continue;
+    }
+    i += 1;
+  }
+  return { tokens, language: english > chinese ? "English" : "Chinese", unknown };
+}
+
 
 /**
  * One syllable per note.
@@ -259,7 +407,7 @@ function segment(input: SingSegmentInput, startS: number, language = "Chinese"):
  * `control=score` means the runtime reads `note_pitch` and does not need an F0
  * contour, so neither file carries one — the contour is the thing the upstream
  * preprocessor spends a pitch tracker on, and leaving it out is what keeps this
- * front end to a pinyin table.
+ * front end to a dictionary.
  */
 export function buildSingMetadata(input: {
   tokens: string[];
@@ -271,8 +419,13 @@ export function buildSingMetadata(input: {
    *  them the reference segment reuses the target's tokens — an approximation,
    *  since the runtime has no way to hear them for itself. */
   referenceTokens?: string[];
+  /** The language hint the target segment carries. */
+  language?: SingLanguage;
+  /** The hint the reference segment carries; defaults to the target's, which
+   *  is right when the reference reuses its tokens. */
+  referenceLanguage?: SingLanguage;
 }): { target: string; reference: string } {
-  const target = `[${segment(input, 0)}]`;
+  const target = `[${segment(input, 0, input.language ?? "Chinese")}]`;
   const melodySeconds = input.notes.reduce((a, n) => a + n.durS, 0);
   // The runtime refuses a reference whose score outlasts its audio ("shorter
   // than its score"), and a segment also carries 0.1 s of padding, so the
@@ -288,6 +441,10 @@ export function buildSingMetadata(input: {
       : input.tokens,
     lyrics: input.referenceTokens?.length ? input.referenceTokens.join(" ") : input.lyrics,
   };
-  const reference = `[${segment(stretched, 0)}]`;
+  const reference = `[${segment(
+    stretched,
+    0,
+    input.referenceLanguage ?? input.language ?? "Chinese",
+  )}]`;
   return { target, reference };
 }
