@@ -4133,6 +4133,9 @@ export class AudreamService {
         name: `${source.name} (${stemName})`,
         size_bytes: sizeBytes,
         session_id: source.session_id,
+        // Filed where the song is filed: splitting a take is not a reason for
+        // its pieces to leave the project it was being arranged in.
+        project_id: source.project_id ?? null,
         source: source.source,
         client: source.client,
         parent_id: source.id,
@@ -5340,7 +5343,10 @@ export class AudreamService {
         : `${source.name} (${voice?.name ?? "converted"})`,
       size_bytes: sizeBytes,
       session_id: req.session_id ?? source.session_id,
-      project_id: req.project_id ?? null,
+      // The page may say where the result goes; failing that, it stays with
+      // the take it was converted from rather than dropping out of the
+      // project it was filed under.
+      project_id: req.project_id ?? source.project_id ?? null,
       source: origin?.source ?? source.source,
       client: originLabel(origin) ?? source.client,
       parent_id: source.id,

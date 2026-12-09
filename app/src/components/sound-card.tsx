@@ -17,11 +17,8 @@ import {
   MoreHorizontalIcon,
   PencilIcon,
   PlayIcon,
-  ScrollTextIcon,
-  SendIcon,
   RotateCcwIcon,
   ScissorsIcon,
-  SlidersHorizontalIcon,
   StarIcon,
   Trash2Icon,
   UserRoundIcon,
@@ -46,10 +43,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { SoundProjectPicker } from "@/components/sound-project-picker";
@@ -68,13 +61,11 @@ import {
 } from "@/lib/format";
 
 import {
-  useStories,
   useDeleteSound,
   useModels,
   useProjects,
   useRevealSound,
   useSeparateSound,
-  useStoryFromSound,
   useSettings,
   useUpdateSound,
   useCan,
@@ -155,45 +146,24 @@ export function SoundCard({
   const { data: projects } = useProjects();
   const { data: models } = useModels();
   const separate = useSeparateSound();
-  const openInStudio = useStoryFromSound();
-  const { data: stories } = useStories(20);
   /** Which shelf this take lives on — its own stated category for an import,
    *  otherwise the category of the model that made it. It decides where "make a
    *  voice from this" goes: a song is cut up on the singing page, a read is
    *  cloned on the speech page, and an effect has no voice to make at all. */
   const shelf =
     sound.category ?? models?.find((m) => m.id === sound.model)?.category ?? null;
-  /** Drop this sound onto a story's timeline, after whatever is already
-   *  there, and say where it went. */
-  const addToStory = (storyId: string, title: string) => {
-    api
-      .createSegment(storyId, { sound_id: sound.id, text: "" })
-      .then(() => {
-        void qc.invalidateQueries({ queryKey: ["stories"] });
-        void qc.invalidateQueries({ queryKey: ["story", storyId] });
-        const story = stories?.find((st) => st.id === storyId);
-        toast.success(`Added to “${title}”`, {
-          action: story
-            ? { label: "Open", onClick: () => navigate(`/studio/${story.builder}/${storyId}`) }
-            : undefined,
-        });
-      })
-      .catch((exc: unknown) => {
-        toast.error(exc instanceof Error ? exc.message : `Could not add it to “${title}”`);
-      });
-  };
   const playSound = usePlayerStore((s) => s.play);
   const setNowPlaying = usePlayerStore((s) => s.setSound);
   const playing = usePlayerStore((s) => s.sound?.id === sound.id);
   const openDetails = useDetailStore((s) => s.open);
   /** What a row click does to an already-open panel: follows the click. */
   const followDetails = useDetailStore((s) => s.follow);
-  const [opening, setOpening] = useState(false);
   const navigate = useNavigate();
   const [separating, setSeparating] = useState(false);
-  /** Which split the picker is open for: the plain one, or the one that opens
-   *  the result in the studio. Both ask the same two questions. */
-  const [stemPicker, setStemPicker] = useState<"library" | "studio" | null>(null);
+  /** Whether the stem picker is open. It only ever splits into the library now
+   *  — opening the result on a timeline is the studio's own job, from the
+   *  panel that arranges it. */
+  const [stemPicker, setStemPicker] = useState(false);
   const qc = useQueryClient();
   // Every separator that can actually run, not just the first in the list:
   // which weights are installed decides which stems exist, so the choice
@@ -361,53 +331,22 @@ export function SoundCard({
   );
 
   /**
-   * The split, wherever it was asked for.
+   * The split, asked for from a library row.
    *
-   * One dialog for both entry points because the questions are identical and
-   * only the destination differs: the Library's split leaves the stems in the
-   * library, "open in studio" lays the same stems out on lanes.
+   * It only splits into the library: laying the stems out on lanes is the
+   * studio's job now (its 音频分离 panel takes a library sound and puts the
+   * pieces on new tracks), so there is one place where an arrangement is
+   * started rather than two that had to be kept in step.
    */
   const stemDialog = splittable && (
     <StemPickerDialog
-      open={stemPicker !== null}
-      onOpenChange={(o) => !o && setStemPicker(null)}
-      busy={separating || opening}
+      open={stemPicker}
+      onOpenChange={(o) => !o && setStemPicker(false)}
+      busy={separating}
       separators={seps}
-      confirmLabel={stemPicker === "studio" ? "Split and open" : "Split"}
-      description={
-        stemPicker === "studio"
-          ? `“${sound.name}” opens on a timeline with a lane per stem you keep.`
-          : `Each stem you keep becomes its own sound in the library, under “${sound.name}”.`
-      }
+      confirmLabel="Split"
+      description={`Each stem you keep becomes its own sound in the library, under “${sound.name}”.`}
       onConfirm={(stems, separatorId) => {
-        if (stemPicker === "studio") {
-          setOpening(true);
-          openInStudio.mutate(
-            { soundId: sound.id, separate: true, stems, model: separatorId },
-            {
-              onSuccess: ({ job_id }) => {
-                const stop = api.subscribeJob(job_id, (job) => {
-                  if (job.status === "done") {
-                    stop();
-                    setOpening(false);
-                    setStemPicker(null);
-                    void qc.invalidateQueries({ queryKey: ["sounds"] });
-                    const storyId = job.result?.story_id as string | undefined;
-                    // Stems on lanes with nothing written: the Music Builder's
-                    // shape, and what the server files it as.
-                    if (storyId) navigate(`/studio/music/${storyId}`);
-                  } else if (job.status === "error" || job.status === "cancelled") {
-                    stop();
-                    setOpening(false);
-                    toast.error(job.error || "Could not open this in the studio");
-                  }
-                });
-              },
-              onError: () => setOpening(false),
-            },
-          );
-          return;
-        }
         setSeparating(true);
         separate.mutate(
           { modelId: separatorId, sourceSoundId: sound.id, stems },
@@ -417,7 +356,7 @@ export function SoundCard({
                 if (job.status === "done") {
                   stop();
                   setSeparating(false);
-                  setStemPicker(null);
+                  setStemPicker(false);
                   void qc.invalidateQueries({ queryKey: ["sounds"] });
                   const n = (job.result?.sounds as string[] | undefined)?.length ?? 0;
                   toast.success(n ? `Split into ${n} stem${n === 1 ? "" : "s"}` : "Stems ready");
@@ -576,85 +515,29 @@ export function SoundCard({
                   Open in Finder
                 </DropdownMenuItem>
               )}
-              {/* Where a sound goes next. Three destinations, one verb, so the
-                  menu does not grow a row per place a sound could land. */}
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger>
-                  <SendIcon />
-                  Send to
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent className="w-56">
-                  {(stories ?? []).length > 0 && (
-                    <>
-                      {(stories ?? []).slice(0, 6).map((story) => (
-                        <DropdownMenuItem
-                          key={story.id}
-                          onClick={() => addToStory(story.id, story.title)}
-                        >
-                          <ScrollTextIcon />
-                          <span className="truncate">Add to “{story.title}”</span>
-                        </DropdownMenuItem>
-                      ))}
-                      <DropdownMenuSeparator />
-                    </>
-                  )}
-                  <DropdownMenuItem
-                    disabled={opening}
-                    onClick={() => {
-                      // Splitting is a choice — which stems, and what happens to
-                      // the rest — so it gets asked. Opening something whole has
-                      // nothing to ask about and just goes.
-                      if (splittable) {
-                        setStemPicker("studio");
-                        return;
-                      }
-                      setOpening(true);
-                      openInStudio.mutate(
-                        { soundId: sound.id, separate: splittable },
-                        {
-                          onSuccess: ({ job_id }) => {
-                            const stop = api.subscribeJob(job_id, (job) => {
-                              if (job.status === "done") {
-                                stop();
-                                setOpening(false);
-                                void qc.invalidateQueries({ queryKey: ["sounds"] });
-                                const storyId = job.result?.story_id as string | undefined;
-                                // Stems on lanes with nothing written: the Music Builder's
-                        // shape, and what the server files it as.
-                        if (storyId) navigate(`/studio/music/${storyId}`);
-                              } else if (job.status === "error" || job.status === "cancelled") {
-                                stop();
-                                setOpening(false);
-                                toast.error(job.error || "Could not open this in the studio");
-                              }
-                            });
-                          },
-                          onError: () => setOpening(false),
-                        },
-                      );
-                    }}
-                  >
-                    <SlidersHorizontalIcon />
-                    {splittable ? "Split into tracks and open in studio…" : "Open in the studio"}
-                  </DropdownMenuItem>
-                  {shelf !== "sfx" && (
-                    <DropdownMenuItem
-                      onClick={() =>
-                        navigate(
-                          shelf === "music"
-                            ? `/voice/new/song?from=${sound.id}`
-                            : `/voice/new/clone?from=${sound.id}`,
-                        )
-                      }
-                    >
-                      <MicIcon />
-                      Make a voice from this
-                    </DropdownMenuItem>
-                  )}
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
+              {/* Where a sound goes next used to be a "Send to" submenu — add to
+                  a story, open in the studio, make a voice from this. The first
+                  two are gone: the studio reaches for the library itself (its
+                  own Library pane, its own 分离 panel), and a menu that lists
+                  stories by name is one more place to pick the wrong one. What
+                  was worth keeping is the one thing that is about *this* take,
+                  so it sits here as itself. */}
+              {shelf !== "sfx" && (
+                <DropdownMenuItem
+                  onClick={() =>
+                    navigate(
+                      shelf === "music"
+                        ? `/voice/new/song?from=${sound.id}`
+                        : `/voice/new/clone?from=${sound.id}`,
+                    )
+                  }
+                >
+                  <MicIcon />
+                  Make a voice from this
+                </DropdownMenuItem>
+              )}
               {splittable && (
-                <DropdownMenuItem disabled={separating} onClick={() => setStemPicker("library")}>
+                <DropdownMenuItem disabled={separating} onClick={() => setStemPicker(true)}>
                   <ScissorsIcon />
                   Split into stems…
                 </DropdownMenuItem>

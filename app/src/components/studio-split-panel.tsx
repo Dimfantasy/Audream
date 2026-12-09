@@ -17,7 +17,9 @@ import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -40,36 +42,80 @@ export const SPLIT_PRESETS: SplitPreset[] = [
   { id: "all", label: "每轨分开", stems: null },
 ];
 
-/** The clips that can be split: a segment with an audio take behind it. */
-export function splittableClips(lines: StorySegment[]): StorySegment[] {
-  return lines.filter((line) => Boolean(line.sound_id));
+/** The clips that can be split: a segment with an audio take behind it.
+ *
+ *  A stem is left out. It has already been split — of the song, or of a stem of
+ *  it — so offering it puts four pieces of an already-taken-apart track at the
+ *  top of a panel whose question is "which song", and in a story built from
+ *  stems it left nothing to pick but the stems themselves. `stemModels` is the
+ *  separator ids, which is how a stem is recognised. */
+export function splittableClips(
+  lines: StorySegment[],
+  stemModels?: ReadonlySet<string>,
+): StorySegment[] {
+  return lines.filter(
+    (line) =>
+      Boolean(line.sound_id) && !(line.sound?.model && stemModels?.has(line.sound.model)),
+  );
+}
+
+/** One entry in the source menu: a clip of this story, or a sound in the
+ *  library. Encoded in the option's value so one menu can hold both. */
+type Source = { kind: "clip"; segment: StorySegment } | { kind: "sound"; sound: SplitSound };
+
+/** A library sound the panel can take as its material. */
+export interface SplitSound {
+  id: string;
+  name: string;
+  duration_s: number;
+}
+
+function encode(source: Source | null): string {
+  if (source === null) return "";
+  return source.kind === "clip" ? `clip:${source.segment.id}` : `sound:${source.sound.id}`;
 }
 
 export function SplitPanel({
   lines,
+  sounds,
+  stemModels,
   separators,
   busy,
   onSplit,
+  onSplitSound,
 }: {
   lines: StorySegment[];
+  /** Music in the library, for a story that has no song on its timeline — or
+   *  for taking a song apart without laying it out first. */
+  sounds: SplitSound[];
+  /** The separator model ids, so the clips list can leave stems out. */
+  stemModels?: ReadonlySet<string>;
   separators: { id: string; name: string }[];
   /** A split is already running — separation is one at a time by design. */
   busy: boolean;
   onSplit: (segment: StorySegment, stems: StemSelection | null, separatorId: string) => void;
+  onSplitSound: (soundId: string, stems: StemSelection | null, separatorId: string) => void;
 }) {
-  const clips = useMemo(() => splittableClips(lines), [lines]);
-  const [clipId, setClipId] = useState("");
+  const clips = useMemo(() => splittableClips(lines, stemModels), [lines, stemModels]);
+  const [chosen, setChosen] = useState("");
   const [presetId, setPresetId] = useState(SPLIT_PRESETS[0]!.id);
   const [separatorId, setSeparatorId] = useState("");
 
-  const clip = clips.find((c) => c.id === clipId) ?? clips[0] ?? null;
+  // Which material: whatever was chosen, else the first thing there is — the
+  // clip to hand before the library, since splitting in place is the closer
+  // gesture, but not an empty menu when the timeline has no song on it.
+  const sources: Source[] = [
+    ...clips.map((segment) => ({ kind: "clip" as const, segment })),
+    ...sounds.map((sound) => ({ kind: "sound" as const, sound })),
+  ];
+  const source = sources.find((s) => encode(s) === chosen) ?? sources[0] ?? null;
   const separator = separators.find((s) => s.id === separatorId) ?? separators[0] ?? null;
   const preset = SPLIT_PRESETS.find((p) => p.id === presetId) ?? SPLIT_PRESETS[0]!;
 
-  if (clips.length === 0) {
+  if (sources.length === 0) {
     return (
       <p className="text-muted-foreground px-3 py-4 text-xs leading-relaxed">
-        时间线上还没有带音频的片段。先把一条声音拖上轨道，再回来分离。
+        时间线上没有带音频的片段，作品库里也还没有音乐。先做一首歌，或者把一条声音拖上轨道。
       </p>
     );
   }
@@ -82,21 +128,44 @@ export function SplitPanel({
     );
   }
 
+  const run = (): void => {
+    if (source === null || separator === null) return;
+    if (source.kind === "clip") onSplit(source.segment, preset.stems, separator.id);
+    else onSplitSound(source.sound.id, preset.stems, separator.id);
+  };
+
   return (
     <div className="space-y-3 px-3 pb-3">
       <div className="space-y-1.5">
-        <Label htmlFor="split-clip">片段</Label>
-        <Select value={clip?.id ?? ""} onValueChange={setClipId}>
+        <Label htmlFor="split-clip">音频</Label>
+        <Select value={encode(source)} onValueChange={setChosen}>
           <SelectTrigger id="split-clip" className="w-full">
-            <SelectValue />
+            <SelectValue placeholder="选一条音频" />
           </SelectTrigger>
           <SelectContent>
-            {clips.map((c) => (
-              <SelectItem key={c.id} value={c.id}>
-                {c.sound?.name ?? c.speaker ?? c.text ?? "片段"}
-                <span className="text-muted-foreground"> · {c.start_s.toFixed(1)}s</span>
-              </SelectItem>
-            ))}
+            {clips.length > 0 && (
+              <SelectGroup>
+                <SelectLabel>时间线上的音频 · 就地拆开</SelectLabel>
+                {clips.map((c) => (
+                  <SelectItem key={c.id} value={`clip:${c.id}`}>
+                    {c.sound?.name ?? c.speaker ?? c.text ?? "片段"}
+                    {c.start_s > 0 && (
+                      <span className="text-muted-foreground"> · {c.start_s.toFixed(1)}s</span>
+                    )}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            )}
+            {sounds.length > 0 && (
+              <SelectGroup>
+                <SelectLabel>作品库里的音乐 · 分到新轨道</SelectLabel>
+                {sounds.map((s) => (
+                  <SelectItem key={s.id} value={`sound:${s.id}`}>
+                    {s.name}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            )}
           </SelectContent>
         </Select>
       </div>
@@ -134,16 +203,14 @@ export function SplitPanel({
         </div>
       </div>
 
-      <Button
-        className="w-full"
-        disabled={busy || !clip || !separator}
-        onClick={() => clip && separator && onSplit(clip, preset.stems, separator.id)}
-      >
+      <Button className="w-full" disabled={busy || source === null || separator === null} onClick={run}>
         {busy ? <Loader2Icon className="animate-spin" /> : <ScissorsIcon />}
-        {busy ? "正在分离…" : "分离到新轨道"}
+        {busy ? "正在分离…" : source?.kind === "sound" ? "分离到新轨道" : "就地拆开这段"}
       </Button>
       <p className="text-muted-foreground text-[11px] leading-relaxed">
-        原片段会被它分出来的轨道替换，可以撤销。「人声 + 伴奏」留两条：人声一条，其余合成一条。
+        {source?.kind === "sound"
+          ? "原曲留在作品库里，分出来的轨落在新轨道上，从播放头开始。"
+          : "原片段会被它分出来的轨道替换，可以撤销。「人声 + 伴奏」留两条：人声一条，其余合成一条。"}
       </p>
     </div>
   );

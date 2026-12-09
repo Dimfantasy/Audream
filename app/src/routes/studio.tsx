@@ -143,6 +143,7 @@ import {
   useRepaintSound,
   useSeparateSound,
   useSplitSegment,
+  useSounds,
   useStory,
   useTracks,
   useDeleteTrack,
@@ -580,6 +581,29 @@ export function StudioEditor({
   } | null>(null);
   const [repaintOptions, setRepaintOptions] = useState<RepaintOptions>(DEFAULT_REPAINT);
   const [separating, setSeparating] = useState(false);
+  /** The material the 分离 panel can take from the library: music that has not
+   *  already been split. A story built from stems has no song on its timeline,
+   *  and "which song" is the only question that panel asks. */
+  const splitMusicIds = useMemo(
+    () => (models.data ?? []).filter((m) => m.category === "music").map((m) => m.id),
+    [models.data],
+  );
+  const splitLibrary = useSounds(
+    { limit: 60, category: "music", models: splitMusicIds },
+    splitMusicIds.length > 0,
+  );
+  /** Separator model ids: what makes a sound a stem, here and on the server. */
+  const separatorIds = useMemo(
+    () => new Set((models.data ?? []).filter((m) => m.task === "sep").map((m) => m.id)),
+    [models.data],
+  );
+  const splitSources = useMemo(
+    () =>
+      (splitLibrary.data?.items ?? [])
+        .filter((s) => !separatorIds.has(s.model))
+        .map((s) => ({ id: s.id, name: s.name, duration_s: s.duration_s })),
+    [splitLibrary.data, separatorIds],
+  );
   const exportStory = useExportStory(storyId);
   const exportFilm = useExportStoryVideo(storyId);
 
@@ -2336,6 +2360,70 @@ export function StudioEditor({
     );
   };
 
+  /**
+   * Split a library sound into lanes, leaving it where it is.
+   *
+   * The sibling of `separateClip`: that one replaces a clip with its stems, so
+   * it can only take something already on the timeline. A story that was built
+   * *out of* stems has no song on it to split, and "take this song apart and
+   * arrange the pieces" is the whole reason this panel exists — so the source
+   * may be the library, and then the stems arrive as new lanes at the playhead
+   * with the song untouched behind them.
+   */
+  const separateSoundInto = (
+    soundId: string,
+    stems: StemSelection | null,
+    separatorId: string,
+  ): void => {
+    setSeparating(true);
+    separateSound.mutateAsync({ modelId: separatorId, sourceSoundId: soundId, stems }).then(
+      ({ job_id }) =>
+        followJob(job_id, {
+          done: (job) => {
+            setSeparating(false);
+            void qc.invalidateQueries({ queryKey: ["sounds"] });
+            const ids = (job.result?.sounds as string[] | undefined) ?? [];
+            if (ids.length === 0) {
+              toast.error("The split produced nothing");
+              return;
+            }
+            const at = Math.round(useTransportStore.getState().at * 1000) / 1000;
+            let clipIds: string[] = [];
+            const layOut = async (): Promise<void> => {
+              const base = nextFreeTrack(linesRef.current);
+              const created = await Promise.allSettled(
+                ids.map((id, i) =>
+                  createSegment.mutateAsync({
+                    sound_id: id,
+                    start_s: at,
+                    track_index: Math.min(16, base + i),
+                  }),
+                ),
+              );
+              clipIds = created.flatMap((r) => (r.status === "fulfilled" ? [r.value.id] : []));
+            };
+            const remove = async (): Promise<void> => {
+              const going = clipIds;
+              clipIds = [];
+              for (const id of going) deleteSegment.mutate(history.resolve(id));
+            };
+            void layOut();
+            history.push({
+              label: "split into stems",
+              undo: () => void remove(),
+              redo: () => void layOut(),
+            });
+            toast.success(`Split into ${ids.length} track${ids.length === 1 ? "" : "s"}`);
+          },
+          failed: (message, job) => {
+            setSeparating(false);
+            if (job?.status !== "cancelled") toast.error(message || "Stem separation failed");
+          },
+        }),
+      () => setSeparating(false),
+    );
+  };
+
   const runExport = (): void => {
     exportStory.mutate(undefined, { onSuccess: (ref) => setExportJobId(ref.job_id) });
   };
@@ -2962,8 +3050,11 @@ export function StudioEditor({
               // into stems…" for a while, but the gesture people actually make
               // is "take this song apart and put the backing under a re-voiced
               // take", which starts from the arrangement rather than from one
-              // clip's context menu. Same code path as the menu item
-              // (`separateClip`), so the lanes land the same way either way.
+              // clip's context menu. Two sources, because the story does not
+              // always hold the song: a clip is split in place (same path as
+              // the menu item, `separateClip`), a library sound is split into
+              // new lanes and left where it is. Splitting a stem is not
+              // offered — it has already been taken apart.
               {
                 id: "split",
                 icon: panelIcon("split"),
@@ -2973,10 +3064,15 @@ export function StudioEditor({
                 body: (
                   <SplitPanel
                     lines={lines}
+                    sounds={splitSources}
+                    stemModels={separatorIds}
                     separators={separators(models.data)}
                     busy={separating}
                     onSplit={(segment, stems, separatorId) =>
                       separateClip(segment, stems, separatorId)
+                    }
+                    onSplitSound={(soundId, stems, separatorId) =>
+                      separateSoundInto(soundId, stems, separatorId)
                     }
                   />
                 ),

@@ -30,6 +30,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { FilterMenu } from "@/components/filter-pills";
 import { PeakScrubber } from "@/components/peak-scrubber";
+import { SoundProjectPicker } from "@/components/sound-project-picker";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDuration } from "@/lib/format";
@@ -149,6 +150,13 @@ function Row({
           <PlusIcon className="size-3.5" />
         </Button>
       )}
+      {/* Which project this take is filed under, from here as well as from the
+          Library page: a split run from this very pane makes new sounds, and
+          finding out that they did not land where you were working meant going
+          to the Library to move them. Quiet until pointed at, like the +. */}
+      <span className="shrink-0 opacity-0 group-hover/row:opacity-100 focus-within:opacity-100">
+        <SoundProjectPicker sound={sound} className="size-6" />
+      </span>
     </div>
   );
 }
