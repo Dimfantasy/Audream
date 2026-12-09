@@ -2976,8 +2976,14 @@
     "audiocpp_target_dir": "SoulX-Singer-SVC-GGUF",
     "audiocpp_strip_prefix": "SoulX-Singer-SVC-GGUF",
     "category": "voice",
-    "hf_repo": "audio-cpp/SoulX-Singer-GGUF",
-    "weights_glob": "SoulX-Singer-SVC-GGUF/soulx-singer-svc-q8_0.gguf",
+    "hf_repo": "catterda/SoulX-Singer-GGUF",
+    "weights_source": "modelscope",
+    "weights_glob": "soulx-singer-svc-q8_0.gguf",
+    "weights_mirror": {
+      "source": "hf",
+      "repo": "audio-cpp/SoulX-Singer-GGUF",
+      "glob": "SoulX-Singer-SVC-GGUF/soulx-singer-svc-q8_0.gguf"
+    },
     "license": {
       "name": "Apache License 2.0",
       "commercial": "yes",
