@@ -35,8 +35,16 @@ the maintainer says 打包 (pack it), these are the steps, in this order:
    version in the window title and `/api/health`, the window's minimum size,
    the changelog the app ships, and the sha256 in `latest.json` matching the
    zip in the version folder.
-6. **Publish only when asked.** Tag `vX.Y.Z`, upload the zip, post
-   `latest.json`, then re-check the tag, the asset's sha and the manifest.
+6. **Publish only when asked.** `node --use-system-ca scripts/publish-release.mjs`
+   pushes `main`, moves `vX.Y.Z` to HEAD and pushes that tag before it creates
+   the release, then uploads the zip, `latest.json` and both changelogs, and
+   re-checks them. The push is part of publishing on purpose: GitHub makes a
+   release's tag from the remote branch's head, so publishing from a branch that
+   was never pushed gives the release a tag on the previous release's code —
+   0.7.1 shipped that way once, with an installer built from 22 unpushed
+   commits and a "Source code" download two versions behind. Pushing the branch
+   is a fast-forward, and moving the tag is what repairs one that already
+   points at the wrong commit.
 
 ## Branches
 

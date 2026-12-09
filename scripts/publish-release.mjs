@@ -242,6 +242,10 @@ const changelogs = ["CHANGELOG.md", "CHANGELOG.zh.md"]
 if (dryRun) {
   console.log("\n--- tmp/latest.json ---");
   console.log(latestText);
+  console.log(
+    `\n(dry run: publishing would push this branch and move ${`v${v}`} to HEAD first, ` +
+      "so the release's source matches the installer it carries)",
+  );
   process.exit(0);
 }
 
@@ -255,6 +259,39 @@ const body = [
 
 const auth = token();
 const tag = `v${v}`;
+
+/**
+ * Put the code this build was made from on the remote, and name the tag at it.
+ *
+ * GitHub creates a release's tag from the remote branch's head, so a branch
+ * that was never pushed makes the release point at whatever `main` happened to
+ * be — measured once the hard way: 0.7.1's assets were built from 22 commits
+ * the remote had never seen, and the release's "Source code" download was the
+ * previous release's tree. The branch is therefore pushed fast-forward only,
+ * and the tag is moved to HEAD on purpose: a `vX.Y.Z` that already exists on
+ * the remote is the stale one this is fixing, not something to respect.
+ */
+function syncSource() {
+  const git = (args, what) => {
+    try {
+      const out = execFileSync("git", args, {
+        cwd: ROOT,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      const line = out.trim().split("\n").at(-1) ?? "";
+      console.log(`  ${what}${line ? ` — ${line}` : ""}`);
+    } catch (exc) {
+      const detail = String(exc.stderr ?? exc.message).trim().split("\n")[0];
+      fail(`${what} failed: ${detail}`);
+    }
+  };
+  git(["push", "origin", "HEAD"], `pushed ${v} to origin`);
+  git(["tag", "-f", tag, "HEAD"], `moved ${tag} to HEAD`);
+  git(["push", "--force", "origin", `refs/tags/${tag}`], `pushed ${tag}`);
+}
+
+syncSource();
 
 // A compare link is only worth carrying when the tag it starts from is here:
 // this repository's history begins at 0.6.6, so a first release has nothing to
