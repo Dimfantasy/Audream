@@ -775,6 +775,65 @@ export class Database {
         WHERE v.kind = 'clone' AND v.filename IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM voice_samples vs WHERE vs.voice_id = v.id)`,
     );
+
+    this.adoptSourceShelves();
+  }
+
+  /**
+   * Give the sounds made *from* another sound the shelf they were made from.
+   *
+   * `sounds.category` is the shelf a sound states when its own model cannot
+   * say: an imported file, and — from now on — anything derived from another
+   * sound. Before this, a derived sound was shelved by its own model alone,
+   * which put both halves of the arrangement in the wrong place: a separator's
+   * category is "utility", so every stem was on no shelf at all and only showed
+   * up in the unfiltered library, and every conversion model is "voice", so a
+   * re-voiced song was filed under Speech.
+   *
+   * One-off and idempotent: it only fills categories that are still empty, and
+   * a sound whose own model says something useful is left alone.
+   */
+  private adoptSourceShelves(): void {
+    const catalog = catalogById();
+    const rowShelf = (value: string | null | undefined): "music" | "sfx" | "voice" | null =>
+      value === "music" || value === "sfx" || value === "voice" ? value : null;
+    const shelfOfModel = (modelId: string | null | undefined): "music" | "sfx" | "voice" | null =>
+      modelId ? rowShelf(catalog.get(modelId)?.category) : null;
+
+    type Row = { id: string; model: string; category: string | null; parent_id: string | null };
+    const all = this.prep("SELECT id, model, category, parent_id FROM sounds").all() as Row[];
+    const byId = new Map(all.map((row) => [row.id, row]));
+
+    // Resolved by walking the chain rather than by reading `category` back out
+    // of the row: a stem of a stem is two hops up, and a single pass in row
+    // order could read its parent before that parent had been given its own.
+    const shelfOf = (soundId: string, seen: Set<string> = new Set()): "music" | "sfx" | "voice" | null => {
+      const row = byId.get(soundId);
+      if (row === undefined || seen.has(soundId)) return null;
+      seen.add(soundId);
+      return (
+        rowShelf(row.category) ??
+        shelfOfModel(row.model) ??
+        (row.parent_id ? shelfOf(row.parent_id, seen) : null)
+      );
+    };
+
+    const setCategory = this.prep("UPDATE sounds SET category = ? WHERE id = ?");
+    const apply = this.conn.transaction(() => {
+      for (const row of all) {
+        if (rowShelf(row.category) !== null) continue;
+        // A stem belongs on the Music shelf even when the song it was split
+        // from has since been deleted — splitting is a music-side job, and a
+        // separator's own category is "utility", which is no shelf at all. A
+        // conversion with nothing behind it is left where its own model puts
+        // it: "voice" is a real shelf, just not necessarily the right one.
+        const shelf =
+          (row.parent_id ? shelfOf(row.parent_id) : null) ??
+          (catalog.get(row.model)?.task === "sep" ? "music" : null);
+        if (shelf !== null) setCategory.run(shelf, row.id);
+      }
+    });
+    apply();
   }
 
   private prep(sql: string): Statement {
@@ -2193,7 +2252,12 @@ export class Database {
       params.push("story");
     } else if (options.category) {
       // Two ways onto a shelf: a generated sound is found through its model,
-      // an imported one names its category outright (it has no model to ask).
+      // an imported one — or any derived sound, which names the shelf it was
+      // made from — states its category outright. A stated category wins over
+      // the model, matching `shelf` on the row itself (`sound.category ??
+      // model.category`): a re-voiced song is a music work even though the
+      // model that re-voiced it lives under Speech, and listing it on both
+      // shelves was the confusing half of that.
       // With `local` the shelf is a narrowing (see below), so the category is
       // an equality rather than one arm of an OR.
       if (options.local) {
@@ -2204,7 +2268,9 @@ export class Database {
         const clauses = ["s.category = ?"];
         const args: SqlParam[] = [options.category];
         if (ids.length) {
-          clauses.push(`s.model IN (${ids.map(() => "?").join(",")})`);
+          clauses.push(
+            `(s.category IS NULL AND s.model IN (${ids.map(() => "?").join(",")}))`,
+          );
           args.push(...ids);
         }
         where.push(`(${clauses.join(" OR ")})`);

@@ -532,12 +532,19 @@ export function PanelCanvas({
     // reads as "stuck". Middle-drag is the gesture every DAW pans with.
     const middle = event.button === 1;
     if (event.button !== 0 && !middle) return;
+    const el = viewport.current;
+    if (!el) return;
+    // Only a press that actually landed on the canvas. A menu or popover a
+    // panel opens is portaled to <body> by Radix, but React still bubbles its
+    // events through the tree this canvas is in — so an item in the Library
+    // pane's Project menu arrived here as a canvas press, got the pointer
+    // captured, and never saw its own click: the menu stayed open and picking
+    // a project appeared to do nothing.
+    if (!el.contains(event.target as Node)) return;
     // Cards, and the handles around them, handle their own left press; empty
     // space pans. (`section` alone would miss the resize handles, which are
     // siblings of the frame on purpose.)
     if (!middle && (event.target as Element).closest("[data-canvas-card]") !== null) return;
-    const el = viewport.current;
-    if (!el) return;
     event.preventDefault();
     el.setPointerCapture(event.pointerId);
     pan.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, fromX: view.current.x, fromY: view.current.y };

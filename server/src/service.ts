@@ -3958,6 +3958,33 @@ export class AudreamService {
     return (ready.find((m) => m.status === "loaded") ?? ready[0]).id;
   }
 
+  /**
+   * Which shelf a sound belongs to, for the work that is *made from* it.
+   *
+   * A sound states its own shelf when its model cannot say (an imported file),
+   * and is otherwise shelved by the category of the model that made it — which
+   * is right for a generated take and wrong for a derived one. A separator's
+   * model is "utility" and a conversion model is "voice", so a split of a song
+   * landed on no shelf at all and a re-voiced song landed under Speech.
+   *
+   * So a derived sound asks what it came from, walking up a few hops: a stem's
+   * parent is the song, a re-voiced take's parent may be that stem. The first
+   * ancestor that can say wins, and nothing found means the caller's default —
+   * this never invents a shelf out of thin air.
+   */
+  private async sourceShelf(sound: Sound): Promise<"music" | "sfx" | "voice" | null> {
+    const catalog = new Map((await this.listModels()).map((m) => [m.id, m]));
+    const shelfOf = (value: string | null | undefined): "music" | "sfx" | "voice" | null =>
+      value === "music" || value === "sfx" || value === "voice" ? value : null;
+    let current: Sound | null = sound;
+    for (let hop = 0; current !== null && hop < 4; hop++) {
+      const stated = shelfOf(current.category) ?? shelfOf(catalog.get(current.model)?.category);
+      if (stated !== null) return stated;
+      current = current.parent_id ? this.db.getSound(current.parent_id) : null;
+    }
+    return null;
+  }
+
   /* ------------------------------------------------------------- separate */
 
   /**
@@ -4020,6 +4047,13 @@ export class AudreamService {
         info.sample_rate,
       );
     }
+
+    // Which shelf the stems are filed on. A stem's own model is the separator,
+    // which says "utility" and would leave the pieces on no shelf at all — so
+    // they take the shelf of the song they were split from. Splitting is a
+    // music-side job, so a source that cannot say gets Music rather than
+    // nothing.
+    const shelf = (await this.sourceShelf(source)) ?? "music";
 
     handle.checkCancelled();
     handle.phase("generating", "Separating stems");
@@ -4102,6 +4136,10 @@ export class AudreamService {
         source: source.source,
         client: source.client,
         parent_id: source.id,
+        // A stem of a song is a music work, and says so: its own model cannot
+        // (a separator is utility), and the Music shelf is where the rest of
+        // the arrangement already is.
+        category: shelf,
       };
       this.db.insertSound(sound, `${soundId}.wav`);
       soundIds.push(soundId);
@@ -5307,6 +5345,11 @@ export class AudreamService {
       client: originLabel(origin) ?? source.client,
       parent_id: source.id,
       voice_id: req.voice_id,
+      // Filed where the material came from, not where the conversion model
+      // lives: re-voicing a song produces music, re-voicing a read produces a
+      // read. Either way the result used to be shelved as Speech, because
+      // every conversion model is in that category.
+      category: await this.sourceShelf(source),
     };
     this.db.insertSound(sound, `${soundId}.wav`);
 

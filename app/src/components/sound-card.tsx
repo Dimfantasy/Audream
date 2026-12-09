@@ -651,12 +651,6 @@ export function SoundCard({
                       Make a voice from this
                     </DropdownMenuItem>
                   )}
-                  {shelf !== "sfx" && (
-                    <DropdownMenuItem onClick={() => navigate(`/voice/convert?source=${sound.id}`)}>
-                      <UserRoundIcon />
-                      Re-voice this take
-                    </DropdownMenuItem>
-                  )}
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
               {splittable && (

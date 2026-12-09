@@ -42,6 +42,20 @@ import type { Sound } from "@/lib/api";
 
 const LIBRARY_PLAYER_ID = "library-pane";
 
+/** What the pane was filtered to the last time it was on screen.
+ *
+ * The pane is a panel, and closing a panel unmounts it — so every trip to the
+ * canvas and back put the filters, the search and the project back to "All",
+ * which is the same reset the studio's own layout had. Kept in the module, so
+ * it survives the panel closing; a reload is still a fresh start.
+ */
+const paneMemo: { q: string; category: Category; projectId: string | null } = {
+  q: "",
+  category: "all",
+  projectId: null,
+};
+
+
 type Category = "all" | "sfx" | "music" | "voice";
 
 const CATEGORIES: { id: Category; label: string }[] = [
@@ -148,14 +162,22 @@ export function LibraryPane({
    *  and any other host without a timeline simply has no such button. */
   onPlace?: (sound: Sound) => void;
 }) {
-  const [q, setQ] = useState("");
-  const [category, setCategory] = useState<Category>("all");
+  const [q, setQ] = useState(paneMemo.q);
+  const [category, setCategory] = useState<Category>(paneMemo.category);
   // The same filter the Library page has, because the same complaint applies
   // here: everything in the app is in one list, and the pane showed all of it.
-  const [projectId, setProjectId] = useState<string | null>(null);
+  const [projectId, setProjectId] = useState<string | null>(paneMemo.projectId);
   const { data: models } = useModels();
   const { data: projects } = useProjects();
   const project = (projects ?? []).find((p) => p.id === projectId);
+
+  // Written on every change rather than on unmount: closing the panel has no
+  // cleanup to run.
+  useEffect(() => {
+    paneMemo.q = q;
+    paneMemo.category = category;
+    paneMemo.projectId = projectId;
+  }, [q, category, projectId]);
 
   // Narrowing by model id rather than filtering the page client-side, for the
   // reason the Library pages give: filtering after the fact silently drops
@@ -172,6 +194,11 @@ export function LibraryPane({
     limit: 60,
     q: q.trim() || undefined,
     ...(categoryModels ? { models: categoryModels } : {}),
+    // The stated shelf as well as the models: stems and re-voiced takes name
+    // the shelf they were made from (their own model is a separator or a
+    // conversion model, neither of which says whether this is a song), so
+    // asking only about models left every stem out of the Music tab.
+    ...(category === "all" ? {} : { category }),
     ...(projectId ? { project_id: projectId } : {}),
   });
   const items = sounds.data?.items ?? [];

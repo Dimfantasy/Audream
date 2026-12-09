@@ -219,6 +219,26 @@ export function StudioPage({ builder }: { builder: StoryBuilder }) {
 }
 
 
+/** What a story's studio looked like the last time you stood in it.
+ *
+ * The document lives on the server — clips, tracks, mix — but the *view* of it
+ * (which panels are open, which of the left column's tabs is in front, how
+ * wide the columns are, which lane the rack is on) lived only in component
+ * state. So stepping out of the studio to fetch a sound, answer a message or
+ * look something up in the library and coming back reset the whole
+ * arrangement to the builder's defaults, which reads as the work being
+ * forgotten. It is kept per story in this tab and nowhere else: another story
+ * is another view, and a reload is a fresh one.
+ */
+interface StudioMemory {
+  closed: string[];
+  leftTab: "chat" | "insert";
+  leftPct: number;
+  rightPct: number;
+  rackLane: number;
+}
+const studioMemory = new Map<string, StudioMemory>();
+
 type ClipMove = { id: string; patch: { start_s: number; track_index: number } };
 
 /** Everything needed to put a deleted clip back as it was — not just its
@@ -443,6 +463,10 @@ export function StudioEditor({
   /** Where this builder's shelf is, for the crumb and for "the story is
    *  gone, go back". */
   const shelfHref = `/studio?builder=${builder}`;
+  // What this studio looked like the last time it was open in this tab (see
+  // `studioMemory`). Read once, on mount: it is a layout to start from, not
+  // something to keep re-applying over what you do next.
+  const remembered = studioMemory.get(`${builder}:${storyId}`) ?? null;
   const story = useStory(storyId);
   const setStoryOptions = useSetStoryOptions();
   const segments = useSegments(storyId);
@@ -573,7 +597,7 @@ export function StudioEditor({
     () => lanesFor(segments.data ?? [], tracks.data ?? []),
     [segments.data, tracks.data],
   );
-  const [rackLane, setRackLane] = useState(0);
+  const [rackLane, setRackLane] = useState(() => remembered?.rackLane ?? 0);
   /**
    * Panels taken off the screen, by id.
    *
@@ -583,18 +607,32 @@ export function StudioEditor({
    *
    * Which ones start open is `OPENS_WITH`, read once — a builder you picked
    * already said what you came here to do, so nothing here inspects the story
-   * to second-guess it. The one exception is the prefill: "Reuse" on a
-   * library sound drops one and opens a builder, and hiding the panel that
-   * receives it would land you somewhere with the reuse silently applied out
-   * of sight.
+   * to second-guess it. Two exceptions, both instructions rather than layout:
+   * "Reuse" on a library sound drops a prefill and opens the builder, and
+   * hiding the panel that receives it would land you somewhere with the reuse
+   * silently applied out of sight; and coming back to a story you already had
+   * open restores the panels you left open (`studioMemory`).
    */
   const [closedPanels, setClosedPanels] = useState<Set<string>>(() => {
-    const open = new Set(OPENS_WITH[builder]);
-    if (usePrefillStore.getState().prefill !== null) open.add("insert");
     // Arriving to use something that is only *in* a panel — notes loaded into
     // the MIDI panel from the library — opens it once. Consumed, so a studio
     // visited later is not still carrying the request.
     const wanted = useStudioIntent.getState().take();
+    const want = (id: string): boolean =>
+      id === "insert"
+        ? usePrefillStore.getState().prefill !== null
+        : wanted !== null && panels.some((p) => p.id === wanted);
+    if (remembered !== null) {
+      const closed = new Set(
+        remembered.closed.filter((id) => panels.some((p) => p.id === id)),
+      );
+      for (const panel of panels) {
+        if (want(panel.id)) closed.delete(panel.id);
+      }
+      return closed;
+    }
+    const open = new Set(OPENS_WITH[builder]);
+    if (usePrefillStore.getState().prefill !== null) open.add("insert");
     if (wanted !== null && panels.some((p) => p.id === wanted)) open.add(wanted);
     return new Set(panels.map((p) => p.id).filter((id) => !open.has(id)));
   });
@@ -622,7 +660,10 @@ export function StudioEditor({
     // A "Reuse" from the library opened this studio to receive a prefill, so
     // the Prompt is the tab in front. Behind the chat it would be the same
     // silent-application bug `closedPanels` guards against, one layer in.
-    usePrefillStore.getState().prefill !== null ? "insert" : "chat",
+    // Otherwise: whichever tab was in front when you last left this story.
+    usePrefillStore.getState().prefill !== null
+      ? "insert"
+      : (remembered?.leftTab ?? "chat"),
   );
 
   /**
@@ -782,12 +823,14 @@ export function StudioEditor({
    * is left. A fifth each by default, so the arrangement gets the three fifths
    * in the middle where the work is.
    *
-   * Local state, not persisted: it is a "give me room for this bit right now"
-   * gesture, and a remembered width is one more thing to be wrong on the next
-   * story.
+   * Remembered per story, with the rest of the view (`studioMemory`): a width
+   * is a "give me room for this bit" gesture, and losing it every time you
+   * stepped out to listen to something made the arrangement feel like it had
+   * been rebuilt. Not shared between stories — each one is laid out for what
+   * is in it.
    */
-  const [leftPct, setLeftPct] = useState(20);
-  const [rightPct, setRightPct] = useState(20);
+  const [leftPct, setLeftPct] = useState(remembered?.leftPct ?? 20);
+  const [rightPct, setRightPct] = useState(remembered?.rightPct ?? 20);
   const rowRef = useRef<HTMLDivElement>(null);
   const resizeRef = useRef<{ pointerId: number; side: "left" | "right" } | null>(null);
 
@@ -818,6 +861,21 @@ export function StudioEditor({
   const onResizeUp = (event: React.PointerEvent<HTMLDivElement>): void => {
     if (resizeRef.current?.pointerId === event.pointerId) resizeRef.current = null;
   };
+
+  // Keep `studioMemory` current so leaving by any route — a link, the back
+  // button, the tab closed and reopened — finds the studio laid out the way it
+  // was left. Written on every change rather than on unmount: a route change
+  // is not guaranteed to run a cleanup, and a render that throws should not
+  // take the remembered layout with it.
+  useEffect(() => {
+    studioMemory.set(`${builder}:${storyId}`, {
+      closed: [...closedPanels],
+      leftTab,
+      leftPct,
+      rightPct,
+      rackLane,
+    });
+  }, [builder, storyId, closedPanels, leftTab, leftPct, rightPct, rackLane]);
   const [exportJobId, setExportJobId] = useState<string | null>(null);
   const exportJob = useJobStream(exportJobId);
   /** The film export is a second job: same page, different output — an MP4
