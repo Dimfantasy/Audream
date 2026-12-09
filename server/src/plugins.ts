@@ -130,6 +130,9 @@ const MODELSCOPE = "https://modelscope.cn/models/HereIsMark/audio.cpp-gguf/resol
 /** SoulX-Singer 的换声权重：本人搬的魔塔镜像，字节与上游一致（下发前按 sha256 校验）。 */
 const SOULX_MODELSCOPE =
   "https://modelscope.cn/models/catterda/SoulX-Singer-GGUF/resolve/master";
+/** YingMusic-Singer-Plus 的三份 GGUF，本人转的，同样搬了一份到魔塔当国内源。 */
+const YINGMUSIC_MODELSCOPE =
+  "https://modelscope.cn/models/catterda/YingMusic-Singer-Plus-GGUF/resolve/master";
 /** The score model lives in its own repo, not under HereIsMark's mirror. */
 const SHEETSAGE_MODELSCOPE =
   "https://modelscope.cn/models/audio-cpp/SheetSage2-GGUF/resolve/master";
@@ -207,6 +210,91 @@ export const PLUGINS: PluginSpec[] = [
             filename: "soulx-singer-svc-f16.gguf",
             size_bytes: 1_956_616_608,
             sha256: "8cc3a1ad94426d2d5e6907079dc45d37734c3c03475bf53b08dc3d3e6f59d11e",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    /**
+     * 歌声合成（SVS）：给它一段旋律、一段参考音色和歌词，它把词唱到那段旋律
+     * 上。和上面的 SVC 是两个包，各自的权重、各自装；同一段素材两条路都能走，
+     * 但 SVS 要的是"没有词的旋律"，SVC 要的是"已经唱好的人声"。
+     */
+    id: "soulx-singer-svs",
+    label: "SoulX-Singer 歌声合成权重",
+    folder: "audiocpp/SoulX-Singer-GGUF",
+    files: [],
+    variants: [
+      {
+        id: "q8_0",
+        label: "Q8_0",
+        files: [
+          {
+            url: `${SOULX_MODELSCOPE}/SoulX-Singer-GGUF/soulx-singer-q8_0.gguf`,
+            filename: "soulx-singer-q8_0.gguf",
+            size_bytes: 1_173_681_632,
+            sha256: "c146c09427f88202db37a71869cdd498e6c0e92fa2cd08065bd5c2f735eb82fd",
+          },
+        ],
+      },
+      {
+        id: "f16",
+        label: "F16",
+        files: [
+          {
+            url: `${SOULX_MODELSCOPE}/SoulX-Singer-GGUF/soulx-singer-f16.gguf`,
+            filename: "soulx-singer-f16.gguf",
+            size_bytes: 1_536_394_464,
+            sha256: "1b346c8b61b0bc2655dfb48ef8b52f58f4692d247c81230808f8addf057edc3b",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    /**
+     * 歌声改词：把一段唱好的人声当旋律，用新歌词重唱一遍。三份精度都是独立
+     * 下载项；ORIG 是未量化的原始权重，只有对照排错时才值得为它多占 2.4 GB。
+     */
+    id: "yingmusic-singer-plus",
+    label: "YingMusic-Singer-Plus 改词权重",
+    folder: "audiocpp/YingMusic-Singer-Plus-GGUF",
+    files: [],
+    variants: [
+      {
+        id: "q8_0",
+        label: "Q8_0",
+        files: [
+          {
+            url: `${YINGMUSIC_MODELSCOPE}/YingMusic-Singer-Plus-GGUF/yingmusic-singer-plus-q8_0.gguf`,
+            filename: "yingmusic-singer-plus-q8_0.gguf",
+            size_bytes: 1_566_263_648,
+            sha256: "117ea469eef5c83bd6c9b043674c177ab686a388c8e8e494c1f4184e488e5fac",
+          },
+        ],
+      },
+      {
+        id: "f16",
+        label: "F16",
+        files: [
+          {
+            url: `${YINGMUSIC_MODELSCOPE}/YingMusic-Singer-Plus-GGUF/yingmusic-singer-plus-f16.gguf`,
+            filename: "yingmusic-singer-plus-f16.gguf",
+            size_bytes: 1_868_515_552,
+            sha256: "614b6d4a02013caa07f5d9a2dfb4efbe02abff889987e0b208536132030f4ce4",
+          },
+        ],
+      },
+      {
+        id: "f32",
+        label: "ORIG",
+        files: [
+          {
+            url: `${YINGMUSIC_MODELSCOPE}/YingMusic-Singer-Plus-GGUF/yingmusic-singer-plus-f32.gguf`,
+            filename: "yingmusic-singer-plus-f32.gguf",
+            size_bytes: 2_515_155_296,
+            sha256: "b17a130e47069efb3433b1b09b00291de73a11aeb073fbfa36739ee4e416fadd",
           },
         ],
       },

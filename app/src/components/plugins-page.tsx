@@ -1,6 +1,8 @@
 /**
  * 设置 → 插件。放「不是生成模型、但要用权重」的东西：
  *   - 歌曲换声：SoulX-Singer 与 Seed-VC，各两个精度，精度之间独立下载、独立删除
+ *   - 歌声合成：SoulX-Singer 的按谱唱（两个精度）
+ *   - 歌声改词：YingMusic-Singer-Plus（三个精度，含未量化的 ORIG）
  *   - 分轨：四个档位（HTDemucs 4/6 stems、BS-RoFormer、Mel-Band RoFormer）
  *   - 起谱：把一段音乐听成谱（SheetSage2）
  *   - 听辨：把一段音乐写成文字（MOSS-Music 权重 + ace-caption 驱动器两条）
@@ -48,6 +50,30 @@ const CARDS: CardSpec[] = [
       "把一段唱好的歌换成另一个音色的唱——旋律和调性留在原处，只换声音。",
       "用法：生成或导入一首歌 → 分出干净的人声 → 转换 → 混回伴奏。入口在音色库的「转换音色」，目标选一个克隆音色（唱过的音色效果最好）。",
       "两个精度只差大小和速度，效果基本一样：Q8_0 更小更快，F16 更占显存。留一份就够，两份都留只是多占盘——删除也按精度分开。",
+    ],
+    meta: "魔塔 · audio.cpp 格式",
+  },
+  {
+    pluginId: "soulx-singer-svs",
+    title: "SoulX-Singer · 歌声合成",
+    badge: "需要权重",
+    perVariant: true,
+    lines: [
+      "给它一段旋律、一段参考音色和歌词，它把词唱到那段旋律上——旋律不动，唱的是你写的词。",
+      "用法：音色库的「转换音色」→ 模型选 SoulX-Singer singing synthesis，左侧选一首歌并拖出要借的那段旋律，右侧选音色，下面填新歌词（中文或英文，一句里混着写也行）。",
+      "和上面那张换声卡是两个包，各装各的：换声要「已经唱好的人声」，这张要「没有词的旋律」。两个精度 Q8_0 1.09 GB / F16 1.43 GB，留一份就够。",
+    ],
+    meta: "魔塔 · audio.cpp 格式",
+  },
+  {
+    pluginId: "yingmusic-singer-plus",
+    title: "YingMusic-Singer-Plus · 歌声改词",
+    badge: "需要权重",
+    perVariant: true,
+    lines: [
+      "给一段已经唱好的人声、新歌词和目标音色，它把新词唱到原来的旋律上——旋律不动，换的是词。",
+      "用法：同一个「转换音色」页，模型选 YingMusic-Singer-Plus，左侧选要改的那条人声，右侧选音色，下面填新歌词和目标音色的原词（必填，缺了它模型会拒绝运行）。",
+      "三个精度各自独立下载：Q8_0 1.46 GB / F16 1.74 GB / ORIG 2.34 GB。ORIG 是未量化的原始权重，只有对照排错时才值得多占这一份。",
     ],
     meta: "魔塔 · audio.cpp 格式",
   },

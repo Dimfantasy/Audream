@@ -2998,8 +2998,14 @@
       "audiocpp_package_id": "yingmusic_singer_plus_q8_0",
       "audiocpp_target_dir": "YingMusic-Singer-Plus-GGUF",
       "audiocpp_strip_prefix": "YingMusic-Singer-Plus-GGUF",
-      "hf_repo": "audio-cpp/audio.cpp-gguf",
+      "hf_repo": "catterda/YingMusic-Singer-Plus-GGUF",
+      "weights_source": "modelscope",
       "weights_glob": "YingMusic-Singer-Plus-GGUF/yingmusic-singer-plus-q8_0.gguf",
+      "weights_mirror": {
+        "source": "hf",
+        "repo": "audio-cpp/audio.cpp-gguf",
+        "glob": "YingMusic-Singer-Plus-GGUF/yingmusic-singer-plus-q8_0.gguf"
+      },
       "variants": [
         {
           "id": "q8_0",
