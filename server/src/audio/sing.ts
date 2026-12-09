@@ -270,10 +270,11 @@ export function buildSingMetadata(input: {
 }): { target: string; reference: string } {
   const target = `[${segment(input, 0)}]`;
   const melodySeconds = input.notes.reduce((a, n) => a + n.durS, 0);
-  const scale =
-    input.referenceSeconds > 0.2 && melodySeconds > 0.2
-      ? Math.min(4, Math.max(0.25, input.referenceSeconds / melodySeconds))
-      : 1;
+  // The runtime refuses a reference whose score outlasts its audio ("shorter
+  // than its score"), and a segment also carries 0.1 s of padding, so the
+  // stretch aims just inside the clip and never exceeds it.
+  const usable = Math.max(0.2, input.referenceSeconds - 0.2);
+  const scale = melodySeconds > 0.2 ? Math.min(1, usable / melodySeconds) : 1;
   const stretched: SingSegmentInput = {
     ...input,
     notes: input.notes.map((n) => ({ ...n, durS: n.durS * scale })),

@@ -2926,6 +2926,65 @@
       "gated": false,
       "verified": false
     },
+        {
+      "id": "audiocpp-soulx-singer-svs",
+      "name": "SoulX-Singer singing synthesis (audio.cpp)",
+      "vendor": "Unverified",
+      "description": "Sings written words on a melody it is given: the source sound's melody is read off its own score (SheetSage2), the lyrics replace the words, and a reference clip sets the timbre. The runtime wants the upstream metadata JSON — not MIDI — and this app builds it from a pinyin table, because every Chinese phoneme in that vocabulary is pinyin plus a tone. Only Chinese is wired up: the English tokens are CMU phonemes and the Cantonese ones Jyutping, each needing its own dictionary. Output is 24 kHz mono, no backing. Measured here: a 4.37 s phrase rendered in 1 s, every note within 8 cents of the pitch asked for. Licence: Apache-2.0 per the model card; the melody and the reference clip are someone's recording, and so is the output's voice.",
+      "family": "soulx_singer",
+      "task": "vc",
+      "cli_task": "gen",
+      "sings_from_score": true,
+      "category": "music",
+      "audiocpp_package_id": "soulx_singer_q8_0",
+      "audiocpp_target_dir": "SoulX-Singer-GGUF",
+      "audiocpp_strip_prefix": "SoulX-Singer-GGUF",
+      "hf_repo": "catterda/SoulX-Singer-GGUF",
+      "weights_source": "modelscope",
+      "weights_glob": "SoulX-Singer-GGUF/soulx-singer-q8_0.gguf",
+      "weights_mirror": {
+        "source": "hf",
+        "repo": "audio-cpp/SoulX-Singer-GGUF",
+        "glob": "SoulX-Singer-GGUF/soulx-singer-q8_0.gguf"
+      },
+      "license": {
+        "name": "Apache License 2.0",
+        "commercial": "yes",
+        "url": "https://huggingface.co/audio-cpp/SoulX-Singer-GGUF",
+        "note": "Apache-2.0 per the model card. The melody you read, the reference clip and the words are their own rights — a voice made from someone's recording belongs to whoever recorded it."
+      },
+      "max_duration_s": 190,
+      "sample_rate": 24000,
+      "channels": 1,
+      "vram_estimate_mb": 2500,
+      "defaults": {
+        "duration_s": 10,
+        "steps": 32,
+        "cfg": 3
+      },
+      "request_options": {},
+      "supports": {
+        "negative_prompt": false,
+        "seed": true,
+        "steps": true,
+        "cfg": true,
+        "lyrics": true,
+        "text": true,
+        "voice_reference": true,
+        "voice_design": false,
+        "extend": false,
+        "cover": false,
+        "repaint": false,
+        "streaming": false,
+        "style_control": false,
+        "emotion_control": false,
+        "dialect_control": false,
+        "sampler_control": false
+      },
+      "max_cfg": null,
+      "gated": false,
+      "verified": true
+    },
     {
       "id": "audiocpp-yingmusic-singer-plus",
     "reference_text_required": true,

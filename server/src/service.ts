@@ -26,6 +26,12 @@ import * as reference from "./audio/reference.js";
 import { designInstruction, designSummary, DESIGN_SCRIPT } from "./audio/voiceDesign.js";
 import { transcribeScore, transcriberPath } from "./audio/scoreTranscribe.js";
 import {
+  alignSyllables,
+  buildSingMetadata,
+  parseAbcNotes,
+  phoneTokens,
+} from "./audio/sing.js";
+import {
   captionAudio,
   captionWindow,
   estimateSeconds,
@@ -5233,6 +5239,126 @@ export class AudreamService {
     return this.jobs.submit("convert", { ...request }, runner);
   }
 
+  /**
+   * Sing the request's lyrics on the melody in the source sound.
+   *
+   * The melody comes off the source's own score — the same SheetSage2
+   * transcription the score panel shows — the words are what the page typed,
+   * and the timbre is the chosen voice's reference clip. The runtime wants all
+   * of that as its upstream metadata JSON; `audio/sing.ts` builds it.
+   */
+  private async runSing(
+    handle: JobHandle,
+    req: ConvertRequest,
+    source: Sound,
+    info: ModelInfo,
+  ): Promise<Record<string, unknown>> {
+    const lyrics = (req.lyrics ?? "").trim();
+    if (!lyrics) {
+      throw new ModelError("这个模型要唱你写的词——先把歌词填上。");
+    }
+    const tokens = phoneTokens(lyrics);
+    if (!tokens.length) {
+      throw new ModelError(
+        "歌词里要有汉字：这个模型的音素是拼音，它不认识的字符会被丢掉。",
+      );
+    }
+
+    if (!this.models.get(req.model).loaded) {
+      handle.phase("loading", `Loading ${info.name}`);
+      await this.models.load(req.model, (f, m) => handle.progress(f * 0.2, m, "loading"));
+    }
+    this.models.touch();
+
+    const sourcePath = this.absolutePath(source.id);
+    if (sourcePath === null) throw new ModelError(`Source sound '${source.id}' has no file on disk.`);
+    const refPath = this.voiceRefPath(req.voice_id);
+    if (refPath === null) throw new ModelError(`Voice '${req.voice_id}' has no reference clip.`);
+
+    const startS = req.source_start_s ?? null;
+    const endS = req.source_end_s ?? null;
+    const sliced = startS !== null || endS !== null;
+    const { audio: sourceAudio, sampleRate: sourceRate } = dsp.readWav(sourcePath);
+    let working = sourceAudio;
+    if (sliced) {
+      const from = Math.max(0, Math.round((startS ?? 0) * sourceRate));
+      const to = Math.min(
+        dsp.frameCount(sourceAudio),
+        Math.round((endS ?? source.duration_s) * sourceRate),
+      );
+      if (to - from < sourceRate * 0.5) {
+        throw new ModelError("那段太短了，至少给半秒的旋律。");
+      }
+      working = sourceAudio.map((ch) => ch.slice(from, to));
+    }
+
+    const tmp = await mkdtemp(join(tmpdir(), "audream-sing-"));
+    try {
+      const melodyPath = join(tmp, "melody.wav");
+      dsp.writeWav(melodyPath, working, sourceRate);
+      handle.phase("reading", "读旋律");
+      // The family takes the weights path, resolved the same way the score
+      // panel's transcription does.
+      const score = await transcribeScore(melodyPath, {
+        model: transcriberPath(this.config.paths.models),
+        progress: reporter(handle, 0.2, 0.5, "读旋律"),
+      });
+      const notes = parseAbcNotes(score).filter((note) => note.midi > 0);
+      if (notes.length < 2) {
+        throw new ModelError(
+          "那一段里没读到旋律——换一段有人声或乐器的，或者把选区拉长。",
+        );
+      }
+      handle.checkCancelled();
+
+      const aligned = alignSyllables(tokens, notes);
+      const referenceSeconds = this.referenceSeconds(req.voice_id);
+      const metadata = buildSingMetadata({
+        tokens: aligned.tokens,
+        notes: aligned.notes,
+        lyrics,
+        referenceSeconds,
+      });
+      const targetPath = join(tmp, "target.json");
+      const referencePath = join(tmp, "reference.json");
+      await writeFile(targetPath, metadata.target, "utf8");
+      await writeFile(referencePath, metadata.reference, "utf8");
+
+      handle.phase("generating", "唱");
+      const sung = await (
+        this.models.get(req.model) as AudioCppModel & {
+          sing: (
+            ref: string,
+            meta: { targetPath: string; referencePath: string },
+            options: Record<string, unknown>,
+          ) => Promise<{ audio: Float32Array[]; sampleRate: number }>;
+        }
+      ).sing(refPath, { targetPath, referencePath }, {
+        seed: req.seed ?? null,
+        requestOptions: Object.fromEntries(
+          Object.entries(req.request_options ?? {}).map(([k, v]) => [k, String(v)]),
+        ),
+        progress: reporter(handle, 0.5, 0.92, "唱"),
+      });
+      handle.checkCancelled();
+      return await this.writeDerivedSound(handle, req, source, sung, { sliced, startS, endS });
+    } finally {
+      await rm(tmp, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  /** How long a voice's reference clip is, for stretching its metadata. */
+  private referenceSeconds(voiceId: string): number {
+    const path = this.voiceRefPath(voiceId);
+    if (path === null) return 3;
+    try {
+      const { audio, sampleRate } = dsp.readWav(path);
+      return dsp.frameCount(audio) / sampleRate;
+    } catch {
+      return 3;
+    }
+  }
+
   private async runConvert(
     handle: JobHandle,
     req: ConvertRequest,
@@ -5243,6 +5369,9 @@ export class AudreamService {
     if (info.task !== "vc") {
       throw new ModelError(`${info.name} is not a voice-conversion model.`);
     }
+    // SoulX SVS sings written words on a melody it is given: the source is
+    // read as a score rather than re-voiced, so it takes its own path.
+    if (info.sings_from_score) return await this.runSing(handle, req, source, info);
 
     if (!model.loaded) {
       handle.phase("loading", `Loading ${info.name}`);
@@ -5319,6 +5448,18 @@ export class AudreamService {
     }
 
     handle.checkCancelled();
+    return await this.writeDerivedSound(handle, req, source, converted, { sliced, startS, endS });
+  }
+
+  /** Write a model's audio as a library take, filed where its source was. */
+  private async writeDerivedSound(
+    handle: JobHandle,
+    req: ConvertRequest,
+    source: Sound,
+    converted: { audio: Float32Array[]; sampleRate: number },
+    span: { sliced: boolean; startS: number | null; endS: number | null },
+  ): Promise<Record<string, unknown>> {
+    const { sliced, startS, endS } = span;
     handle.progress(0.95, "Writing audio", "encoding");
 
     const voice = this.db.getVoice(req.voice_id);
@@ -5373,6 +5514,7 @@ export class AudreamService {
     this.models.touch();
     return { sounds: [soundId] };
   }
+
 
   /** Filesystem path — MCP clients need this, HTTP clients need `file`. */
   absolutePath(soundId: string): string | null {
