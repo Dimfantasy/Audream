@@ -22,7 +22,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeftIcon,
@@ -313,8 +313,14 @@ export function VoiceSingingCreatePage() {
 
   const songs = useSounds({ limit: 200 });
   const items = songs.data?.items ?? [];
+  const [searchParams] = useSearchParams();
+  /** A song handed over from the Library's "make a voice from this". */
+  const fromId = searchParams.get("from");
+  const fromSound = useSound(fromId);
   const [songId, setSongId] = useState(memo.songId);
-  const song = items.find((s) => s.id === songId) ?? null;
+  const song =
+    items.find((s) => s.id === songId) ??
+    (fromSound.data?.id === songId ? fromSound.data : null);
 
   const separate = useSeparateSound();
   const upload = useUploadVoice();
@@ -405,6 +411,17 @@ export function VoiceSingingCreatePage() {
     setSelection({ start: 0, end: 0 });
     setName("");
   };
+
+  // Arriving from a take's own menu ("make a voice from this"): that song is
+  // the one to work on, and whatever the page was holding gives way to it.
+  const seededFrom = useRef<string | null>(null);
+  useEffect(() => {
+    if (!fromId || seededFrom.current === fromId) return;
+    seededFrom.current = fromId;
+    reset();
+    setSongId(fromId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fromId]);
 
   /** A vocal track the user already has — separated elsewhere, a stem from
    *  another tool, a dry take. Nothing is separated and nothing is written to

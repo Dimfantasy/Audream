@@ -408,14 +408,19 @@ export function mergeTags(existing: string[], suggested: string[]): string[] {
   return merged;
 }
 
-/** Every voice that some installed text-to-speech model can read, for the
- *  surfaces that pick a voice *first* and take the model from it. A voice
- *  whose model is gone (uninstalled, renamed) is left out: picking it could
- *  only produce a request naming a model the backend does not have. */
+/** Every voice some installed text-to-speech model can read, for the surfaces
+ *  that pick a voice *first* and take the model from it. A voice whose model is
+ *  gone (uninstalled, renamed) is left out: picking it could only produce a
+ *  request naming a model the backend does not have. A singing voice is left
+ *  out too — its clip is meant for a voice-conversion model and it carries no
+ *  text-to-speech model at all, so offering it here would only fail at read
+ *  time. */
 export function ttsVoices(voices: Voice[], models: Model[] | undefined): Voice[] {
   const tts = new Set((models ?? []).filter((m) => m.task === "tts").map((m) => m.id));
   return voices.filter(
-    (v) => (v.model_id && tts.has(v.model_id)) || (v.kind === "clone" && !v.model_id),
+    (v) =>
+      v.purpose !== "singing" &&
+      ((v.model_id && tts.has(v.model_id)) || (v.kind === "clone" && !v.model_id)),
   );
 }
 

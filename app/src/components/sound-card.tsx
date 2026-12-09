@@ -157,6 +157,12 @@ export function SoundCard({
   const separate = useSeparateSound();
   const openInStudio = useStoryFromSound();
   const { data: stories } = useStories(20);
+  /** Which shelf this take lives on — its own stated category for an import,
+   *  otherwise the category of the model that made it. It decides where "make a
+   *  voice from this" goes: a song is cut up on the singing page, a read is
+   *  cloned on the speech page, and an effect has no voice to make at all. */
+  const shelf =
+    sound.category ?? models?.find((m) => m.id === sound.model)?.category ?? null;
   /** Drop this sound onto a story's timeline, after whatever is already
    *  there, and say where it went. */
   const addToStory = (storyId: string, title: string) => {
@@ -631,10 +637,20 @@ export function SoundCard({
                     <SlidersHorizontalIcon />
                     {splittable ? "Split into tracks and open in studio…" : "Open in the studio"}
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => navigate(`/voice/new/clone?from=${sound.id}`)}>
-                    <MicIcon />
-                    Make a voice from this
-                  </DropdownMenuItem>
+                  {shelf !== "sfx" && (
+                    <DropdownMenuItem
+                      onClick={() =>
+                        navigate(
+                          shelf === "music"
+                            ? `/voice/new/song?from=${sound.id}`
+                            : `/voice/new/clone?from=${sound.id}`,
+                        )
+                      }
+                    >
+                      <MicIcon />
+                      Make a voice from this
+                    </DropdownMenuItem>
+                  )}
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
               {splittable && (
