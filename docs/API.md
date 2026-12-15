@@ -60,6 +60,8 @@ route answers `202 { "job_id": "..." }` and the work is followed through
 | GET | `/api/models/audiocpp/catalog` | Every catalog entry, enabled or not |
 | GET | `/api/models/audiocpp/runtime` | Which `audiocpp_cli` resolved, how, and where weights live |
 | POST | `/api/models/audiocpp/engine/install` | Install `audiocpp_cli`. Body `{ version?, backend? }` → job |
+| GET | `/api/models/acemusic/engine` | The installed acemusic.cpp builds and the newest GitHub release (`?refresh=1` bypasses the cache) |
+| POST | `/api/models/acemusic/engine/install` | Install or update an acemusic.cpp build. Body `{ version?, backend?: "vulkan" \| "cuda13" }` → job |
 | GET | `/api/models/{id}` | One model |
 | POST | `/api/models/{id}/download` | Download weights → job. Continues an interrupted download |
 | DELETE | `/api/models/{id}/download-failure` | Dismiss the remembered failure of the last download (`download_failure` on the model) |
@@ -71,7 +73,7 @@ route answers `202 { "job_id": "..." }` and the work is followed through
 
 | Method | Path | What it does |
 |---|---|---|
-| POST | `/api/generate` | Text to audio, or extend/cover/repaint an existing sound. Body `{ model, prompt, duration_s?, seed?, steps?, cfg?, negative_prompt?, lyrics?, variations?, tags?, source_sound_id?, edit?, edit_options?, session_id?, project_id?, request_options? }` → job. `prompt` may be empty when the request carries content of its own — an `edit`, a `score`, or `lyrics`; a written caption is a description the model re-arranges the piece around, and both music families render a blank one correctly (the blank take is the one that stays closest to the source). A key, tempo and metre named in `prompt` are lifted into `request_options` for a model that reads them as fields (ACE-Step's `keyscale`/`bpm`/`timesignature`), so a caller need not send them twice; an explicit value wins |
+| POST | `/api/generate` | Text to audio, or extend/cover/repaint an existing sound. Body `{ model, prompt, duration_s?, seed?, steps?, cfg?, negative_prompt?, lyrics?, variations?, tags?, source_sound_id?, edit?, edit_options?, engine?, auto_duration?, score?, cot?, plan?, melody_seed?, replay_sound_id?, session_id?, project_id?, request_options? }` → job. `prompt` may be empty when the request carries content of its own — an `edit`, a `lyrics`, or (for the engine that reads it) a `score` or `plan`; a written caption is a description the model re-arranges the piece around, and both music families render a blank one correctly (the blank take is the one that stays closest to the source). A key, tempo and metre named in `prompt` are lifted into `request_options` for a model that reads them as fields (ACE-Step's `keyscale`/`bpm`/`timesignature`), so a caller need not send them twice; an explicit value wins. `engine` is `audiocpp`, `yue2cpp` or `acemusic` for a model that offers more than one (otherwise the model's default). For an ACE Music take made from saved music codes, pass the source's `prompt`, `lyrics`, `plan`, `score`, `melody_seed` and `duration_s` with `replay_sound_id`; `seed`, `steps` and `request_options.sampler` may change. Any mismatch with the source falls back to a full language-model generation |
 | POST | `/api/separate` | Split a sound into stems. Body `{ model, source_sound_id, stems?: { keep: string[], rest: "discard" \| "merge" } }` → job |
 | POST | `/api/repaint` | Regenerate one window of a sound. Body `{ source_sound_id, start_s, end_s, prompt?, lyrics?, model?, strength?, mode?, seed?, variations? }` → job |
 | POST | `/api/speak` | Text to speech. Body `{ model, lines: [{ text, voice_id?, speaker? }], gap_s?, seed?, steps?, cfg?, name?, tags?, session_id?, project_id? }` → job |
@@ -82,6 +84,14 @@ route answers `202 { "job_id": "..." }` and the work is followed through
 | GET | `/api/jobs/{id}` | One job |
 | POST | `/api/jobs/{id}/cancel` | Cancel a queued or running job |
 | GET | `/api/jobs/{id}/events` | SSE stream of the job until it ends |
+
+**Music helpers** (`routes/music.ts`)
+
+| Method | Path | What it does |
+|---|---|---|
+| POST | `/api/music/plan` | Ask ACE Music to write an arrangement plan without rendering audio. Body `{ style, lyrics?, duration_s, bpm?, keyscale?, timesignature?, lm_seed? }` → `{ plan }`. `duration_s` is written into the plan; the engine's own probe renders one second |
+| POST | `/api/music/score` | Ask YuE2 to compose an ABC score without rendering it. Body `{ style?, lyrics?, cot?, temperature?, melody_seed? }` → `{ score }` |
+| POST | `/api/music/score/from-audio` | Transcribe a library sound to ABC. Body `{ sound_id, melody_only?, engine?: "yue2" \| "acemusic" }` → `{ score }`; `engine` picks the transcriber (default `yue2`) |
 
 **Library and files** (`routes/sounds.ts`, `routes/files.ts`)
 

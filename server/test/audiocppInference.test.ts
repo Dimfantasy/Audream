@@ -305,8 +305,8 @@ describe("catalog", () => {
     }
   });
 
-  it("names an audio.cpp package for every shipped entry", () => {
-    for (const s of specs.filter((x) => x.source === "builtin")) {
+  it("names an audio.cpp package for every audio.cpp built-in entry", () => {
+    for (const s of specs.filter((x) => x.source === "builtin" && x.native_engine === null)) {
       expect(s.audiocpp_package_id, s.id).toBeTruthy();
       expect(s.audiocpp_target_dir, s.id).toBeTruthy();
     }

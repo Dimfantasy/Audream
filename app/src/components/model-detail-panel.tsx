@@ -523,7 +523,12 @@ function ModelBody({ model, entry }: { model: Model; entry?: AudioCppCatalogEntr
           thinking it uninstalled the model. */}
       {(can.remove || removable) && (
         <div className="border-border flex flex-wrap gap-2 border-t pt-4">
-          {can.remove && !model.native_only && (
+          {can.remove &&
+            (!model.native_only ||
+              model.download_only ||
+              // ACE Music has no separate native-package row of its own; its
+              // weights live in the model row's delete dialog like any model.
+              model.native_package === undefined) && (
             <Button variant="destructive" size="sm" onClick={openDelete} disabled={remove.isPending}>
               <Trash2Icon />
               Delete weights

@@ -44,6 +44,9 @@ export interface ComposerSettings {
   /** ABC score to sing, on the native YuE2 engine. Empty lets the model
    *  compose it. */
   score: string;
+  /** Arrangement plan to follow (acemusic.cpp). Empty lets the engine write
+   *  one. */
+  plan: string;
   /** How the score stage works: melody + chords, melody only, or none. */
   cot: "full" | "melody" | "off";
   /** Let the model decide how long the piece is (it sings the score it
@@ -55,6 +58,8 @@ export interface ComposerSettings {
   /** Seed for the composition stage. Null is random; locking it keeps the
    *  melody while `seed` changes the singing. */
   melodySeed: number | null;
+  /** The melody / arrangement seed's own lock, same behaviour as `seedLocked`. */
+  melodySeedLocked: boolean;
   /** The chords the composed score is held to, by section name (the name the
    *  plan's `% name` line uses, lower case; `"*"` for every other section).
    *  A space separated list of symbols; an empty entry leaves that section to
@@ -93,6 +98,15 @@ export interface ComposerSettings {
    *  extended/covered without a fetch. Cleared by `reset`. */
   edit: EditKind | null;
   sourceSound: Sound | null;
+  /** Set while the form is primed to re-render this ACE Music take from its
+   *  saved music codes instead of running its language model. Editing any of
+   *  the fields that shaped those codes drops it (see `patchSettings`). */
+  replaySourceId: string | null;
+  /** The name shown in the workbench banner while replaying an arrangement. */
+  replaySourceName: string | null;
+  /** The saved take's own length, kept across workbench switches so returning
+   *  to Music restores the duration the replay must match. */
+  replaySourceDurationS: number | null;
   editOptions: EditOptions;
   /**
    * Family-specific knobs for the next render, by audio.cpp's own request
@@ -211,6 +225,30 @@ export function defaultEngine(model: Model | undefined): string | null {
 }
 
 /**
+ * The engine the form will show and the request will name.
+ *
+ * A remembered pick can belong to the previous model (or to the engine that
+ * generated a source take). Sending it unchanged made the select show one
+ * engine while the API received another, and the server refused. Resolve once
+ * here — prefer the remembered/default engine when it is available, else the
+ * first available one, else the first one — and use the result for both.
+ */
+export function resolveEngineId(
+  model: Model | undefined,
+  preferred: string | null | undefined,
+): string | null {
+  const engines = model?.engines ?? [];
+  if (!engines.length) return null;
+  const raw = preferred ?? defaultEngine(model);
+  return (
+    engines.find((e) => e.id === raw && e.available)?.id ??
+    engines.find((e) => e.available)?.id ??
+    engines[0]?.id ??
+    null
+  );
+}
+
+/**
  * The longest total an *extend* may ask for, which is not the model's own
  * maximum.
  *
@@ -227,6 +265,80 @@ export function clampExtendTotal(value: number, sourceDurationS: number): number
   return Math.min(Math.max(sourceDurationS + 1, value), MAX_EXTEND_TOTAL_S);
 }
 
+/** The controls that shaped an ACE arrangement's music codes. Changing any of
+ *  them while a replay is primed would leave the saved codes describing a
+ *  different song, so `patchSettings` drops the replay instead. Seed, steps,
+ *  sampler and quantity are deliberately absent: those are the performance
+ *  choices a replay exists to change. */
+const REPLAY_BREAKING_SETTINGS = [
+  "modelId",
+  "engine",
+  "prompt",
+  "negativePrompt",
+  "lyrics",
+  "plan",
+  "score",
+  "cot",
+  "autoDuration",
+  "melodyFreedom",
+  "melodySeed",
+  "melodySeedLocked",
+  "harmonyChords",
+  "harmonyPreset",
+  "chordVariety",
+  "outsideChords",
+  "sectionStrength",
+  "followSections",
+  "semanticTemperature",
+  "semanticTopP",
+  "semanticTopK",
+  "semanticRepetition",
+  "semanticWindow",
+  "semanticMinTokens",
+  "duration",
+  "edit",
+  "sourceSound",
+  "editOptions",
+] as const satisfies readonly (keyof ComposerSettings)[];
+
+/**
+ * Whether an edit keeps a primed replay valid.
+ *
+ * Only the three performance choices (flow seed, steps, sampler) may change;
+ * everything that shaped the saved music codes must stay. `draftSwap` exempts
+ * the prompt swap that happens when moving between the Speech/Music/SFX
+ * workbenches: that is not an edit to the music request.
+ */
+export function replaySettingsIntact(
+  prev: ComposerSettings,
+  next: ComposerSettings,
+  draftSwap = false,
+): boolean {
+  if (prev.replaySourceId === null) return true;
+  if (next.replaySourceId !== prev.replaySourceId) return false;
+  // The replay belongs to the Music workbench. Editing the prompt or picking
+  // a model for Speech/SFX must not consume it; the prompt draft swap already
+  // keeps the music words aside, and the model switch is marked separately.
+  if (next.promptKind != null && next.promptKind !== "music") return true;
+  if (
+    REPLAY_BREAKING_SETTINGS.some((key) => {
+      if (draftSwap && key === "prompt") return false;
+      return prev[key] !== next[key];
+    })
+  ) {
+    return false;
+  }
+  const keys = new Set([
+    ...Object.keys(prev.requestOptions),
+    ...Object.keys(next.requestOptions),
+  ]);
+  for (const key of keys) {
+    if (key === "sampler") continue;
+    if (prev.requestOptions[key] !== next.requestOptions[key]) return false;
+  }
+  return true;
+}
+
 const EMPTY_SETTINGS: ComposerSettings = {
   modelId: "",
   prompt: "",
@@ -235,10 +347,12 @@ const EMPTY_SETTINGS: ComposerSettings = {
   trackName: "",
   engine: null,
   score: "",
+  plan: "",
   cot: "full",
   autoDuration: false,
   melodyFreedom: null,
   melodySeed: null,
+  melodySeedLocked: false,
   harmonyChords: {},
   harmonyPreset: "",
   chordVariety: 0,
@@ -260,6 +374,9 @@ const EMPTY_SETTINGS: ComposerSettings = {
   tags: [],
   edit: null,
   sourceSound: null,
+  replaySourceId: null,
+  replaySourceName: null,
+  replaySourceDurationS: null,
   editOptions: {},
   requestOptions: {},
   stems: null,
@@ -287,7 +404,10 @@ interface SessionState {
    * than three identical prompt bubbles.
    */
   loadSession: (id: string, sounds: Sound[], projectId?: string | null) => void;
-  patchSettings: (p: Partial<ComposerSettings>) => void;
+  patchSettings: (
+    p: Partial<ComposerSettings>,
+    options?: { keepReplay?: boolean },
+  ) => void;
   setSettings: (s: ComposerSettings) => void;
   setJobId: (id: string | null) => void;
   addTurn: (turn: Turn) => void;
@@ -396,6 +516,7 @@ export const useSessionStore = create<SessionState>((set) => ({
               // The score box starts empty: reusing a session's words is
               // meant, reusing its score silently is not.
               score: "",
+              plan: "",
               cot: last.request.cot ?? "full",
               duration: last.request.duration_s,
               steps: last.request.steps ?? null,
@@ -403,13 +524,18 @@ export const useSessionStore = create<SessionState>((set) => ({
               tags: last.request.tags ?? [],
               edit: null,
               sourceSound: null,
+              replaySourceId: null,
+              replaySourceName: null,
+              replaySourceDurationS: null,
+              melodySeed: null,
+              melodySeedLocked: false,
               editOptions: {},
               requestOptions: {},
             }
           : s.settings,
       };
     }),
-  patchSettings: (p) =>
+  patchSettings: (p, options) =>
     set((s) => {
       /**
        * A model switch starts the new family from a clean slate.
@@ -425,14 +551,30 @@ export const useSessionStore = create<SessionState>((set) => ({
        */
       const switchedModel =
         p.modelId !== undefined && p.modelId !== s.settings.modelId;
+      const next: ComposerSettings = {
+        ...s.settings,
+        ...p,
+        ...(switchedModel && p.requestOptions === undefined
+          ? { requestOptions: {} }
+          : {}),
+      };
+      // Switching workbench swaps the prompt draft; that is not an edit to
+      // the music request and must not drop a primed replay.
+      const draftSwap =
+        p.promptKind !== undefined && p.promptKind !== s.settings.promptKind;
+      const replayKept =
+        options?.keepReplay === true
+          ? next.replaySourceId === s.settings.replaySourceId
+          : replaySettingsIntact(s.settings, next, draftSwap);
       return {
-        settings: {
-          ...s.settings,
-          ...p,
-          ...(switchedModel && p.requestOptions === undefined
-            ? { requestOptions: {} }
-            : {}),
-        },
+        settings: replayKept
+          ? next
+          : {
+              ...next,
+              replaySourceId: null,
+              replaySourceName: null,
+              replaySourceDurationS: null,
+            },
       };
     }),
   setSettings: (settings) => set({ settings }),
@@ -460,6 +602,15 @@ export const useSessionStore = create<SessionState>((set) => ({
           ? { ...t, sounds: t.sounds.filter((x) => x.id !== id) }
           : t,
       ),
+      settings:
+        s.settings.replaySourceId === id
+          ? {
+              ...s.settings,
+              replaySourceId: null,
+              replaySourceName: null,
+              replaySourceDurationS: null,
+            }
+          : s.settings,
     })),
   reset: () =>
     set((s) => ({
@@ -474,6 +625,12 @@ export const useSessionStore = create<SessionState>((set) => ({
         lyrics: "",
         trackName: "",
         score: "",
+        plan: "",
+        replaySourceId: null,
+        replaySourceName: null,
+        replaySourceDurationS: null,
+        melodySeed: null,
+        melodySeedLocked: false,
         tags: [],
         edit: null,
         sourceSound: null,

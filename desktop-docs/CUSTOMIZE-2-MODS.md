@@ -6,7 +6,7 @@
 |---|---|---|---|
 | 改文字、加语言、换术语 | `app\server\web\i18n\*.json` | 低 | 被覆盖 |
 | 加自己的模型 / 预设 | `data\models\custom.json` | 低 | **不受影响**（在 data 里） |
-| 改行为、加接口、改默认值 | `app\server\dist\*.js` 或 `src\*.ts` | 中 | 被覆盖 |
+| 改行为、加接口、改默认值 | `app\server\dist\*.js`（编译后的 JavaScript + sourcemap） | 中 | 被覆盖 |
 | 改界面布局、加按钮 | 需要界面源码（不在安装包里） | 高 | — |
 
 一句话：**能放进 `data\` 的改造最安全**，放进 `app\` 的每次升级都会被替换（03 讲怎么搬）。
@@ -64,23 +64,17 @@
 
 ## 4. 改服务的行为
 
-**做法 A：直接改编译产物（快，适合小改）**
+安装包里的服务端只有编译后的 JavaScript（`app\server\dist\*.js`）与 sourcemap，**没有 TypeScript 源码、`tsconfig.json` 或编译器**。
+
+**做法 A：直接改编译产物（适合小改）**
 
 `app\server\dist\` 里的 `.js` 就是实际运行的代码，可读；同名 `.js.map` 还能对回源码。改完重启应用即生效。
 
-适合：改一个默认值、加一行日志、把某个上限调大。
+适合：改一个默认值、加一行日志、把某个上限调大。动手前先备份整个 `app\server\dist`。
 
-**做法 B：改源码再编译（稳，适合持续改）**
+**做法 B：从源码构建（适合持续改、改逻辑）**
 
-`app\server\src\` 是完整的 TypeScript 源码（119 个文件），和 dist 一一对应。
-
-```powershell
-cd <安装目录>\app\server
-npm i -D typescript            # 安装包里没有编译器，需要一次 npm（要能联网）
-npx tsc -p tsconfig.json       # 产物写进 dist\
-```
-
-然后重启应用。改之前建议先备份整个 `app\server\dist`。
+源码与构建脚本在 GitHub 仓库 `Dimfantasy/Audream`（按仓库 README 的 Build from source，用 Node 22 构建）。构建后把 `repo\server\dist` 覆盖到安装目录的 `app\server\dist`（若改了界面，再把对应的 `web` 构建产物覆盖进去），然后重启应用。安装目录里不能直接编译；升级仍会替换 `app\`，源码级修改同样要按 `CUSTOMIZE-3-UPGRADE.md` 迁移。
 
 ## 5. 给智能体加技能
 

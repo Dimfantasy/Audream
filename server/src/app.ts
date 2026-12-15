@@ -58,6 +58,8 @@ import { registerVoices } from "./routes/voices.js";
 import { registerCalls } from "./routes/calls.js";
 import { envVar } from "./env.js";
 import { AudreamService } from "./service.js";
+import { maybeAutoStopAcemusicEngine } from "./models/acemusicNative.js";
+import { maybeAutoStopNativeEngine } from "./models/yue2Native.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -405,6 +407,15 @@ export function buildApp(config: Config, options: BuildAppOptions = {}): Fastify
     // The artwork engine holds VRAM the audio model wants, so it gets the
     // same idle treatment rather than sitting there between covers.
     void svc.image.maybeAutoStop(config.settings.auto_unload_minutes).catch(failed("artwork auto-stop failed"));
+    // The two dedicated native engines are not part of `models`: they run as
+    // their own child processes. Without this tick they held their VRAM until
+    // the app exited, so switching from ACE/YuE2 to another model could OOM.
+    try {
+      maybeAutoStopNativeEngine(config.settings.auto_unload_minutes);
+      maybeAutoStopAcemusicEngine(config.settings.auto_unload_minutes);
+    } catch (exc) {
+      console.warn(`native auto-stop failed: ${exc instanceof Error ? exc.message : exc}`);
+    }
   }, 30_000);
   idle.unref();
 

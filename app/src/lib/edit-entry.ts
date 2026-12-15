@@ -60,6 +60,9 @@ export function editSettings(
     settings: {
       ...current,
       modelId: chosen?.id ?? current.modelId,
+      // The edit's source words belong to the Music workbench; entering from
+      // Speech/SFX must not have the old music draft replace them.
+      promptKind: "music",
       prompt: sound.prompt,
       negativePrompt: "",
       lyrics: sound.lyrics ?? "",
@@ -75,6 +78,9 @@ export function editSettings(
       tags: sound.tags,
       edit: kind,
       sourceSound: sound,
+      replaySourceId: null,
+      replaySourceName: null,
+      replaySourceDurationS: null,
       // Only the knobs the target family actually reads; the form adds the
       // rest (ACE's melody preservation) as it is touched.
       editOptions: kind === "cover" ? { cover_strength: 1 } : {},

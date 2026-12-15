@@ -156,9 +156,25 @@ export function SoundDetailPage() {
     }
     useSessionStore.getState().patchSettings({
       modelId: sound.model,
+      // This request is for the Music workbench; mark the prompt as such so
+      // entering from Speech/SFX keeps these words instead of swapping in the
+      // old Music draft.
+      promptKind: "music",
       prompt: sound.prompt,
       lyrics: sound.lyrics ?? "",
       trackName: sound.name,
+      // ACE Music's plan and arrangement seed are part of the composition,
+      // like a score. Leaving the previous take's values behind would load A's
+      // words into B's arrangement. A reuse is also never a replay: only the
+      // Replay action is allowed to ask for B's saved music codes.
+      plan: sound.plan ?? "",
+      engine: sound.engine ?? null,
+      melodySeed: sound.melody_seed ?? null,
+      melodySeedLocked: sound.melody_seed != null,
+      replaySourceId: null,
+      replaySourceName: null,
+      replaySourceDurationS: null,
+      requestOptions: sound.sampler ? { sampler: sound.sampler } : {},
       score: sound.score ?? "",
       cot: sound.score ? "full" : "off",
       negativePrompt: sound.negative_prompt ?? "",

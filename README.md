@@ -30,14 +30,14 @@ This is a fork of Mirli (formerly Soundbox). What the fork adds: a Chinese inter
 |---|---|
 | **Windows 10 / 11 (x64)** |
 
-- Double-click and pick a folder (this build lives in `D:\Audream`).
+- Download the `.zip`, unzip it, run the setup inside and pick a folder (this build lives in `D:\Audream`).
 - The installer is **not code-signed**, so Windows asks first: More info → Run anyway.
 - Model weights download on first use, a few GB, with the size and the licence shown before each one.
 
 **Where GitHub is slow, put a mirror in front of the link.** It turns the release asset into an ordinary file download:
 
 ```
-https://ghfast.top/https://github.com/Dimfantasy/Audream/releases/download/v0.6.6/Audream_0.6.6_x64-setup.exe
+https://ghfast.top/https://github.com/Dimfantasy/Audream/releases/download/v0.7.2/Audream_0.7.2_x64-setup.zip
 ```
 
 `ghfast.top` and `gh-proxy.com` both work; try whichever is faster. The in-app updater already goes through them.
@@ -50,9 +50,9 @@ https://ghfast.top/https://github.com/Dimfantasy/Audream/releases/download/v0.6.
   node.exe           the bundled Node runtime
   uninstall.exe
   app\               the program — replaced wholesale on every upgrade
-    server\          the local server (dist is what runs, src is the same code)
+    server\          the local server (compiled JavaScript in dist + sourcemaps; source is in the repository)
     web\             the interface (built assets + the i18n catalogues)
-    docs\            the three customisation guides
+    docs\            the customisation guides and reference docs
   data\              your data — never touched by an upgrade
     audream.db       library, projects, sessions
     sounds\          the audio files
@@ -75,17 +75,21 @@ https://ghfast.top/https://github.com/Dimfantasy/Audream/releases/download/v0.6.
 
 ## Customising an install
 
-`app\docs\` carries three guides, shipped with the installer:
+`app\docs\` carries the customisation guides, shipped with the installer:
 
 | Document | What it covers |
 |---|---|
+| `00-START-HERE.md` | the house rules, a map of the docs, and an opening prompt for an agent |
+| `FORK-CHANGES.md` | what this fork changed, and what survives an upgrade |
 | `CUSTOMIZE-1-STRUCTURE.md` | what the program is made of, and what happens during one generation |
 | `CUSTOMIZE-2-MODS.md` | what can be changed and how the change takes effect — interface text, model list, server behaviour |
 | `CUSTOMIZE-3-UPGRADE.md` | what an upgrade overwrites, and how to carry a change onto the new version |
 
-**Can be changed:** interface text (`app\server\web\i18n\zh-CN.json`), your own model list (`data\models\custom.json`), server behaviour (`app\server\src` and the matching `.ts`/`.js` in `dist`).
+**Can be changed:** interface text (`app\server\web\i18n\zh-CN.json`), your own model list (`data\models\custom.json`), server behaviour (`app\server\dist\*.js` — the compiled JavaScript; the adjacent `.js.map` files map back to the source).
 
 **Hard to change:** the interface components themselves — those are build output. Layout and styling mean rebuilding from source.
+
+**Not in the install:** the TypeScript source, `tsconfig.json` and the compiler. Source-level changes mean building from this repository; the installed app carries only compiled output.
 
 An upgrade replaces `app\`, so a change either gets written down or gets carried across by the agent-migration prompt.
 
@@ -113,14 +117,17 @@ curl -H "X-Audream: 1" http://127.0.0.1:17495/api/sounds
 
 ## Models and licences
 
-The catalogue covers dozens of models across sound effects, music, speech, separator and voice conversion. The four that ship enabled:
+A few of the models the catalogue offers:
 
 | Model | What it makes | Licence | Commercial use |
 |---|---|---|---|
-| Stable Audio 3.0 SFX | effects, foley, ambience | Stability AI Community | ⚠️ under $1M revenue |
-| Stable Audio 3.0 Small Music | instrumentals, loops | Stability AI Community | ⚠️ under $1M revenue |
-| ACE-Step 1.5 Turbo | songs with lyrics; extend, cover, repaint | MIT | ✅ yes |
+| Stable Audio 3 Small SFX | effects, foley, ambience | Stability AI Community | ⚠️ under $1M revenue |
+| Stable Audio 3.0 Medium | instrumental music, sound design | Stability AI Community | ⚠️ under $1M revenue |
+| ACE-Step 1.5 Base (4B) | songs with lyrics; extend, cover, repaint | MIT | ✅ yes |
+| ACE Music V1 Flash | songs with lyrics; arrangement plan + ABC score | ACE Music Community (weights) | ⚠️ conditional; transcriber components non-commercial |
 | MiniMax Music 3 | songs with lyrics, about 10 GB of VRAM | MiniMax-Music3 Community | ⚠️ conditional |
+| IndexTTS-2.5 | speech synthesis and voice cloning | bilibili Model Use License | ⚠️ conditional |
+| YuE2 3B | songs, score-first, extension | CC BY-NC 4.0 | ❌ non-commercial |
 
 Any model whose licence could not be established is treated as non-commercial. This is a summary, not legal advice: read the licence before shipping what a model made.
 

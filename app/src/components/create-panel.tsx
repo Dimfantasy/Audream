@@ -23,7 +23,12 @@ import { PLAYER_DOCK_HEIGHT_PX } from "@/components/player-dock";
 import { WINDOW_TITLE_BAR_HEIGHT_PX } from "@/components/window-title-bar";
 import { useGenerateSession } from "@/hooks/use-generate-session";
 import { useModels } from "@/lib/queries";
-import { clampDuration, defaultEngine, preferredModel } from "@/lib/session-store";
+import {
+  clampDuration,
+  defaultEngine,
+  preferredModel,
+  useSessionStore,
+} from "@/lib/session-store";
 import type { ComposerSettings } from "@/lib/session-store";
 import { isDesktop } from "@/lib/desktop";
 import { usePlayerStore } from "@/lib/player-store";
@@ -61,12 +66,24 @@ function useModelForKind(kind: Kind) {
   const session = useGenerateSession();
   const { models, model, patch, modelsLoading, settings } = session;
   const kindModels = useMemo(
-    () => (models ?? []).filter((m) => m.category === kind && runnable(m)),
+    () =>
+      (models ?? []).filter(
+        (m) => m.category === kind && runnable(m) && !m.download_only,
+      ),
     [models, kind],
   );
   const remembered = settings.modelByKind;
   useEffect(() => {
-    const memory = remembered ?? {};
+    // A prefill (Replay/Regenerate/Reuse) rewrites the store in an effect that
+    // runs before this one, while this render's `model` and `remembered` are
+    // still the old values. Read the live store so this effect does not undo
+    // the requested model/duration/replay a frame later.
+    const live = useSessionStore.getState().settings;
+    const memory = live.modelByKind ?? {};
+    const liveModel = models?.find((m) => m.id === live.modelId);
+    // Leaving or entering a kind is an automatic model switch; it is not an
+    // edit to the Music request, so it must not drop a primed replay.
+    const switchingKind = liveModel !== undefined && liveModel.category !== kind;
     // Nothing runnable for this kind: clear the selection instead of leaving
     // the previous kind's model in place. Keeping it let this page say "a
     // music model" while sitting on Speech, and Create then rendered music —
@@ -74,33 +91,52 @@ function useModelForKind(kind: Kind) {
     // said it would. With the id cleared, the composer states the real
     // blocker ("no model chosen") and points at the model page.
     if (!kindModels.length) {
-      if (!modelsLoading && model && model.category !== kind) {
-        patch({ modelId: "", modelByKind: { ...memory, [model.category]: model.id } });
+      if (!modelsLoading && liveModel && liveModel.category !== kind) {
+        patch(
+          { modelId: "", modelByKind: { ...memory, [liveModel.category]: liveModel.id } },
+          { keepReplay: switchingKind },
+        );
       }
       return;
     }
-    if (model && model.category === kind && kindModels.some((m) => m.id === model.id)) {
+    if (
+      liveModel &&
+      liveModel.category === kind &&
+      kindModels.some((m) => m.id === liveModel.id)
+    ) {
       // Keep the per-kind memory in step with an explicit choice, so the next
       // switch away can still bring this kind back to it.
-      if (memory[kind] !== model.id) patch({ modelByKind: { ...memory, [kind]: model.id } });
+      if (memory[kind] !== liveModel.id) {
+        patch({ modelByKind: { ...memory, [kind]: liveModel.id } });
+      }
       return;
     }
     // What this kind was last left on, if it is still runnable here.
     const kept = memory[kind] ? kindModels.find((m) => m.id === memory[kind]) : undefined;
     const target = kept ?? preferredModel(kindModels)!;
+    // Returning to Music with a primed replay must restore the saved take's
+    // length, not the model's default: the server checks duration before it
+    // reuses the codes.
+    const targetDuration =
+      kind === "music" && live.replaySourceId && live.replaySourceDurationS != null
+        ? clampDuration(live.replaySourceDurationS, target)
+        : clampDuration(target.defaults.duration_s, target);
     // Remember the model we are leaving, so its own workbench gets it back.
     const next = { ...memory };
-    if (model && model.category !== kind) next[model.category] = model.id;
-    patch({
-      modelId: target.id,
-      modelByKind: { ...next, [kind]: target.id },
-      duration: clampDuration(target.defaults.duration_s, target),
-      steps: target.defaults.steps ?? null,
-      cfg: target.defaults.cfg ?? null,
-      engine: defaultEngine(target),
-    });
+    if (liveModel && liveModel.category !== kind) next[liveModel.category] = liveModel.id;
+    patch(
+      {
+        modelId: target.id,
+        modelByKind: { ...next, [kind]: target.id },
+        duration: targetDuration,
+        steps: target.defaults.steps ?? null,
+        cfg: target.defaults.cfg ?? null,
+        engine: defaultEngine(target),
+      },
+      { keepReplay: switchingKind },
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only the model list or the selected model should retrigger this
-  }, [kindModels, model, kind, remembered, modelsLoading]);
+  }, [kindModels, model, kind, remembered, modelsLoading, models, patch]);
   /** Remember the choice the moment it is made, keyed by this workbench — not
    *  only from the effect above, which runs a render later and can lose the
    *  race with an immediate switch to another kind. */
@@ -120,16 +156,6 @@ function useModelForKind(kind: Kind) {
 function MusicForm() {
   const s = useModelForKind("music");
   const { data: models } = useModels();
-  // The last score the engine handed back, newest turn first. Offered as "use
-  // the last score" — a composition you can keep while changing the take.
-  const recentScore = useMemo(() => {
-    for (let i = s.turns.length - 1; i >= 0; i--) {
-      for (const sound of s.turns[i].sounds) {
-        if (sound.score) return sound.score;
-      }
-    }
-    return null;
-  }, [s.turns]);
   return (
     <MusicRequestForm
       settings={s.settings}
@@ -150,7 +176,6 @@ function MusicForm() {
       cancelCurrent={s.cancelCurrent}
       estimateS={s.estimateS}
       estimateNote={s.estimateNote}
-      recentScore={recentScore}
       projects={s.projects}
       projectId={s.projectId}
       onChangeProject={s.changeProject}

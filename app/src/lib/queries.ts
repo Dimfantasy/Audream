@@ -33,6 +33,7 @@ import {
   type AudioCppRuntimeStatus,
   type AudioCppRelease,
   type Yue2EngineState,
+  type AcemusicEngineState,
   type LoraState,
   type LocalProbe,
   type EnhanceLyricsRequest,
@@ -104,6 +105,7 @@ export const qk = {
   audiocppRuntime: ["audiocpp-runtime"] as const,
   audiocppRelease: ["audiocpp-release"] as const,
   yue2Engine: ["yue2-engine"] as const,
+  acemusicEngine: ["acemusic-engine"] as const,
   lora: ["lora"] as const,
   sounds: (query: SoundQuery) => ["sounds", query] as const,
   sound: (id: string) => ["sound", id] as const,
@@ -563,6 +565,30 @@ export function useYue2EngineInstall() {
     mutationFn: (body) => api.installYue2Engine(body),
     onError: fail("Could not start the yue2.cpp engine install"),
     onSuccess: () => void qc.invalidateQueries({ queryKey: qk.yue2Engine }),
+  });
+}
+
+/** The acemusic.cpp engine and its newest release. */
+export function useAcemusicEngine(): UseQueryResult<AcemusicEngineState> {
+  return useQuery({
+    queryKey: qk.acemusicEngine,
+    queryFn: () => api.getAcemusicEngine(),
+    retry: 0,
+    staleTime: 10 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** Install or update one acemusic.cpp build; the job stream carries the progress. */
+export function useAcemusicEngineInstall() {
+  const qc = useQueryClient();
+  return useMutation<JobRef, Error, { version?: string; backend?: string } | undefined>({
+    mutationFn: (body) => api.installAcemusicEngine(body),
+    onError: fail("Could not start the acemusic.cpp engine install"),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: qk.acemusicEngine });
+      void qc.invalidateQueries({ queryKey: qk.models });
+    },
   });
 }
 

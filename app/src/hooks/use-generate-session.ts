@@ -55,6 +55,8 @@ import {
   nextTurnId,
   preferredModel,
   defaultEngine,
+  replaySettingsIntact,
+  resolveEngineId,
   useSessionStore,
   type ComposerSettings,
   type Turn,
@@ -162,6 +164,19 @@ export function wireRequestOptions(
     // `params` list, so the capability is what lets it through.
     offered.add("sampler_mode");
   }
+  if (model?.family === "acemusic") {
+    // The same three facts other families take as request options, plus the
+    // engine's two flow samplers. The workbench's style-elements row already
+    // reads tempo/key/metre out of the prompt; this lets acemusic.cpp hold the
+    // sampler to the same values.
+    offered.add("bpm");
+    offered.add("keyscale");
+    offered.add("timesignature");
+    offered.add("sampler");
+    offered.add("plan_sampling");
+    offered.add("abc_sampling");
+    offered.add("music_sampling");
+  }
   /** The vector and the written emotion are two answers to one question; when
    *  the vector is set it is the one the reader chose, so the text-side keys
    *  stay out of the request even while their values are still stored (the
@@ -233,6 +248,10 @@ export function buildRequest(
    *  take. Named so the served stems are the ones the chips offered. */
   separatorId: string | null = null,
 ): GenerateRequest {
+  // The engine that will actually run this request. A model with one dedicated
+  // engine still sends its id when the user left the picker to the default, so
+  // the fields below can be offered only to the engine that reads them.
+  const engineId = resolveEngineId(model, settings.engine);
   return {
     model: settings.modelId,
     prompt: settings.prompt.trim(),
@@ -248,14 +267,25 @@ export function buildRequest(
         : null,
     // Only a model that offers a choice sends one; a single-engine model gets
     // null and the server runs audio.cpp exactly as before.
-    engine: model?.engines?.length ? settings.engine : null,
+    engine: engineId,
     // Score and mode belong to the engine that reads them. A model without an
     // engine choice (or one whose score stage means nothing) drops them.
     score:
-      model?.engines?.length && settings.cot !== "off" && settings.score.trim()
+      (engineId === "yue2cpp" || engineId === "acemusic") &&
+      settings.cot !== "off" &&
+      settings.score.trim()
         ? settings.score.trim()
         : null,
-    cot: model?.engines?.length ? settings.cot : null,
+    cot: engineId ? settings.cot : null,
+    // ACE Music's arrangement plan. The engine writes one when this is empty;
+    // a supplied plan is followed unless the explicit tempo/key/metre above it
+    // override a field.
+    plan: engineId === "acemusic" && settings.plan.trim() ? settings.plan.trim() : null,
+    // Set only while the workbench is replaying an ACE arrangement from its
+    // saved music codes. The server checks the content still matches before
+    // using those codes, and otherwise runs the full language model.
+    replay_sound_id:
+      engineId === "acemusic" ? (settings.replaySourceId ?? null) : null,
     duration_s: settings.duration,
     // Left to the model only where it can actually decide: the native engine
     // renders the whole score it composed, ACE-Step's planner picks its own
@@ -265,14 +295,14 @@ export function buildRequest(
       settings.autoDuration && model?.auto_duration && !(settings.edit && settings.sourceSound)
         ? true
         : null,
-    abc_temperature: model?.engines?.length ? settings.melodyFreedom : null,
-    melody_seed: model?.engines?.length ? settings.melodySeed : null,
+    abc_temperature: engineId === "yue2cpp" ? settings.melodyFreedom : null,
+    melody_seed: engineId && settings.melodySeedLocked ? settings.melodySeed : null,
     // The chord plan, only on the engine that plans a score. An untouched form
     // sends null, which leaves the composer exactly as it was.
-    harmony: model?.engines?.length ? harmonyFromSettings(settings) : null,
+    harmony: engineId === "yue2cpp" ? harmonyFromSettings(settings) : null,
     // The audio-codes stage's sampling. Only what the screen set is sent; the
     // engine fills the rest from the checkpoint's preset.
-    semantic_sampling: model?.engines?.length
+    semantic_sampling: engineId === "yue2cpp"
       ? buildSemanticSampling({
           temperature: settings.semanticTemperature,
           topP: settings.semanticTopP,
@@ -455,7 +485,8 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
   const models = useMemo(
     () =>
       allModels?.filter(
-        (e) => (e.task === "gen" || e.task === "tts") && !isDesignOnlyModel(e),
+        (e) =>
+          (e.task === "gen" || e.task === "tts") && !isDesignOnlyModel(e) && !e.download_only,
       ),
     [allModels],
   );
@@ -613,7 +644,10 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
         duration: settings.duration,
         sourceDurationS: settings.sourceSound?.duration_s ?? null,
         score: settings.score,
+        plan: settings.plan,
         lyrics: settings.lyrics,
+        cot: settings.cot,
+        engine: settings.engine,
       }),
     [
       settings.prompt,
@@ -622,7 +656,10 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
       settings.duration,
       settings.sourceSound,
       settings.score,
+      settings.plan,
       settings.lyrics,
+      settings.cot,
+      settings.engine,
       model,
       modelsLoading,
     ],
@@ -701,10 +738,24 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
   const prevModelId = useRef("");
   useEffect(() => {
     if (!model || model.id === prevModelId.current) return;
+    const previousModel = models?.find((m) => m.id === prevModelId.current);
     const first = prevModelId.current === "";
     prevModelId.current = model.id;
     if (first) return; // initial selection already applied its defaults
+    // Moving between Speech / Music / SFX is not a model change inside one
+    // workbench: `useModelForKind` sets that kind's engine and defaults, while
+    // the Music plan/score/lyrics and the primed replay must survive the trip.
+    // The same holds for any model change while another workbench is open:
+    // its reset would delete the Music composition the replay is tied to.
     const s = useSessionStore.getState().settings;
+    const otherWorkbench =
+      kind !== null && kind !== "music" && s.replaySourceId !== null;
+    if (
+      (previousModel !== undefined && previousModel.category !== model.category) ||
+      otherWorkbench
+    ) {
+      return;
+    }
     patch({
       duration: clampDuration(s.duration || model.defaults.duration_s, model),
       // Always take the new model's own tuned defaults here, never the
@@ -731,6 +782,7 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
       // does not follow the new one.
       engine: defaultEngine(model),
       score: "",
+      plan: "",
       cot: "full",
       // An edit in progress is the exception: its words belong to the
       // source sound, not to the model, so switching models to one that
@@ -741,9 +793,11 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
         : { lyrics: "", trackName: "", edit: null, sourceSound: null, editOptions: {} }),
       seed: null,
       seedLocked: false,
+      melodySeed: null,
+      melodySeedLocked: false,
       tags: [],
     });
-  }, [model, patch]);
+  }, [model, models, kind, patch]);
 
   /* "Reuse prompt" handoff from the Library and the sidebar's Recent list. */
   const prefill = usePrefillStore((s) => s.prefill);
@@ -757,14 +811,17 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
       negativePrompt: prefill.negative_prompt,
       lyrics: prefill.lyrics,
       trackName: prefill.track_name,
-      engine: null,
-      score: "",
-      cot: "full",
+      engine: prefill.engine ?? null,
+      score: prefill.score ?? "",
+      plan: prefill.plan ?? "",
+      cot: prefill.cot ?? "full",
       autoDuration: false,
       melodyFreedom: null,
-      melodySeed: null,
-      // A reused prompt carries the words and the knobs that shaped the take,
-      // not a chord plan: that is a decision about this render.
+      melodySeed: prefill.melody_seed ?? null,
+      melodySeedLocked: prefill.melody_seed != null,
+      // A reused prompt carries the words and the knobs that shaped the take;
+      // "regenerate" may also bring its plan and score, but never its chord
+      // plan — that is a decision about this render.
       harmonyChords: {},
       harmonyPreset: "none",
       chordVariety: 0,
@@ -786,8 +843,11 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
       tags: prefill.tags,
       edit: null,
       sourceSound: null,
+      replaySourceId: prefill.replay_sound_id ?? null,
+      replaySourceName: prefill.replay_source_name ?? null,
+      replaySourceDurationS: prefill.replay_sound_id ? prefill.duration_s : null,
       editOptions: {},
-      requestOptions: {},
+      requestOptions: prefill.sampler ? { sampler: prefill.sampler } : {},
       // Reusing a prompt means the words, not the plumbing: a split is a
       // decision about this render, made on this screen.
       stems: null,
@@ -816,7 +876,18 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
   const submitWith = useCallback(
     (overrides?: Partial<ComposerSettings>, options?: { insert?: TurnInsert }) => {
       const current = useSessionStore.getState().settings;
-      const settings = overrides ? { ...current, ...overrides } : current;
+      const merged = overrides ? { ...current, ...overrides } : current;
+      // Overrides (studio/assistant) bypass `patchSettings`; apply the same
+      // replay guard here so a changed prompt/plan/score/model cannot leave
+      // the banner promising an LM-free replay the server will ignore.
+      const settings = replaySettingsIntact(current, merged)
+        ? merged
+        : {
+            ...merged,
+            replaySourceId: null,
+            replaySourceName: null,
+            replaySourceDurationS: null,
+          };
       // No longer gated on `running`: several turns can be in flight at
       // once, each tracking its own job and its own SSE stream (see
       // `pendingJobIds` above) — the old single-`jobId` gate here is what
@@ -833,10 +904,20 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
       // button and the hotkey read — including that the content has to be
       // usable by *this* model (lyrics only for a family that sings, a score
       // only for the engine that reads one).
+      const engineId = resolveEngineId(model, settings.engine);
+      const aceOnly = engineId === "acemusic";
+      const readsScore = engineId === "yue2cpp" || engineId === "acemusic";
+      // A score is only content while the score stage is on: "No score" hides
+      // the box and `buildRequest` leaves it out of the request.
+      const scoreContent =
+        readsScore && settings.cot !== "off" ? settings.score : "";
+      const aceContent = Boolean(settings.plan.trim() || scoreContent.trim());
       const hasContent =
         Boolean(settings.edit) ||
-        (model?.supports.lyrics === true && settings.lyrics.trim() !== "") ||
-        (model?.engines?.some((e) => e.id === "yue2cpp") === true && settings.score.trim() !== "");
+        (aceOnly
+          ? aceContent
+          : (model?.supports.lyrics === true && settings.lyrics.trim() !== "") ||
+            (readsScore && scoreContent.trim() !== ""));
       if (!settings.modelId || (!settings.prompt.trim() && !hasContent)) return;
       if (overrides) {
         prevModelId.current = settings.modelId; // no re-clamp over a deliberate choice
@@ -1037,7 +1118,7 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
 
   /** Load a past turn's request back into the controls. */
   const reuseTurn = useCallback(
-    (turn: Turn) => {
+    (turn: Turn, preserveComposition = false) => {
       const r = turn.request;
       prevModelId.current = r.model;
       setSettings({
@@ -1048,12 +1129,16 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
         trackName: r.track_name ?? "",
         engine: r.engine ?? null,
         // A reused turn replays its words and settings, not its score: the
-        // score box is where the *next* composition is decided.
-        score: "",
+        // score box is where the *next* composition is decided. Retry is the
+        // exception: it asks for the same request again, so plan/score/replay
+        // travel with it.
+        score: preserveComposition ? (r.score ?? "") : "",
+        plan: preserveComposition ? (r.plan ?? "") : "",
         cot: r.cot ?? "full",
         autoDuration: Boolean(r.auto_duration),
         melodyFreedom: r.abc_temperature ?? null,
         melodySeed: r.melody_seed ?? null,
+        melodySeedLocked: r.melody_seed != null,
         harmonyChords: Object.fromEntries(
           Object.entries(r.harmony?.chords ?? {}).map(([name, list]) => [name, list.join(" ")]),
         ),
@@ -1077,10 +1162,18 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
         tags: r.tags ?? [],
       edit: null,
       sourceSound: null,
+      replaySourceId: preserveComposition ? (r.replay_sound_id ?? null) : null,
+      replaySourceName: null,
+      replaySourceDurationS:
+        preserveComposition && r.replay_sound_id ? r.duration_s : null,
       editOptions: {},
       // A reused turn replays its words and settings; family knobs are not
       // part of the recorded request, so they start from the defaults again.
-      requestOptions: {},
+      requestOptions: preserveComposition
+        ? Object.fromEntries(
+            Object.entries(r.request_options ?? {}).map(([key, value]) => [key, String(value)]),
+          )
+        : {},
       stems: r.separate ?? null,
       });
       document.getElementById("prompt")?.focus();
@@ -1099,7 +1192,7 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
       // turn does not carry; resubmitting would quietly become a plain
       // generation of the same prompt. Callers hide Retry for those.
       if (turn.request.edit) return;
-      reuseTurn(turn);
+      reuseTurn(turn, true);
       removeTurn(turn.id);
       submitWith();
     },

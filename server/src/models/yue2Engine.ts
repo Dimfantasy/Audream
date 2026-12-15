@@ -118,7 +118,10 @@ interface InstalledMarker {
 
 function readJson<T>(path: string): T | null {
   try {
-    return JSON.parse(readFileSync(path, "utf8")) as T;
+    // Markers written by PowerShell (Get-Content / Set-Content) can carry a
+    // UTF-8 BOM. JSON.parse rejects it, which used to make a perfectly valid
+    // installed.json look like an unknown version and kept "更新" enabled.
+    return JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, "")) as T;
   } catch {
     return null;
   }

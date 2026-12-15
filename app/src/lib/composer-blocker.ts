@@ -12,6 +12,7 @@
 
 import type { EditKind, Model } from "@/lib/api";
 import { isNotReady, notReadyReason } from "@/lib/model-ready";
+import { resolveEngineId } from "@/lib/session-store";
 
 export interface ComposerBlocker {
   /** What stops the run and what to do about it. One sentence. */
@@ -39,9 +40,18 @@ export function composerBlocker(input: {
   /** A score to sing, and the words to sing over it. Either one is content of
    *  its own — see the prompt check below. */
   score?: string;
+  plan?: string;
   lyrics?: string;
+  /** "No score" hides the score box *and* keeps it out of the request, so a
+   *  stale score draft must not be what licenses an empty prompt. */
+  cot?: "full" | "melody" | "off";
+  /** The remembered pick; the engine that will actually run is resolved
+   *  against what this model offers and what is installed. */
+  engine?: string | null;
 }): ComposerBlocker | null {
   const { prompt, modelId, model, modelsLoading, edit } = input;
+  const score = input.cot === "off" ? "" : (input.score ?? "");
+  const engineId = resolveEngineId(model, input.engine);
 
   if (!modelId || !model) {
     if (modelsLoading) return { sentence: "Loading the model list." };
@@ -90,6 +100,22 @@ export function composerBlocker(input: {
       break;
   }
 
+  // acemusic.cpp always starts from a caption. The server fills that caption
+  // from a plan (or a generic score description) when the style box is empty,
+  // so those two are content of their own here too; with neither, requiring a
+  // style keeps the button honest instead of letting the engine fail.
+  const aceOnly = engineId === "acemusic";
+  const aceContent = Boolean(input.plan?.trim() || score.trim());
+  if (aceOnly && !prompt.trim() && !aceContent) {
+    return {
+      sentence:
+        input.cot === "off"
+          ? `${model.name} needs a style description or an arrangement plan to work from.`
+          : `${model.name} needs a style description, or an arrangement plan or score to work from.`,
+      focusPrompt: true,
+    };
+  }
+
   if (edit) {
     if (!model.supports[edit]) {
       return {
@@ -119,11 +145,12 @@ export function composerBlocker(input: {
   // the same check (`carriesContentFor` in service.ts) and refuses with a
   // sentence; doing it here too is what keeps the button from offering it.
   const canSing = model.supports.lyrics === true;
-  const readsScore = model.engines?.some((e) => e.id === "yue2cpp") === true;
+  const readsScore = engineId === "yue2cpp" || engineId === "acemusic";
   const hasContent =
     Boolean(edit) ||
     (canSing && Boolean(input.lyrics?.trim())) ||
-    (readsScore && Boolean(input.score?.trim()));
+    (readsScore && Boolean(score.trim())) ||
+    (aceOnly && aceContent);
   if (!prompt.trim() && !hasContent) {
     return {
       sentence:

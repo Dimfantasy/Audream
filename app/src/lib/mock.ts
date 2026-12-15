@@ -26,6 +26,8 @@ import type {
   EnhanceLyricsResponse,
   EnhanceRequest,
   EnhanceResponse,
+  PlanDraftRequest,
+  PlanDraftResponse,
   ScoreDraftRequest,
   ScoreDraftResponse,
   ScoreFromAudioRequest,
@@ -2662,6 +2664,65 @@ export const mockApi: AudreamApi = {
     return { job_id: "mock-yue2-engine-job" };
   },
 
+  async getAcemusicEngine() {
+    await wait(40);
+    return {
+      installed: true,
+      dir: "mock/tools/acemusic-cpp",
+      builds: [
+        {
+          id: "vulkan",
+          label: "Vulkan + CPU",
+          backend: "vulkan+cpu",
+          version: "v1",
+          dir: "mock/tools/acemusic-cpp/builds/vulkan",
+          present: true,
+          partial: false,
+        },
+        {
+          id: "cuda13",
+          label: "CUDA 13 + CPU",
+          backend: "cuda13+cpu",
+          version: null,
+          dir: "mock/tools/acemusic-cpp/builds/cuda13",
+          present: false,
+          partial: false,
+        },
+      ],
+      latest: {
+        tag: "v1",
+        published_at: "2026-12-15T08:29:02Z",
+        from_cache: false,
+        builds: [
+          {
+            id: "vulkan",
+            label: "Vulkan + CPU",
+            asset: "acemusic.cpp-windows-x64-vulkan-cpu.zip",
+            size: 16_709_894,
+            url: "https://github.com/Dimfantasy/acemusic.cpp-windows/releases/download/v1/acemusic.cpp-windows-x64-vulkan-cpu.zip",
+            installed: true,
+          },
+          {
+            id: "cuda13",
+            label: "CUDA 13 + CPU",
+            asset: "acemusic.cpp-windows-x64-cuda13.zip",
+            size: 585_471_150,
+            url: "https://github.com/Dimfantasy/acemusic.cpp-windows/releases/download/v1/acemusic.cpp-windows-x64-cuda13.zip",
+            installed: false,
+          },
+        ],
+      },
+      latest_error: null,
+      active_job_id: null,
+      release_page: "https://github.com/Dimfantasy/acemusic.cpp-windows/releases",
+    };
+  },
+
+  async installAcemusicEngine() {
+    await wait(40);
+    return { job_id: "mock-acemusic-engine-job" };
+  },
+
   async getAudioCppEngineUpdate() {
     await wait(40);
     return {
@@ -4469,6 +4530,19 @@ export const mockApi: AudreamApi = {
         `X:1\nT:${first.trim().slice(0, 40)}\nM:4/4\nL:1/16\nQ:1/4=96\nK:D\n` +
         `% verse\nV: Vocal\n${notes.map((n) => `"D"${n}|`).join("")}\n` +
         `V: Ins\n${notes.map(() => "Z4|").join("")}\n`,
+    };
+  },
+
+  async draftPlan(req: PlanDraftRequest): Promise<PlanDraftResponse> {
+    await wait(700);
+    return {
+      plan:
+        `bpm: ${req.bpm ?? 92}\n` +
+        `caption: ${req.style.trim().slice(0, 180)}\n` +
+        `duration: ${req.duration_s}\n` +
+        `keyscale: ${req.keyscale ?? "C major"}\n` +
+        `language: ${req.lyrics?.trim() ? "en" : "zxx"}\n` +
+        `timesignature: ${(req.timesignature ?? "4/4").split("/")[0]}\n`,
     };
   },
 

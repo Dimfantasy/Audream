@@ -368,6 +368,9 @@ export interface Model {
   /** Runs on its dedicated engine only — no audio.cpp package to download, so
    *  nothing may offer one. */
   native_only?: boolean;
+  /** Weights can be downloaded and removed here, but no generation adapter
+   *  runs this entry yet; generation pickers leave it out. */
+  download_only?: boolean;
   /** The audio.cpp package is on disk even though it is unused (installed
    *  before the entry became native-only): shown only to offer deletion. */
   audio_weights_on_disk?: boolean;
@@ -1085,12 +1088,30 @@ export interface ScoreDraftResponse {
   score: string;
 }
 
+/** POST /api/music/plan — ACE Music's arrangement plan on its own. */
+export interface PlanDraftRequest {
+  style: string;
+  lyrics?: string;
+  duration_s: number;
+  bpm?: number | null;
+  keyscale?: string | null;
+  timesignature?: string | null;
+  lm_seed?: number | null;
+}
+
+export interface PlanDraftResponse {
+  plan: string;
+}
+
 /** A score read off a recording — the yue2 engine's own transcriber, so the
  *  ABC it returns can go straight back into a request. */
 export interface ScoreFromAudioRequest {
   sound_id: string;
   /** Drop the chord symbols and keep the melody alone. */
   melody_only?: boolean;
+  /** Which engine's transcriber reads the recording. Omitted keeps the YuE2
+   *  one, which is what older callers always used. */
+  engine?: "yue2" | "acemusic";
 }
 
 export interface Sound {
@@ -1105,6 +1126,17 @@ export interface Sound {
   /** The ABC score the model composed, when its engine reports one (the
    *  native yue2.cpp engine). Null for every other engine. */
   score?: string | null;
+  /** The arrangement plan the engine wrote (acemusic.cpp's plan), when it
+   *  reports one. Null for every other engine. */
+  plan?: string | null;
+  /** ACE Music's language-model seed, kept so a re-render starts from the
+   *  same arrangement seed. */
+  melody_seed?: number | null;
+  /** ACE Music's flow sampler ("ab3" / "euler"). */
+  sampler?: string | null;
+  /** This take has saved music codes, so it can be re-rendered without the
+   *  language model. */
+  replayable?: boolean;
   /** Which engine rendered this ("yue2cpp" / "audiocpp"), for a model that
    *  offers more than one. Null for a single-engine model. */
   engine?: string | null;
@@ -1251,6 +1283,8 @@ export interface GenerateRequest {
   /** An ABC score to sing — the native YuE2 engine reads it; empty lets the
    *  model compose one. */
   score?: string | null;
+  /** An arrangement plan to follow (acemusic.cpp's plan). */
+  plan?: string | null;
   /** Score mode for the native YuE2 engine: melody + chords, melody only, or
    *  none. */
   cot?: "full" | "melody" | "off" | null;
@@ -1286,6 +1320,9 @@ export interface GenerateRequest {
    *  Needs `edit`; the model must declare `supports.<edit>`. The result
    *  comes back as a new sound whose `parent_id` is this one. */
   source_sound_id?: string | null;
+  /** Re-render this ACE Music take from its saved music codes; only used when
+   *  the fields that shaped them are still the same. */
+  replay_sound_id?: string | null;
   /** "extend" continues the source to `duration_s` total; "cover" re-renders
    *  it in the style of `prompt` at the source's length; "repaint" redoes
    *  `edit_options.repaint_start_s..repaint_end_s`. */
@@ -2463,6 +2500,33 @@ export interface Yue2EngineState {
   active_job_id: string | null;
 }
 
+/** One acemusic.cpp build on disk. */
+export interface AcemusicEngineBuildState {
+  id: string;
+  label: string;
+  backend: string;
+  version: string | null;
+  dir: string;
+  present: boolean;
+  partial: boolean;
+}
+
+/** The acemusic.cpp engines on disk, and what its GitHub release publishes. */
+export interface AcemusicEngineState {
+  installed: boolean;
+  dir: string;
+  builds: AcemusicEngineBuildState[];
+  latest: {
+    tag: string;
+    published_at: string | null;
+    builds: { id: string; label: string; asset: string; size: number | null; url: string; installed: boolean }[];
+    from_cache: boolean;
+  } | null;
+  latest_error: string | null;
+  active_job_id: string | null;
+  release_page: string;
+}
+
 export interface AudioCppEngineUpdate {
   installed: string | null;
   latest: string | null;
@@ -2594,6 +2658,9 @@ export interface AudreamApi {
   getYue2Engine(refresh?: boolean): Promise<Yue2EngineState>;
   /** Install or update the yue2.cpp engine from its GitHub release. */
   installYue2Engine(body?: { version?: string; backend?: string }): Promise<JobRef>;
+  /** The acemusic.cpp engine itself: builds on disk and its GitHub release. */
+  getAcemusicEngine(refresh?: boolean): Promise<AcemusicEngineState>;
+  installAcemusicEngine(body?: { version?: string; backend?: string }): Promise<JobRef>;
   /** The Lora shelf: the curated adapters, the links to the rest, and what is
    *  on disk (a folder per adapter, under `data/lora/<family>`). */
   getLora(): Promise<LoraState>;
@@ -2936,6 +3003,8 @@ export interface AudreamApi {
    *  engine; throws `ApiError` (400) with an actionable message when it is
    *  not installed. */
   draftScore(req: ScoreDraftRequest): Promise<ScoreDraftResponse>;
+  /** Write ACE Music's arrangement plan without rendering the song. */
+  draftPlan(req: PlanDraftRequest): Promise<PlanDraftResponse>;
   /** Read a score off a take, with the same engine that would sing it: the ABC
    *  comes back in the notation a request's score box takes. Needs the yue2
    *  transcriber weights (设置 → 插件 → YuE2 转谱). */
@@ -3164,6 +3233,14 @@ export const httpApi: AudreamApi = {
     request<Yue2EngineState>(`/api/models/yue2/engine${refresh ? "?refresh=1" : ""}`),
   installYue2Engine: (body) =>
     request<JobRef>("/api/models/yue2/engine/install", {
+      method: "POST",
+      body: JSON.stringify(body ?? {}),
+    }),
+
+  getAcemusicEngine: (refresh) =>
+    request<AcemusicEngineState>(`/api/models/acemusic/engine${refresh ? "?refresh=1" : ""}`),
+  installAcemusicEngine: (body) =>
+    request<JobRef>("/api/models/acemusic/engine/install", {
       method: "POST",
       body: JSON.stringify(body ?? {}),
     }),
@@ -3871,6 +3948,12 @@ export const httpApi: AudreamApi = {
 
   draftScore: (req) =>
     request<ScoreDraftResponse>("/api/music/score", {
+      method: "POST",
+      body: JSON.stringify(req),
+    }),
+
+  draftPlan: (req) =>
+    request<PlanDraftResponse>("/api/music/plan", {
       method: "POST",
       body: JSON.stringify(req),
     }),

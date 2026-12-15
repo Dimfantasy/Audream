@@ -21,14 +21,13 @@
   app\                          程序目录 —— 每次升级都会被整体替换
     docs\                       本套文档
     README.md  LICENSE
-    server\                     本地服务（TypeScript 项目）
+    server\                     本地服务（编译后的 JavaScript + 依赖；不含 TypeScript 源码）
       dist\                     编译后的 JavaScript —— 实际运行的是它
-      src\                      源码（119 个 .ts），和 dist 一一对应
       web\                      界面（Vite 打包产物）
         index.html
         assets\                 打包后的 js/css（文件名带哈希）
         i18n\                   zh-CN.json / en-US.json —— 全部界面文案
-      node_modules\             依赖（63 MB）
+      node_modules\             依赖
       skills\                   智能体技能（3 个内置）
       seed\                     首次启动时给新数据的种子文件
   data\                         数据目录 —— 升级不会动这里
@@ -80,8 +79,9 @@
 | `app\server\web\assets\*.js` | 打包后的界面 | 能，但很难读，升级会被换掉 |
 | `app\server\web\i18n\*.json` | 界面文案（4203 条） | **最好改**，纯 JSON |
 | `app\server\dist\*.js` | 服务的编译产物 | 能改，改完重启即生效 |
-| `app\server\src\*.ts` | 服务源码 | 最好改源码再编译（要装 TypeScript） |
 | `data\models\custom.json` | 你自己的模型清单 | **最好改**，不用碰程序 |
 | `data\*` | 你的作品和数据 | 别手改数据库；文件本身别乱动 |
+
+安装包不带服务端的 TypeScript 源码、`tsconfig.json` 和编译器；要改源码得从 GitHub 仓库构建，见 `CUSTOMIZE-2-MODS.md` 的「改服务的行为」。
 
 下一页讲具体怎么改。

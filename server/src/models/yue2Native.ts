@@ -738,6 +738,19 @@ export async function downloadNativePackage(options: {
 
 let child: ChildProcess | null = null;
 let childPort: number | null = null;
+/** Last time the engine did work, and how many callers are inside it now. */
+let lastUsed = 0;
+let active = 0;
+
+function beginUse(): void {
+  active += 1;
+  lastUsed = Date.now();
+}
+
+function endUse(): void {
+  active = Math.max(0, active - 1);
+  lastUsed = Date.now();
+}
 
 function portBase(port: number): string {
   return `http://127.0.0.1:${port}`;
@@ -919,6 +932,18 @@ export function stopNativeEngine(): void {
   } catch {
     /* already gone */
   }
+}
+
+/**
+ * Stop an idle yue2.cpp engine, for the same tick that auto-unloads audio.cpp
+ * models. An adopted server (not our child) is left alone. Busy calls hold
+ * `active`, so a render/plan/transcription is never cut short.
+ */
+export function maybeAutoStopNativeEngine(idleMinutes: number): boolean {
+  if (idleMinutes <= 0 || active > 0 || child === null) return false;
+  if (Date.now() - lastUsed < idleMinutes * 60_000) return false;
+  stopNativeEngine();
+  return true;
 }
 
 let exitHook = false;
@@ -1103,7 +1128,7 @@ interface ResultPart {
  * Needs the tokenizer head (`TOKENIZER_FILE`) beside MERT in the weights
  * folder; without it the engine serves no `/tokenize` at all.
  */
-export async function tokenizeAudio(wavPath: string): Promise<string> {
+async function tokenizeAudioInner(wavPath: string): Promise<string> {
   const paths = nativeEnginePaths();
   if (!paths) throw new ModelError("The yue2.cpp engine is not available on this machine.");
   if (paths.missing) {
@@ -1183,7 +1208,7 @@ export async function tokenizeAudio(wavPath: string): Promise<string> {
  * Needs `TRANSCRIBER_FILE` beside MERT; without it the engine serves no
  * `/transcribe` at all.
  */
-export async function transcribeAudio(
+async function transcribeAudioInner(
   wavPath: string,
   options: { melodyOnly?: boolean } = {},
 ): Promise<string> {
@@ -1432,7 +1457,7 @@ export function harmonyForRequest(
   return Object.keys(out).length ? out : null;
 }
 
-export async function draftNativeScore(draft: ScoreDraft): Promise<string> {
+async function draftNativeScoreInner(draft: ScoreDraft): Promise<string> {
   const paths = nativeEnginePaths();
   if (!paths) throw new ModelError("The yue2.cpp engine is not available on this machine.");
   if (paths.missing) {
@@ -1574,7 +1599,7 @@ export { trimScoreToSeconds };
  * cancellation. `options.score` is the ABC score to sing — empty lets the model
  * write one, which is the studio's default.
  */
-export async function generateNative(
+async function generateNativeInner(
   prompt: string,
   durationS: number,
   options: GenerateOptions,
@@ -1827,4 +1852,55 @@ export function spliceNativeExtend(
   const wantS = Math.max(0.01, targetS - frameCount(sourceAtRate) / rate);
   const kept = frameCount(tail) / rate > wantS + 0.01 ? trimRange(tail, rate, 0, wantS) : tail;
   return { audio: concatAudio([sourceAtRate, kept], rate), sampleRate: rate };
+}
+
+/* ------------------------------------------------------------ use tracking */
+
+/**
+ * Public entry points. Every engine call marks it busy and touches it on the
+ * way out; that keeps the idle auto-stop away from a render, a score draft or
+ * a transcription, which can take longer than the idle window.
+ */
+export async function tokenizeAudio(
+  ...args: Parameters<typeof tokenizeAudioInner>
+): Promise<Awaited<ReturnType<typeof tokenizeAudioInner>>> {
+  beginUse();
+  try {
+    return await tokenizeAudioInner(...args);
+  } finally {
+    endUse();
+  }
+}
+
+export async function transcribeAudio(
+  ...args: Parameters<typeof transcribeAudioInner>
+): Promise<Awaited<ReturnType<typeof transcribeAudioInner>>> {
+  beginUse();
+  try {
+    return await transcribeAudioInner(...args);
+  } finally {
+    endUse();
+  }
+}
+
+export async function draftNativeScore(
+  ...args: Parameters<typeof draftNativeScoreInner>
+): Promise<Awaited<ReturnType<typeof draftNativeScoreInner>>> {
+  beginUse();
+  try {
+    return await draftNativeScoreInner(...args);
+  } finally {
+    endUse();
+  }
+}
+
+export async function generateNative(
+  ...args: Parameters<typeof generateNativeInner>
+): Promise<Awaited<ReturnType<typeof generateNativeInner>>> {
+  beginUse();
+  try {
+    return await generateNativeInner(...args);
+  } finally {
+    endUse();
+  }
 }

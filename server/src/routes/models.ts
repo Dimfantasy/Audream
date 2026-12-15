@@ -7,7 +7,12 @@ import type { FastifyInstance } from "fastify";
 import { ModelError } from "../errors.js";
 import { engineInstallFromUrlsSchema, engineInstallRequestSchema } from "../models/releaseInstall.js";
 import { loraImportRequestSchema, loraInstallRequestSchema } from "../models/lora.js";
-import { modelDownloadAbortSchema, modelDownloadRequestSchema, localLinkProbeSchema, nativePackageDownloadSchema } from "../schemas.js";
+import {
+  modelDownloadAbortSchema,
+  modelDownloadRequestSchema,
+  localLinkProbeSchema,
+  nativePackageDownloadSchema,
+} from "../schemas.js";
 import type { AudreamService } from "../service.js";
 import { HttpError } from "./helpers.js";
 
@@ -100,6 +105,17 @@ export function registerModels(app: FastifyInstance, svc: AudreamService): void 
   app.post("/api/models/yue2/engine/install", async (request, reply) => {
     const body = engineInstallRequestSchema.parse(request.body ?? {});
     const job = svc.submitYue2EngineInstall(body.version, body.backend ?? null);
+    return reply.code(202).send({ job_id: job.id });
+  });
+
+  /** The acemusic.cpp engine: which builds are on disk and what GitHub publishes. */
+  app.get<{ Querystring: { refresh?: string } }>("/api/models/acemusic/engine", async (request) =>
+    svc.acemusicEngineStatus(request.query.refresh === "1"),
+  );
+
+  app.post("/api/models/acemusic/engine/install", async (request, reply) => {
+    const body = engineInstallRequestSchema.parse(request.body ?? {});
+    const job = svc.submitAcemusicEngineInstall(body.version, body.backend ?? null);
     return reply.code(202).send({ job_id: job.id });
   });
 

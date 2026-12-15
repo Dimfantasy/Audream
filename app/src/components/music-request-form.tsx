@@ -67,6 +67,14 @@ import type { EditKind, Model, ModelEngine, Project } from "@/lib/api";
 import { captionParts, captionPrompt, type CaptionKey } from "@/lib/caption";
 import { formatDuration } from "@/lib/format";
 import {
+  ACE_SAMPLING_FIELDS,
+  ACE_SAMPLING_STAGES,
+  aceSamplingCount,
+  clearAceSampling,
+  readAceSampling,
+  setAceSamplingField,
+} from "@/lib/ace-sampling";
+import {
   HARMONY_CUSTOM,
   HARMONY_NONE,
   HARMONY_PRESETS,
@@ -76,7 +84,12 @@ import { SEMANTIC_DEFAULTS } from "@/lib/semantic-sampling";
 import { readStyleFields, writeStyleField, keyOptions, TIME_SIGNATURES } from "@/lib/style-fields";
 import { separators } from "@/lib/separators";
 import { useModels } from "@/lib/queries";
-import { MAX_EXTEND_TOTAL_S, defaultEngine, preferredModel } from "@/lib/session-store";
+import {
+  MAX_EXTEND_TOTAL_S,
+  preferredModel,
+  resolveEngineId,
+  useSessionStore,
+} from "@/lib/session-store";
 import type { ComposerSettings } from "@/lib/session-store";
 import { useUiPrefs } from "@/lib/ui-prefs";
 import { cn } from "@/lib/utils";
@@ -171,6 +184,13 @@ const LYRIC_SECTIONS = [
 const SCORE_MODES = [
   { id: "full", label: "Melody + chords" },
   { id: "melody", label: "Melody" },
+  { id: "off", label: "No score" },
+] as const;
+
+/** ACE Music has no melody-only mode and no standalone score pass: it either
+ *  writes an ABC score before singing, or sings straight from the plan. */
+const ACE_SCORE_MODES = [
+  { id: "full", label: "Write a score" },
   { id: "off", label: "No score" },
 ] as const;
 
@@ -269,6 +289,7 @@ function SamplingField({
 const ENGINE_NAMES: Record<string, string> = {
   yue2cpp: "yue2.cpp",
   audiocpp: "audio.cpp",
+  acemusic: "acemusic.cpp",
 };
 
 /** A select needs a value that is not the empty string, which Radix reserves
@@ -294,10 +315,6 @@ export interface MusicRequestFormProps {
   cancelCurrent: () => void;
   estimateS: number | null;
   estimateNote: string | null;
-  /** The score the last rendered song came back with, when its engine reports
-   *  one. Offered as "use the last score" — the composition stays, the
-   *  performance is new. */
-  recentScore?: string | null;
   /** Omit to hide the Project field — a caller with its own notion of where
    *  a take belongs (a story's timeline, say) has no use for it. */
   projects?: Project[];
@@ -332,7 +349,6 @@ export function MusicRequestForm({
   cancelCurrent,
   estimateS,
   estimateNote,
-  recentScore,
   projects,
   projectId,
   onChangeProject,
@@ -361,22 +377,23 @@ export function MusicRequestForm({
     : model
       ? [{ id: "audiocpp", available: true, default: true }]
       : [];
-  const engineRaw = settings.engine ?? defaultEngine(model);
-  // A remembered engine that cannot run on this machine (audio.cpp with no
-  // weights, yue2.cpp with no weights) falls back to one that can, rather than
-  // staying selected in a disabled row and failing on submit.
-  const engineId =
-    engineOptions.find((e) => e.id === engineRaw && e.available)?.id ??
-    engineOptions.find((e) => e.available)?.id ??
-    engineOptions[0]?.id ??
-    null;
+  // The same resolution the request builder uses: a remembered engine from
+  // another model, or an unavailable one, falls back to one that can run.
+  const engineId = model?.engines?.length
+    ? resolveEngineId(model, settings.engine)
+    : (engineOptions.find((e) => e.available)?.id ?? engineOptions[0]?.id ?? null);
   const engineChoice = engineOptions.find((e) => e.id === engineId) ?? null;
   /** The score box only belongs to the engine that composes a score. */
   const scoreEngine = engineOptions.some((e) => e.id === "yue2cpp") && engineId === "yue2cpp";
+  /** ACE Music has its own plan/score pipeline, and a plan block no other
+   *  engine has. */
+  const aceEngine = engineId === "acemusic";
+  const showScore = scoreEngine || aceEngine;
+  const scoreModes = aceEngine ? ACE_SCORE_MODES : SCORE_MODES;
   /** Whether the length can be left to the model, and how — from the catalog
    *  entry; the score engine's answer is implied even for an entry written
    *  before that flag existed. Null means the number is the user's. */
-  const autoMode = model?.auto_duration ?? (scoreEngine ? "engine" : null);
+  const autoMode = model?.auto_duration ?? (scoreEngine || aceEngine ? "engine" : null);
   // An edit of an existing take. The source rides on the settings so the
   // chip can name it; `editable` is whether *this* model can run it, and
   // `editCapable` the first in the list that can, for the switch offer.
@@ -424,6 +441,7 @@ export function MusicRequestForm({
     settings.semanticWindow,
     settings.semanticMinTokens,
   ].filter((value) => value != null).length;
+  const aceSamplingSet = aceSamplingCount(settings.requestOptions);
   /** The second cover knob (ACE only): how much of the source melody survives. */
   const coverNoise = model?.params?.find((p) => p.name === "cover_noise_strength") ?? null;
   // Instrumental is its own state rather than `lyrics === ""`, so clearing
@@ -441,6 +459,19 @@ export function MusicRequestForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only on entering an edit
   }, [edit, source?.id]);
   const vocal = canSing && !instrumental;
+  /** The score box is hidden and left out of the request in "No score" mode,
+   *  so its draft cannot count as content for an empty prompt either. */
+  const scoreContent = settings.cot === "off" ? "" : settings.score;
+  /** Whether a blank styles box still has something for this model to run on.
+   *  ACE Music can work from its arrangement plan or a score (the server fills
+   *  the caption the engine insists on); the other engines need a score or
+   *  lyrics, and an edit already has its source. */
+  const canLeavePromptEmpty = Boolean(
+    edit ||
+      (aceEngine
+        ? settings.plan.trim() || scoreContent.trim()
+        : (canSing && settings.lyrics.trim()) || (showScore && scoreContent.trim())),
+  );
   /** The length an auto instrumental is actually asked for, when the model
    *  names one (ACE-Step 60 s, MiniMax 90 s — see `instrumental_default_s`).
    *  Shown beside the Auto/Fixed toggle so "auto" is never a mystery number. */
@@ -485,6 +516,30 @@ export function MusicRequestForm({
   /** The last seed the lock rolled itself. Re-locking a box that still holds it
    *  rolls another one; a seed the user typed is left alone. */
   const autoSeed = useRef<number | null>(null);
+  /** The same bookkeeping for the composition / arrangement seed below. */
+  const autoMelodySeed = useRef<number | null>(null);
+  /** Both seed locks do the same thing: pin the number in the box, or let the
+   *  request leave the seed out and have every run roll its own. Locking an
+   *  empty or still-auto box rolls a fresh number so lock/unlock/lock is a
+   *  re-roll; a number the user typed is kept. */
+  const cycleSeedLock = (
+    value: number | null,
+    locked: boolean,
+    rolled: { current: number | null },
+    onChange: (next: number | null, nextLocked: boolean) => void,
+  ) => {
+    if (locked) {
+      onChange(value, false);
+      return;
+    }
+    if (value === null || value === rolled.current) {
+      const next = Math.floor(Math.random() * (2 ** 31 - 1));
+      rolled.current = next;
+      onChange(next, true);
+      return;
+    }
+    onChange(value, true);
+  };
   const addStyle = (style: string) => {
     const current = settings.prompt.trim();
     if (current.toLowerCase().includes(style.toLowerCase())) return;
@@ -566,6 +621,7 @@ export function MusicRequestForm({
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [harmonyOpen, setHarmonyOpen] = useState(false);
   const [samplingOpen, setSamplingOpen] = useState(false);
+  const [aceSamplingOpen, setAceSamplingOpen] = useState(false);
 
   /* ----------------------------------------------------------- the score */
   /** Writing the score on its own: the native engine's composition stage, with
@@ -610,7 +666,7 @@ export function MusicRequestForm({
         lyrics,
         cot: settings.cot === "melody" ? "melody" : "full",
         temperature: settings.melodyFreedom ?? undefined,
-        melody_seed: settings.melodySeed ?? undefined,
+        melody_seed: settings.melodySeedLocked ? (settings.melodySeed ?? undefined) : undefined,
       })
       .then((res) => {
         if (!res.score.trim()) {
@@ -631,7 +687,10 @@ export function MusicRequestForm({
     setScoreError(null);
     setReadingScore(true);
     api
-      .scoreFromAudio({ sound_id: soundId })
+      .scoreFromAudio({
+        sound_id: soundId,
+        engine: aceEngine ? "acemusic" : "yue2",
+      })
       .then((res) => {
         if (!res.score.trim()) {
           setScoreError("The engine returned an empty score.");
@@ -655,6 +714,93 @@ export function MusicRequestForm({
         putScore(text, "Score imported");
       })
       .catch(() => setScoreError("That file could not be read."));
+  };
+
+  /* --------------------------------------------------- the arrangement plan */
+  const [composingPlan, setComposingPlan] = useState(false);
+  const [planError, setPlanError] = useState<string | null>(null);
+  /** The live plan request; a response for an older style is dropped. */
+  const planRequestId = useRef(0);
+
+  /** Put a plan in the box with the old one one click away. */
+  const putPlan = (next: string, message: string, previousOverride?: string) => {
+    const previous = previousOverride ?? settings.plan;
+    patch({ plan: next });
+    toast.success(message, {
+      description: previous.trim() ? "The previous one is one click away." : undefined,
+      action: previous.trim()
+        ? { label: "Restore", onClick: () => patch({ plan: previous }) }
+        : undefined,
+    });
+  };
+
+  /**
+   * Ask ACE Music to write its plan now, without rendering the song.
+   *
+   * The engine has no plan-only route, so its own language model writes the
+   * plan through a short probe (see the server's `draftAcemusicPlan`); what
+   * comes back is the plan text for this workbench, nothing saved. The tempo,
+   * key and metre in the style elements are sent as hard constraints, just as
+   * they are on a render.
+   */
+  const composePlan = () => {
+    if (composingPlan || !settings.prompt.trim()) return;
+    const seq = ++planRequestId.current;
+    const snapshot = {
+      prompt: settings.prompt,
+      lyrics: settings.lyrics,
+      duration: settings.duration,
+      modelId: settings.modelId,
+      engine: settings.engine,
+    };
+    const optionOr = (key: string, fallback: string) =>
+      settings.requestOptions?.[key] ?? fallback;
+    const bpmText = optionOr("bpm", fields.bpm);
+    const keyscale = optionOr("keyscale", fields.key).trim();
+    const timesignature = optionOr("timesignature", fields.meter).trim();
+    const bpm = /^\d{2,3}$/.test(bpmText.trim()) ? Number(bpmText.trim()) : null;
+    setPlanError(null);
+    setComposingPlan(true);
+    api
+      .draftPlan({
+        style: settings.prompt,
+        lyrics: settings.lyrics,
+        duration_s: settings.duration,
+        bpm: bpm ?? undefined,
+        keyscale: keyscale || undefined,
+        timesignature: timesignature || undefined,
+        // An unlocked seed is "roll a new one every run", exactly like the
+        // render seed above: only a locked value is sent as a constraint.
+        lm_seed: settings.melodySeedLocked ? (settings.melodySeed ?? undefined) : undefined,
+      })
+      .then((res) => {
+        const live = useSessionStore.getState().settings;
+        if (
+          seq !== planRequestId.current ||
+          live.prompt !== snapshot.prompt ||
+          live.lyrics !== snapshot.lyrics ||
+          live.duration !== snapshot.duration ||
+          live.modelId !== snapshot.modelId ||
+          live.engine !== snapshot.engine
+        ) {
+          if (seq === planRequestId.current) {
+            setPlanError(
+              "The style or length changed while the plan was being written. Write it again.",
+            );
+          }
+          return;
+        }
+        if (!res.plan.trim()) {
+          setPlanError("The engine returned an empty plan.");
+          return;
+        }
+        putPlan(res.plan, "A new arrangement plan was written", live.plan);
+        // A supplied plan fixes the length it names; leaving the toggle on
+        // "Auto" would promise a choice this render no longer has.
+        if (live.autoDuration) patch({ autoDuration: false });
+      })
+      .catch((err: unknown) => setPlanError(errorMessage(err)))
+      .finally(() => setComposingPlan(false));
   };
 
   return (
@@ -725,6 +871,40 @@ export function MusicRequestForm({
               and only there: a second download button in the composer meant the
               same 3 GB could be started from two pages that did not tell each
               other what was already running. */}
+        </div>
+      )}
+
+      {/* A take's saved music codes are being re-rendered instead of asking
+          the language model to write a new arrangement. The moment the user
+          edits something that shaped those codes, the store drops this tie
+          and the form continues as an ordinary generation. */}
+      {settings.replaySourceId && (
+        <div className="border-primary/40 bg-primary/5 rounded-2xl border p-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="label-caps opacity-70">Same arrangement, new performance</p>
+              <p
+                className="truncate text-sm font-medium"
+                title={settings.replaySourceName ?? undefined}
+              >
+                {settings.replaySourceName ?? "Saved take"}
+              </p>
+              <p className="text-muted-foreground mt-1 text-xs leading-relaxed">
+                Rendering from this take&apos;s saved music codes, so the language model is
+                not run. Seed, steps and sampler give a new performance; changing the style,
+                lyrics, plan, score, arrangement seed, length or sampling switches to a full
+                generation.
+              </p>
+            </div>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Stop reusing this arrangement"
+              onClick={() => patch({ replaySourceId: null, replaySourceName: null })}
+            >
+              <XIcon />
+            </Button>
+          </div>
         </div>
       )}
 
@@ -963,11 +1143,13 @@ export function MusicRequestForm({
             what to sing. Measured on ACE-Step and YuE2, the blank caption is
             the one that stays closest to the source — a written caption
             re-arranges the piece around itself. */}
-        {(edit || (canSing && settings.lyrics.trim()) || (scoreEngine && settings.score.trim())) && (
-          <p className="text-muted-foreground -mt-1 text-xs">
+        {canLeavePromptEmpty && (
+          <p className="text-muted-foreground mt-2 text-xs leading-relaxed">
             {edit
               ? "提示词可以留空：留空就顺着原曲的音色和调性往下写，写了就按它重写。"
-              : "提示词可以留空：有乐谱（或歌词）就够模型开工，音色用它的默认设定。"}
+              : aceEngine
+                ? "提示词可以留空：有编曲方案或乐谱就能开工，风格会从方案里取；只有乐谱时用默认描述。"
+                : "提示词可以留空：有乐谱（或歌词）就够模型开工，音色用它的默认设定。"}
           </p>
         )}
 
@@ -1203,13 +1385,77 @@ export function MusicRequestForm({
         )}
       </div>
 
+      {/* ------------------------------------------------------ arrangement plan */}
+      {/* acemusic.cpp writes a plan before it sings: tempo, key, metre, length
+          and a rewritten description. Empty lets the engine write one; keeping
+          one lets a later render start from the same arrangement. This block
+          lives on ACE Music only — the other models have no plan stage. */}
+      {aceEngine && (
+        <div className="border-border/60 bg-card space-y-3 rounded-2xl border p-4">
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor="plan" className="text-sm font-medium">
+              Arrangement plan
+            </Label>
+            {settings.plan.trim() !== "" && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Clear the arrangement plan"
+                onClick={() => patch({ plan: "" })}
+              >
+                <XIcon />
+              </Button>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              disabled={composingPlan || running || !settings.prompt.trim()}
+              title={
+                settings.prompt.trim()
+                  ? "Write the arrangement plan without rendering the song"
+                  : "Write the style description first"
+              }
+              onClick={composePlan}
+            >
+              {composingPlan ? (
+                <LoaderCircleIcon className="animate-spin" />
+              ) : (
+                <SparklesIcon />
+              )}
+              {composingPlan
+                ? "Writing the plan…"
+                : settings.plan.trim()
+                  ? "Rewrite the plan"
+                  : "Write a plan"}
+            </Button>
+          </div>
+          <Textarea
+            id="plan"
+            value={settings.plan}
+            onChange={(e) => patch({ plan: e.target.value })}
+            placeholder="Leave empty and the model writes one — or write it now to keep the arrangement."
+            className="min-h-24 max-h-64 resize-none font-mono text-xs placeholder:text-muted-foreground/30"
+          />
+          {planError && <p className="text-destructive text-xs">{planError}</p>}
+          <p className="text-muted-foreground text-xs leading-relaxed">
+            The plan sets tempo, key, metre, length and a rewritten description. Empty lets
+            the model write it; paste or edit one to keep an arrangement. The tempo, key and
+            metre in the style elements above (and the length below) override the same fields
+            in the plan.
+          </p>
+        </div>
+      )}
+
       {/* ----------------------------------------------------------- score */}
       {/* Only the models that hand their score back: the native YuE2 engine
           composes an ABC score before it sings, and returns it with the
           render, so the box is both an input (sing this score) and the place
           the last one comes back to. audio.cpp's loader takes no score, so
           the block would be a control over nothing. */}
-      {scoreEngine && (
+      {showScore && (
         <div className="border-border/60 bg-card space-y-3 rounded-2xl border p-4">
           <div className="flex items-center justify-between gap-2">
             <span className="text-sm font-medium">Score (ABC)</span>
@@ -1225,8 +1471,15 @@ export function MusicRequestForm({
             )}
           </div>
 
-          <div className="bg-muted/60 grid grid-cols-3 gap-1 rounded-lg p-1" role="tablist" aria-label="Score mode">
-            {SCORE_MODES.map((mode) => (
+          <div
+            className={cn(
+              "bg-muted/60 grid gap-1 rounded-lg p-1",
+              scoreModes.length === 2 ? "grid-cols-2" : "grid-cols-3",
+            )}
+            role="tablist"
+            aria-label="Score mode"
+          >
+            {scoreModes.map((mode) => (
               <button
                 key={mode.id}
                 type="button"
@@ -1247,7 +1500,9 @@ export function MusicRequestForm({
 
           {settings.cot === "off" ? (
             <p className="text-muted-foreground text-xs leading-relaxed">
-              No score stage: the model sings straight from the styles and the lyrics.
+              {aceEngine
+                ? "No score: the model writes the plan and sings straight from the styles and the lyrics."
+                : "No score stage: the model sings straight from the styles and the lyrics."}
             </p>
           ) : (
             <>
@@ -1255,31 +1510,36 @@ export function MusicRequestForm({
                   without singing it (a render is minutes, this is seconds),
                   and open the text in an editor big enough to change it. */}
               <div className="flex flex-wrap items-center gap-1.5">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="gap-1.5"
-                  disabled={composingScore || (!settings.lyrics.trim() && !instrumental)}
-                  title={
-                    settings.lyrics.trim()
-                      ? "Write a score without rendering the song"
-                      : instrumental
-                        ? "Write a melody for this instrumental, without rendering it"
-                        : "Write the lyrics first — the score is composed for them"
-                  }
-                  onClick={composeScore}
-                >
-                  {composingScore ? (
-                    <LoaderCircleIcon className="animate-spin" />
-                  ) : (
-                    <SparklesIcon />
-                  )}
-                  {composingScore
-                    ? "Composing…"
-                    : settings.score.trim()
-                      ? "Compose another"
-                      : "Compose a score"}
-                </Button>
+                {/* ACE Music has no score-only endpoint: its score is written
+                    inside the render, so there is no button that could make
+                    one without singing it. */}
+                {scoreEngine && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5"
+                    disabled={composingScore || (!settings.lyrics.trim() && !instrumental)}
+                    title={
+                      settings.lyrics.trim()
+                        ? "Write a score without rendering the song"
+                        : instrumental
+                          ? "Write a melody for this instrumental, without rendering it"
+                          : "Write the lyrics first — the score is composed for them"
+                    }
+                    onClick={composeScore}
+                  >
+                    {composingScore ? (
+                      <LoaderCircleIcon className="animate-spin" />
+                    ) : (
+                      <SparklesIcon />
+                    )}
+                    {composingScore
+                      ? "Composing…"
+                      : settings.score.trim()
+                        ? "Compose another"
+                        : "Compose a score"}
+                  </Button>
+                )}
                 <Button
                   variant="ghost"
                   size="sm"
@@ -1335,17 +1595,14 @@ export function MusicRequestForm({
                 className="min-h-36 max-h-72 resize-none font-mono text-xs placeholder:text-muted-foreground/30"
               />
               <p className="text-muted-foreground text-xs leading-relaxed">
-                {settings.cot === "full"
-                  ? "The model writes the melody with its chords as ABC, then sings it."
-                  : "The model writes the melody as ABC, then sings it."}{" "}
-                Paste a score to perform that one instead; reuse an earlier score to keep its
-                composition and change the performance.
+                {aceEngine
+                  ? "The model writes an ABC score from the styles and lyrics, then sings it."
+                  : settings.cot === "full"
+                    ? "The model writes the melody with its chords as ABC, then sings it."
+                    : "The model writes the melody as ABC, then sings it."}{" "}
+                Paste a score to perform that one instead; to bring an earlier take back, use
+                Regenerate in the song's More menu.
               </p>
-              {recentScore && recentScore !== settings.score && (
-                <Button variant="outline" size="sm" onClick={() => patch({ score: recentScore })}>
-                  Use the last score
-                </Button>
-              )}
             </>
           )}
 
@@ -1520,11 +1777,35 @@ export function MusicRequestForm({
               <Slider
                 id="steps"
                 min={1}
-                max={200}
+                max={aceEngine ? 100 : 200}
                 step={1}
                 value={[settings.steps ?? model.defaults.steps ?? 100]}
                 onValueChange={([v]) => patch({ steps: v })}
               />
+            </div>
+          )}
+
+          {aceEngine && (
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor="ace-sampler">Sampler</Label>
+              <Select
+                value={
+                  settings.requestOptions.sampler === "euler" ? "euler" : "ab3"
+                }
+                onValueChange={(value) =>
+                  patch({
+                    requestOptions: { ...settings.requestOptions, sampler: value },
+                  })
+                }
+              >
+                <SelectTrigger id="ace-sampler" size="sm" className="h-8 w-32 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ab3">ab3</SelectItem>
+                  <SelectItem value="euler">euler</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
           )}
 
@@ -1650,7 +1931,11 @@ export function MusicRequestForm({
                 onChange={(e) => {
                   const raw = e.target.value.trim();
                   const n = Number(raw);
-                  patch({ seed: raw === "" || Number.isNaN(n) ? null : n });
+                  // Typing a seed pins it; clearing it goes back to random.
+                  // Leaving an editable value that the request silently drops
+                  // made "enter 42" behave like "leave it empty".
+                  const empty = raw === "" || Number.isNaN(n);
+                  patch({ seed: empty ? null : n, seedLocked: !empty });
                 }}
                 className="h-8 w-32 font-mono text-xs"
               />
@@ -1659,23 +1944,14 @@ export function MusicRequestForm({
                 size="icon-sm"
                 aria-pressed={settings.seedLocked}
                 aria-label={settings.seedLocked ? "Unlock the seed" : "Lock the seed"}
-                onClick={() => {
-                  if (settings.seedLocked) {
-                    patch({ seedLocked: false });
-                    return;
-                  }
-                  // Locking pins a number. An empty box — or one still holding
-                  // the seed the last lock rolled — gets a fresh one, so
-                  // unlock → lock is a re-roll; a number the user typed stays.
-                  const current = settings.seed;
-                  if (current === null || current === autoSeed.current) {
-                    const rolled = Math.floor(Math.random() * (2 ** 31 - 1));
-                    autoSeed.current = rolled;
-                    patch({ seedLocked: true, seed: rolled });
-                    return;
-                  }
-                  patch({ seedLocked: true });
-                }}
+                onClick={() =>
+                  cycleSeedLock(
+                    settings.seed,
+                    settings.seedLocked,
+                    autoSeed,
+                    (seed, seedLocked) => patch({ seed, seedLocked }),
+                  )
+                }
               >
                 {settings.seedLocked ? <LockIcon /> : <LockOpenIcon />}
               </Button>
@@ -1686,12 +1962,14 @@ export function MusicRequestForm({
               A locked seed steps up by one for each extra take.
             </p>
           )}
-          {/* A seed for the melody alone: hold it to keep the tune while the
-              render seed above changes who sings it. */}
-          {scoreEngine && (
+          {/* A seed for the composition alone: hold it to keep the tune/plan
+              while the render seed above changes the performance. */}
+          {(scoreEngine || aceEngine) && (
             <>
               <div className="flex items-center justify-between gap-3">
-                <Label htmlFor="melody-seed">Melody seed</Label>
+                <Label htmlFor="melody-seed">
+                  {aceEngine ? "Arrangement seed" : "Melody seed"}
+                </Label>
                 <div className="flex items-center gap-1.5">
                   <Input
                     id="melody-seed"
@@ -1701,27 +1979,118 @@ export function MusicRequestForm({
                     onChange={(e) => {
                       const raw = e.target.value.trim();
                       const n = Number(raw);
-                      patch({ melodySeed: raw === "" || Number.isNaN(n) ? null : n });
+                      const empty = raw === "" || Number.isNaN(n);
+                      patch({ melodySeed: empty ? null : n, melodySeedLocked: !empty });
                     }}
                     className="h-8 w-32 font-mono text-xs"
                   />
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label="Roll a melody seed"
+                    aria-pressed={settings.melodySeedLocked}
+                    aria-label={
+                      settings.melodySeedLocked
+                        ? aceEngine
+                          ? "Unlock the arrangement seed"
+                          : "Unlock the melody seed"
+                        : aceEngine
+                          ? "Lock the arrangement seed"
+                          : "Lock the melody seed"
+                    }
                     onClick={() =>
-                      patch({ melodySeed: Math.floor(Math.random() * (2 ** 31 - 1)) })
+                      cycleSeedLock(
+                        settings.melodySeed,
+                        settings.melodySeedLocked,
+                        autoMelodySeed,
+                        (melodySeed, melodySeedLocked) =>
+                          patch({ melodySeed, melodySeedLocked }),
+                      )
                     }
                   >
-                    <DicesIcon />
+                    {settings.melodySeedLocked ? <LockIcon /> : <LockOpenIcon />}
                   </Button>
                 </div>
               </div>
               <p className="text-muted-foreground text-xs leading-relaxed">
-                Empty rolls a new one every run. Set it to keep the melody while the seed above
-                changes who sings it.
+                {aceEngine
+                  ? "Empty rolls a new one every run. Lock it to keep the plan, score and music codes while the seed above changes the performance."
+                  : "Empty rolls a new one every run. Lock it to keep the melody while the seed above changes who sings it."}
               </p>
             </>
+          )}
+
+          {/* The three language-model stages ACE Music runs before the flow
+              model: plan, score and music codes. Their sampling recipes are
+              part of the engine's request, not the flow sampler above; the
+              values stay hidden until asked for, and empty boxes keep the
+              release defaults the placeholders show. */}
+          {aceEngine && (
+            <Collapsible open={aceSamplingOpen} onOpenChange={setAceSamplingOpen}>
+              <CollapsibleTrigger asChild>
+                <Button
+                  variant="outline"
+                  className="h-9 w-full justify-start gap-2 rounded-xl px-3 text-[13px] font-medium"
+                >
+                  <ChevronDownIcon
+                    className={cn("transition-transform", aceSamplingOpen && "rotate-180")}
+                  />
+                  {aceSamplingOpen ? "Hide sampling" : "Sampling fine-tune"}
+                  {aceSamplingSet > 0 && (
+                    <span className="text-muted-foreground ms-auto font-mono text-xs font-normal">
+                      ({aceSamplingSet})
+                    </span>
+                  )}
+                </Button>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="space-y-3 pt-3">
+                <p className="text-muted-foreground text-xs leading-relaxed">
+                  Overrides ACE Music&apos;s own defaults for the plan, score and music-code
+                  stages. Empty boxes keep the engine values. Ranges: temperature 0.05–2,
+                  top_p 0.01–1, top_k 1–1000, repetition penalty 1–2, penalty window 0–100.
+                </p>
+                {ACE_SAMPLING_STAGES.map((stage) => {
+                  const values = readAceSampling(settings.requestOptions[stage.id]);
+                  return (
+                    <div
+                      key={stage.id}
+                      className="border-border/60 space-y-2 rounded-xl border p-3"
+                    >
+                      <p className="text-xs font-medium">{stage.label}</p>
+                      {ACE_SAMPLING_FIELDS.map((field) => (
+                        <SamplingField
+                          key={field.id}
+                          id={`ace-${stage.id}-${field.id}`}
+                          label={field.label}
+                          value={values[field.id] ?? null}
+                          placeholder={stage.defaults[field.id]}
+                          onChange={(value) =>
+                            patch({
+                              requestOptions: setAceSamplingField(
+                                settings.requestOptions,
+                                stage.id,
+                                field.id,
+                                value,
+                              ),
+                            })
+                          }
+                        />
+                      ))}
+                    </div>
+                  );
+                })}
+                {aceSamplingSet > 0 && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      patch({ requestOptions: clearAceSampling(settings.requestOptions) })
+                    }
+                  >
+                    Reset
+                  </Button>
+                )}
+              </CollapsibleContent>
+            </Collapsible>
           )}
 
           {/* The chords the composed score is held to. Only chord symbols are

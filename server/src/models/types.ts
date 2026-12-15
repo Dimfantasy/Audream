@@ -33,6 +33,15 @@ export interface RenderedAudio {
   /** The ABC score the model composed, when its engine reports one (the
    *  native yue2.cpp engine does; audio.cpp's loader does not). */
   score?: string | null;
+  /** The arrangement plan the engine composed (acemusic.cpp's plan), when it
+   *  reports one. Kept beside a take so its arrangement can be reused. */
+  plan?: string | null;
+  /** acemusic.cpp's music-code sequence, the arrangement's low-level state.
+   *  Kept only when the engine returns it and the take was actually rendered
+   *  from it; a re-render from these skips the language model. */
+  musicTokens?: string | null;
+  /** The language-model seed the engine actually used, when it reports one. */
+  lmSeed?: number | null;
   /** The render's semantic stream — the codec codes the song was sung from,
    *  25 a second. Only the native yue2.cpp engine reports one, and it is what
    *  makes the take continuable (`GenerateOptions.continueFrom`) without the
@@ -53,9 +62,16 @@ export interface GenerateOptions {
    *  model's own default: its dedicated engine where one is installed, else
    *  audio.cpp. */
   engine?: string | null;
-  /** An ABC score to sing, for an engine that accepts one. Empty means the
-   *  model writes the score itself. */
+  /** An ABC score to sing, for an engine that accepts one (yue2.cpp and
+   *  acemusic.cpp). Empty means the model writes the score itself. */
   score?: string | null;
+  /** A written arrangement plan to follow (acemusic.cpp's plan). Empty lets
+   *  the engine write one; a supplied plan is overridden by any explicit
+   *  bpm/keyscale/timesignature/duration in the request. */
+  plan?: string | null;
+  /** Music codes to render exactly, skipping acemusic.cpp's language model.
+   *  Needs the plan they were written under. */
+  musicTokens?: string | null;
   /** Adapters stacked on the engine for this render, by the name the engine
    *  knows them under (its adapters folder). Only the native YuE2 engine takes
    *  them; audio.cpp's families use `requestOptions` instead. */
@@ -66,7 +82,8 @@ export interface GenerateOptions {
    *  cannot ride the resident server — the CLI path creates the session. */
   aceLora?: { path: string; scale: number } | null;
   /** How the score stage is asked to work: melody + chords, melody only, or
-   *  no score at all. Only the native YuE2 engine reads it. */
+   *  no score at all. YuE2 reads all three; acemusic.cpp reads "off" as no
+   *  score and anything else as "write a score". */
   cot?: "full" | "melody" | "off" | null;
   /** Let the model decide how long the piece is, instead of rendering
    *  `durationS` seconds of it. The native YuE2 engine sings the score it

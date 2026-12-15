@@ -55,6 +55,16 @@ describe("a blank prompt", () => {
     expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
   });
 
+  it("is allowed when the request carries an arrangement plan", () => {
+    const result = parse({
+      model: "acemusic-v1-flash",
+      prompt: "",
+      plan: "bpm: 90\ncaption: a warm piano piece\nduration: 20",
+      duration_s: 20,
+    });
+    expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
+  });
+
   it("reads whitespace as blank in every one of those cases", () => {
     expect(parse({ model: "hf-yue2-3b", prompt: "  ", score: SCORE, duration_s: 20 }).success).toBe(true);
     expect(
@@ -69,7 +79,7 @@ describe("a blank prompt", () => {
 
   it("is refused when there is nothing at all to go on", () => {
     const issue = promptIssue({ model: "audiocpp-ace-step-base", prompt: "", duration_s: 20 });
-    expect(issue?.message).toMatch(/needs a prompt, a score or lyrics/i);
+    expect(issue?.message).toMatch(/needs a prompt, an arrangement plan, a score or lyrics/i);
   });
 
   it("is refused with an empty score and empty lyrics", () => {

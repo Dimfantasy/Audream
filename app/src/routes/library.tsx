@@ -62,7 +62,11 @@ import { shortTakeName } from "@/lib/format";
 import { useDraft } from "@/lib/draft";
 import { MergeSoundsDialog } from "@/components/merge-sounds-dialog";
 import { ImportSoundsDialog } from "@/components/import-sounds-dialog";
-import { clampDuration, preferredModel } from "@/lib/session-store";
+import {
+  clampDuration,
+  preferredModel,
+  useSessionStore,
+} from "@/lib/session-store";
 import { api, type Model, type Project, type SoundQuery } from "@/lib/api";
 
 const ALL = "__all__";
@@ -439,15 +443,20 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
   // thing that is actually true, that nothing of this kind is installed.
   useEffect(() => {
     if (!category || sessionModelsLoading) return;
-    const memory = settings.modelByKind ?? {};
+    // Read the live store: a prefill or the Create panel's model switch may
+    // have just run in the same commit, and this page's effect must not undo
+    // it (or drop the replay the switch exists to keep).
+    const live = useSessionStore.getState().settings;
+    const memory = live.modelByKind ?? {};
+    const liveModel = sessionModels?.find((m) => m.id === live.modelId);
     if (!composerModels?.length) {
-      if (sessionModel) patch({ modelId: "" });
+      if (liveModel) patch({ modelId: "" });
       return;
     }
-    if (sessionModel && sessionModel.category === category) {
+    if (liveModel && liveModel.category === category) {
       // Remember an explicit choice made on this page too.
-      if (memory[category] !== sessionModel.id) {
-        patch({ modelByKind: { ...memory, [category]: sessionModel.id } });
+      if (memory[category] !== liveModel.id) {
+        patch({ modelByKind: { ...memory, [category]: liveModel.id } });
       }
       return;
     }
@@ -455,13 +464,23 @@ export function LibraryPage({ category }: { category?: LibraryCategory }) {
       ? composerModels.find((m) => m.id === memory[category])
       : undefined;
     const preferred = kept ?? preferredModel(composerModels)!;
-    patch({
-      modelId: preferred.id,
-      modelByKind: { ...memory, [category]: preferred.id },
-      duration: clampDuration(preferred.defaults.duration_s, preferred),
-      steps: preferred.defaults.steps ?? null,
-      cfg: preferred.defaults.cfg ?? null,
-    });
+    const switchingKind = liveModel !== undefined && liveModel.category !== category;
+    // Entering Music with a primed replay restores the saved take's length,
+    // not the model's default; the server checks duration before replaying.
+    const targetDuration =
+      category === "music" && live.replaySourceId && live.replaySourceDurationS != null
+        ? clampDuration(live.replaySourceDurationS, preferred)
+        : clampDuration(preferred.defaults.duration_s, preferred);
+    patch(
+      {
+        modelId: preferred.id,
+        modelByKind: { ...memory, [category]: preferred.id },
+        duration: targetDuration,
+        steps: preferred.defaults.steps ?? null,
+        cfg: preferred.defaults.cfg ?? null,
+      },
+      { keepReplay: switchingKind },
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only re-run when the category or its model list changes, not on every settings patch
   }, [category, composerModels, sessionModel, sessionModelsLoading, settings.modelByKind]);
 

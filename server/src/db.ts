@@ -56,6 +56,15 @@ import type {
 export const UNSET = Symbol("unset");
 export type Unset = typeof UNSET;
 
+/** acemusic.cpp's reusable state, stored beside a take rather than on the
+ *  public Sound row: the code sequence and the two render choices that are
+ *  not already columns (the plan, score, seed, steps and prompt are). */
+export interface SoundReplayMeta {
+  musicTokens?: string | null;
+  lmSeed?: number | null;
+  sampler?: string | null;
+}
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS sounds (
     id            TEXT PRIMARY KEY,
@@ -66,13 +75,17 @@ CREATE TABLE IF NOT EXISTS sounds (
     lyrics        TEXT,
     track_name    TEXT,
     score         TEXT,
+    plan          TEXT,
+    music_tokens  TEXT,
     engine        TEXT,
     edit          TEXT,
     edit_options  TEXT,
     duration_s    REAL NOT NULL,
     seed          INTEGER,
+    lm_seed       INTEGER,
     steps         INTEGER,
     cfg           REAL,
+    sampler       TEXT,
     sample_rate   INTEGER NOT NULL,
     channels      INTEGER NOT NULL,
     filename      TEXT NOT NULL,
@@ -389,6 +402,10 @@ interface SoundRow {
   track_name: string | null;
   /** ABC score the model composed, when its engine reported one. */
   score: string | null;
+  /** Arrangement plan the engine wrote (acemusic.cpp), when it reported one. */
+  plan: string | null;
+  /** acemusic.cpp's music-code state, for a re-render without the LM. */
+  music_tokens: string | null;
   /** Engine id ("yue2cpp" / "audiocpp") for a model that offers a choice. */
   engine: string | null;
   edit: string | null;
@@ -398,8 +415,10 @@ interface SoundRow {
   process: string | null;
   duration_s: number;
   seed: number | null;
+  lm_seed: number | null;
   steps: number | null;
   cfg: number | null;
+  sampler: string | null;
   sample_rate: number;
   channels: number;
   filename: string;
@@ -686,6 +705,8 @@ export class Database {
       "ALTER TABLE sounds ADD COLUMN lyrics TEXT",
       "ALTER TABLE sounds ADD COLUMN track_name TEXT",
       "ALTER TABLE sounds ADD COLUMN score TEXT",
+      "ALTER TABLE sounds ADD COLUMN plan TEXT",
+      "ALTER TABLE sounds ADD COLUMN music_tokens TEXT",
       "ALTER TABLE sounds ADD COLUMN engine TEXT",
       "ALTER TABLE sounds ADD COLUMN edit TEXT",
       "ALTER TABLE sounds ADD COLUMN edit_options TEXT",
@@ -698,6 +719,8 @@ export class Database {
       // not list processing results there: a processed copy is a new take in
       // the library, not a stem of the one it came from.
       "ALTER TABLE sounds ADD COLUMN process TEXT",
+      "ALTER TABLE sounds ADD COLUMN lm_seed INTEGER",
+      "ALTER TABLE sounds ADD COLUMN sampler TEXT",
       // See the SCHEMA note: without it, "No project" on a sound that inherits
       // its session's project writes NULL and the sound stays where it was,
       // which reads as the button doing nothing.
@@ -851,15 +874,19 @@ export class Database {
 
   /* ------------------------------------------------------------------ writes */
 
-  insertSound(sound: Sound, filename: string): void {
+  insertSound(
+    sound: Sound,
+    filename: string,
+    replay: SoundReplayMeta = {},
+  ): void {
     const insert = this.conn.transaction((s: Sound, file: string) => {
       this.prep(
         `INSERT INTO sounds (id, created_at, model, prompt, negative_prompt,
-             lyrics, track_name, score, engine, edit, edit_options,
-             duration_s, seed, steps, cfg, sample_rate, channels, filename,
+             lyrics, track_name, score, plan, music_tokens, engine, edit, edit_options,
+             duration_s, seed, lm_seed, steps, cfg, sampler, sample_rate, channels, filename,
              peaks, favorite, name, size_bytes, session_id, project_id,
              source, client, parent_id, voice_id, category, process)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       ).run(
         s.id,
         s.created_at,
@@ -869,13 +896,17 @@ export class Database {
         s.lyrics ?? null,
         s.track_name ?? null,
         s.score ?? null,
+        s.plan ?? null,
+        replay.musicTokens ?? null,
         s.engine ?? null,
         s.edit ?? null,
         s.edit_options ? JSON.stringify(s.edit_options) : null,
         s.duration_s,
         s.seed ?? null,
+        replay.lmSeed ?? null,
         s.steps ?? null,
         s.cfg ?? null,
+        replay.sampler ?? null,
         s.sample_rate,
         s.channels,
         file,
@@ -2148,6 +2179,15 @@ export class Database {
     return sound;
   }
 
+  /** The code sequence that lets ACE Music re-render this take without its
+   *  language model. Null for anything that was not generated with one. */
+  getSoundMusicTokens(soundId: string): string | null {
+    const row = this.prep("SELECT music_tokens FROM sounds WHERE id=?").get(soundId) as
+      | { music_tokens: string | null }
+      | undefined;
+    return row?.music_tokens ?? null;
+  }
+
   /* ------------------------------------------------------------ part-scores */
 
   /**
@@ -2761,6 +2801,10 @@ function rowToSound(row: SoundRow, tags: string[]): Sound {
     // than rewriting the library: the panel then agrees with the file for every
     // take, old ones included, and a render that already fits pays nothing.
     score: row.score ? trimScoreToSeconds(row.score, row.duration_s) : null,
+    plan: row.plan,
+    melody_seed: row.lm_seed,
+    sampler: row.sampler,
+    replayable: Boolean(row.music_tokens && row.plan),
     engine: row.engine,
     edit: (row.edit as EditKind | null) ?? null,
     edit_options: row.edit_options ? (JSON.parse(row.edit_options) as EditOptions) : null,

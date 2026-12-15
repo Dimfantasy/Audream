@@ -216,6 +216,48 @@ function Lyrics({ lyrics, scroll }: { lyrics: string; scroll: boolean }) {
   );
 }
 
+/** The arrangement plan the engine wrote, with a copy button. */
+function ArrangementPlan({ plan }: { plan: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    const clip = navigator.clipboard;
+    if (!clip) {
+      toast.error("Could not copy the arrangement plan");
+      return;
+    }
+    void clip.writeText(plan).then(
+      () => {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1600);
+      },
+      () => toast.error("Could not copy the arrangement plan"),
+    );
+  };
+  return (
+    <section className="border-border/60 mt-4 border-t pt-3">
+      <div className="flex items-center justify-between gap-2">
+        <h4 className="text-sm font-medium">Arrangement plan</h4>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-7 gap-1 text-xs"
+          aria-label="Copy the arrangement plan"
+          onClick={copy}
+        >
+          {copied ? <CheckIcon className="size-3" /> : <ClipboardCopyIcon className="size-3" />}
+          Copy plan
+        </Button>
+      </div>
+      <pre
+        data-i18n-skip
+        className="border-border/60 bg-muted/30 mt-1 max-h-64 overflow-auto rounded-lg border p-2 font-mono text-xs leading-relaxed whitespace-pre-wrap"
+      >
+        {plan}
+      </pre>
+    </section>
+  );
+}
+
 export function SoundArtifact({
   sound,
   surface = "panel",
@@ -470,6 +512,11 @@ export function SoundArtifact({
           the render is: rerendering the same words is a different request
           without them, and the score is the only handle on the take's melody. */}
       {sound.lyrics && <Lyrics lyrics={sound.lyrics} scroll={surface === "panel"} />}
+
+      {/* The arrangement acemusic.cpp wrote before it sang. Kept with the take
+          because it is what "reuse this arrangement" means; other engines have
+          no plan to show. */}
+      {fresh.plan && <ArrangementPlan plan={fresh.plan} />}
 
       {/* The take's own score, and the ones read off parts of it: one place,
           whether this is the docked panel or the page it expands into. Only a

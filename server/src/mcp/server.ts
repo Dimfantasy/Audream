@@ -164,6 +164,21 @@ export interface SoundResult {
    *  composed — its `K:` line is the key that came out, which is the only way
    *  to know that a style prompt naming a key was not obeyed. */
   score?: string | null;
+  /** The arrangement plan the engine wrote (acemusic.cpp), when it reports
+   *  one. Reuse it through `audream.generate`'s `plan` to keep the arrangement
+   *  while changing the performance. */
+  plan?: string | null;
+  /** Lyrics the take was sung with, needed to replay it unchanged. */
+  lyrics?: string | null;
+  /** Which engine rendered the take, so a replay can name it. */
+  engine?: string | null;
+  /** The arrangement seed that shaped the plan/score/codes, and the flow
+   *  sampler — both needed when `replay_sound_id` is passed back. */
+  melody_seed?: number | null;
+  sampler?: string | null;
+  /** True when the take carries saved ACE music codes that can be re-rendered
+   *  through `audream.generate`'s `replay_sound_id`. */
+  replayable?: boolean;
 }
 
 export interface GenerateResult {
@@ -286,6 +301,12 @@ function toResult(
     // Undefined rather than null when there is none: a model that writes no
     // score should not look like one whose score came back empty.
     ...(sound.score ? { score: sound.score } : {}),
+    ...(sound.plan ? { plan: sound.plan } : {}),
+    ...(sound.lyrics ? { lyrics: sound.lyrics } : {}),
+    engine: sound.engine ?? null,
+    melody_seed: sound.melody_seed ?? null,
+    sampler: sound.sampler ?? null,
+    replayable: sound.replayable === true,
   };
 }
 
@@ -368,10 +389,11 @@ export const MCP_TOOLS: McpToolInfo[] = [
       "Have the engine listen to a library sound and write down what it hears " +
       "as an ABC score: the key it heard in the `K:` line, the tempo in `Q:`, " +
       "melody and chords. This is how a take made by another model — or an " +
-      "imported recording — carries its melody and key into YuE2: pass the " +
-      "score to audream.generate as `score`. Nothing is rendered, nothing is " +
-      "saved, and it needs the transcription head installed (Settings → " +
-      "Plugins → Audio to score).",
+      "imported recording — carries its melody and key into YuE2 or ACE Music: " +
+      "pass the score to audream.generate as `score`. Nothing is rendered, " +
+      "nothing is saved. `engine` picks the transcriber: yue2.cpp's head lives " +
+      "under Settings → Plugins → Audio to score; ACE Music's SheetSage2+MERT " +
+      "comes with its installed precision.",
     calls: 0,
   },
   {
@@ -630,7 +652,7 @@ const GENERATE_INPUT = {
   duration_s: z
     .number()
     .min(0.5)
-    .max(300)
+    .max(600)
     .default(5.0)
     .describe(
       "Clip length in seconds. Must not exceed the model's own max_duration_s " +
@@ -655,6 +677,16 @@ const GENERATE_INPUT = {
     .optional()
     .describe("What to avoid. Ignored by models that lack it."),
   seed: z.number().int().min(0).optional().describe("Seed for reproducibility."),
+  melody_seed: z
+    .number()
+    .int()
+    .min(0)
+    .max(2 ** 31 - 1)
+    .optional()
+    .describe(
+      "Composition/arrangement seed: keeps the melody and plan while the flow " +
+        "`seed` changes the performance. For YuE2 and ACE Music.",
+    ),
   variations: z
     .number()
     .int()
@@ -707,7 +739,7 @@ const GENERATE_INPUT = {
     })
     .optional(),
   engine: z
-    .enum(["audiocpp", "yue2cpp"])
+    .enum(["audiocpp", "yue2cpp", "acemusic"])
     .optional()
     .describe(
       "Which engine to run, for a model that offers more than one (see " +
@@ -718,7 +750,8 @@ const GENERATE_INPUT = {
     .max(32_000)
     .optional()
     .describe(
-      "An ABC score to sing, for the engine that reads one (YuE2 on yue2cpp). " +
+      "An ABC score to sing, for the engine that reads one (YuE2 on yue2cpp, " +
+        "ACE Music on acemusic). " +
         "Its `K:` line is the key and its `Q:` line the tempo, so this is the " +
         "precise way to fix both — a score with `K:Dm` comes back in D minor. " +
         "Omit to let the model compose one; `cot` says how much it may.",
@@ -728,7 +761,29 @@ const GENERATE_INPUT = {
     .optional()
     .describe(
       "Score mode for YuE2: 'full' plans chords and melody, 'melody' melody " +
-        "only, 'off' composes no score at all. Ignored by audio.cpp models.",
+        "only, 'off' composes no score at all. ACE Music reads anything but " +
+        "'off' as 'write a score'; ignored by audio.cpp models.",
+    ),
+  plan: z
+    .string()
+    .max(16_000)
+    .optional()
+    .describe(
+      "An arrangement plan to follow (acemusic.cpp's plan: bpm, caption, " +
+        "duration, keyscale, timesignature). Omit to let the engine write one; " +
+        "an explicit request option for tempo/key/metre overrides the same " +
+        "field in the plan. The generated plan is returned on the sound.",
+    ),
+  replay_sound_id: z
+    .string()
+    .max(200)
+    .optional()
+    .describe(
+      "Re-render this earlier ACE Music take from its saved music codes, " +
+        "skipping the language model. Only honoured when model, engine, style, " +
+        "lyrics, plan, score, arrangement seed and length still match; `seed`, " +
+        "`steps` and `request_options.sampler` may change. Get the source's " +
+        "fields from audream.get_sound (`replayable` says whether it has codes).",
     ),
   request_options: z
     .record(z.string(), z.union([z.string(), z.number()]))
@@ -805,6 +860,14 @@ const TRANSCRIBE_SCORE_INPUT = {
     .boolean()
     .optional()
     .describe("Drop the chords and keep the tune alone."),
+  engine: z
+    .enum(["yue2", "acemusic"])
+    .optional()
+    .describe(
+      "Which transcriber reads the recording: yue2.cpp (the default) or " +
+        "ACE Music's own SheetSage2+MERT. The ACE Music engine and weights " +
+        "must be installed for the latter.",
+    ),
 };
 
 const ENHANCE_INPUT = {
@@ -1256,16 +1319,16 @@ export function buildMcp(
     async (args, extra) => {
       const {
         prompt, duration_s, model, negative_prompt, seed, variations, tags, lyrics, track_name,
-        source_sound_id, edit, edit_options, auto_duration, engine, score, cot, request_options,
-        harmony,
+        source_sound_id, edit, edit_options, auto_duration, engine, score, plan, cot, request_options,
+        harmony, melody_seed, replay_sound_id,
       } = args;
       return await track(
         extra,
         "audream.generate",
         {
           prompt, duration_s, model, negative_prompt, seed, variations, tags, lyrics, track_name,
-          source_sound_id, edit, edit_options, auto_duration, engine, score, cot, request_options,
-          harmony,
+          source_sound_id, edit, edit_options, auto_duration, engine, score, plan, cot, request_options,
+          harmony, melody_seed, replay_sound_id,
         },
         async (rec) => {
           const svc = getService();
@@ -1299,6 +1362,8 @@ export function buildMcp(
             negative_prompt: negative_prompt ?? null,
             duration_s,
             seed: seed ?? null,
+            melody_seed: melody_seed ?? null,
+            replay_sound_id: replay_sound_id ?? null,
             variations,
             tags: tags ?? [],
             lyrics: lyrics ?? null,
@@ -1309,6 +1374,7 @@ export function buildMcp(
             auto_duration: auto_duration ?? null,
             engine: engine ?? null,
             score: score ?? null,
+            plan: plan ?? null,
             cot: cot ?? null,
             request_options: request_options ?? null,
             harmony: harmony ?? null,
@@ -1366,15 +1432,16 @@ export function buildMcp(
       description: meta["audream.transcribe_score"].description,
       inputSchema: TRANSCRIBE_SCORE_INPUT,
     },
-    async ({ sound_id, melody_only }, extra) =>
+    async ({ sound_id, melody_only, engine }, extra) =>
       await track(
         extra,
         "audream.transcribe_score",
-        { sound_id, melody_only },
+        { sound_id, melody_only, engine },
         async (rec) => {
           rec.setSounds([sound_id]);
           const result = await getService().scoreFromAudio(sound_id, {
             melodyOnly: melody_only ?? false,
+            engine: engine ?? null,
           });
           return json(result);
         },

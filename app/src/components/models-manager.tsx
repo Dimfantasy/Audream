@@ -25,6 +25,7 @@ import { useSearchParams } from "react-router-dom";
 import {
   CheckCircle2Icon,
   CheckIcon,
+  ChevronDownIcon,
   CopyIcon,
   CpuIcon,
   DownloadIcon,
@@ -40,6 +41,7 @@ import { ModelMixDeleteDialog } from "@/components/model-mix-delete";
 import { NativePackageDeleteDialog } from "@/components/native-package-delete";
 import { NativePackageRow } from "@/components/native-package-row";
 import { Yue2EngineRow } from "@/components/yue2-engine-row";
+import { AcemusicEngineRow } from "@/components/acemusic-engine-row";
 import { UnverifiedTag } from "@/components/model-detail-panel";
 import {
   ModelMark,
@@ -48,6 +50,11 @@ import {
 } from "@/components/model-shared";
 import { useSettingSave } from "@/components/settings-layout";
 import { Button } from "@/components/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import {
@@ -290,19 +297,24 @@ export function ModelsManager() {
         <div className="space-y-4">
           <EnginePanel />
           <Yue2EngineRow />
+          <AcemusicEngineRow />
         </div>
-      ) : isLoading ? (
-        <ListShell>
-          <li className="text-muted-foreground px-4 py-6 text-sm">正在读取模型…</li>
-        </ListShell>
-      ) : isError ? (
-        <ListShell>
-          <li className="text-danger px-4 py-6 text-sm">
-            读不到模型列表：{error instanceof Error ? error.message : "未知错误"}
-          </li>
-        </ListShell>
       ) : (
-        <ModelList tab={tab} models={models} catalog={catalog} />
+        <div className="space-y-4">
+          {isLoading ? (
+            <ListShell>
+              <li className="text-muted-foreground px-4 py-6 text-sm">正在读取模型…</li>
+            </ListShell>
+          ) : isError ? (
+            <ListShell>
+              <li className="text-danger px-4 py-6 text-sm">
+                读不到模型列表：{error instanceof Error ? error.message : "未知错误"}
+              </li>
+            </ListShell>
+          ) : (
+            <ModelList tab={tab} models={models} catalog={catalog} />
+          )}
+        </div>
       )}
     </section>
   );
@@ -398,6 +410,10 @@ function ModelRow({ row, canDownload }: { row: Row; canDownload: boolean }) {
    * the row must read as installed even though no whole precision is complete.
    */
   const mixReady = model.mix?.ready === true;
+  /** Weights are present, but the runtime that runs them is not. The server
+   *  says so explicitly; the row must not answer "installed" and send the
+   *  user to a workbench that has no model to pick. */
+  const needsRuntime = model.status === "needs_runtime";
   const anyOnDisk = mixReady || (variants.length
     ? variants.some((v) => v.on_disk)
     : ON_DISK.has(model.status));
@@ -523,6 +539,7 @@ function ModelRow({ row, canDownload }: { row: Row; canDownload: boolean }) {
               downloading={downloading}
               anyOnDisk={anyOnDisk}
               usable={usable}
+              needsRuntime={needsRuntime}
               paused={resume}
               hasVariants={variants.length > 0}
               className="@md:hidden"
@@ -620,6 +637,7 @@ function ModelRow({ row, canDownload }: { row: Row; canDownload: boolean }) {
             downloading={downloading}
             anyOnDisk={anyOnDisk}
             usable={usable}
+            needsRuntime={needsRuntime}
             paused={resume}
             hasVariants={variants.length > 0}
           />
@@ -694,6 +712,7 @@ function RowStatus({
   downloading,
   anyOnDisk,
   usable,
+  needsRuntime,
   paused,
   hasVariants,
   className,
@@ -701,12 +720,15 @@ function RowStatus({
   downloading: boolean;
   anyOnDisk: boolean;
   usable: boolean;
+  needsRuntime: boolean;
   paused: boolean;
   hasVariants: boolean;
   className?: string;
 }) {
   const label = downloading
     ? "下载中"
+    : needsRuntime
+      ? "需引擎"
     : !hasVariants
       ? anyOnDisk
         ? "已安装"
@@ -720,7 +742,9 @@ function RowStatus({
           : "未安装";
   const led = downloading || paused
     ? "text-warn"
-    : usable || (!hasVariants && anyOnDisk)
+    : needsRuntime
+      ? "text-warn"
+      : usable || (!hasVariants && anyOnDisk)
       ? "text-ok"
       : "";
   return (
@@ -765,6 +789,10 @@ function EnginePanel() {
   const release = useAudioCppRelease();
   const [jobId, setJobId] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  /** The release links and manual-install folders are reference material, not
+   *  the everyday action: the row above is the install surface, and these open
+   *  only when that is not enough. Closed by default. */
+  const [downloadOpen, setDownloadOpen] = useState(false);
   const [prefixDraft, setPrefixDraft] = useState<string | null>(null);
   /** Asking GitHub is its own step, and a slow one on a blocked host. */
   const [checking, setChecking] = useState(false);
@@ -1022,23 +1050,37 @@ function EnginePanel() {
             )}
           </div>
         </li>
-        <li className="text-muted-foreground px-3 py-2.5 text-xs @sm:px-4">
-          引擎从 audio.cpp 的 GitHub Releases 下载，不受上面的「下载源」影响——那是模型权重的镜像。加速站是内置的（gh-proxy.com），「安装」按钮直连失败时自己会走它；下面也给了下载地址和加速地址，下载太慢就自己下，放哪儿下面写着。
-          {(runtime.installed_versions ?? []).length > 0 && (
-            <>
-              {" "}
-              引擎目录里已有的版本：
-              {(runtime.installed_versions ?? []).map((v) => (
-                <span key={v} className="readout text-foreground ml-1 rounded bg-muted px-1 py-0.5">
-                  {v}
-                </span>
-              ))}
-            </>
-          )}
-        </li>
+        {(runtime.installed_versions ?? []).length > 0 && (
+          <li className="text-muted-foreground px-3 py-2.5 text-xs @sm:px-4">
+            引擎目录里已有的版本：
+            {(runtime.installed_versions ?? []).map((v) => (
+              <span key={v} className="readout text-foreground ml-1 rounded bg-muted px-1 py-0.5">
+                {v}
+              </span>
+            ))}
+          </li>
+        )}
       </ListShell>
 
-      <section className="border-border bg-card rounded-xl border p-3 @sm:p-4">
+      <Collapsible open={downloadOpen} onOpenChange={setDownloadOpen}>
+        <CollapsibleTrigger asChild>
+          <Button
+            variant="outline"
+            className="h-9 w-full justify-start gap-2 rounded-xl px-3 text-[13px] font-medium"
+          >
+            <ChevronDownIcon
+              className={cn("transition-transform", downloadOpen && "rotate-180")}
+            />
+            {downloadOpen
+              ? "Hide download links and manual install"
+              : "Download links and manual install"}
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="space-y-3">
+          <p className="text-muted-foreground px-1 text-xs leading-relaxed">
+            引擎从 audio.cpp 的 GitHub Releases 下载，不受上面的「下载源」影响——那是模型权重的镜像。加速站是内置的（gh-proxy.com），「安装」按钮直连失败时自己会走它；下面也给了下载地址和加速地址，下载太慢就自己下，放哪儿下面写着。
+          </p>
+          <section className="border-border bg-card rounded-xl border p-3 @sm:p-4">
         <div className="flex min-w-0 items-center gap-2">
           <span className="shrink-0 text-sm font-medium">下载地址</span>
           <code className="readout text-muted-foreground min-w-0 flex-1 truncate text-xs" title={releasePage}>
@@ -1195,7 +1237,9 @@ function EnginePanel() {
             </div>
           )}
         </div>
-      </section>
+          </section>
+        </CollapsibleContent>
+      </Collapsible>
     </div>
   );
 }
@@ -1218,4 +1262,3 @@ function normalizePrefix(raw: string): string {
   const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   return withScheme.replace(/\/+$/, "") + "/";
 }
-

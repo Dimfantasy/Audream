@@ -136,4 +136,21 @@ describe("yue2 engine", () => {
     expect(cuda?.version).toBeNull();
     expect(state.builds.find((build) => build.id === "vulkan")?.partial).toBe(false);
   });
+
+  it("reads a marker written with a UTF-8 BOM", async () => {
+    // PowerShell's Get-Content/Set-Content round-trip writes a BOM, which
+    // JSON.parse rejects; the build then looked "version unknown" and the
+    // row offered 更新 forever, even at the newest tag.
+    const dir = yue2BuildDir("cuda13");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "yue-server.exe"), "stub", "utf8");
+    writeFileSync(
+      join(dir, "installed.json"),
+      "\uFEFF" +
+        JSON.stringify({ tag: "v3", asset: "x.zip", backend: "cuda13+cpu", installed_at: "" }),
+      "utf8",
+    );
+    const state = await yue2EngineState({ withLatest: false });
+    expect(state.builds.find((build) => build.id === "cuda13")?.version).toBe("v3");
+  });
 });

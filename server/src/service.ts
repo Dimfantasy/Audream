@@ -105,6 +105,21 @@ import {
   yue2EngineState,
   type Yue2EngineState,
 } from "./models/yue2Engine.js";
+import {
+  acemusicEngineDir,
+  acemusicEngineState,
+  forgetAcemusicReleaseCache,
+  installAcemusicEngine,
+  type AcemusicEngineState,
+} from "./models/acemusicEngine.js";
+import { ACEMUSIC_MODEL_ID } from "./models/acemusicWeights.js";
+import {
+  acemusicPlanCaption,
+  draftAcemusicPlan,
+  stopAcemusicEngine,
+  stopAcemusicEngineAndWait,
+  transcribeAcemusicAudio,
+} from "./models/acemusicNative.js";
 import { listGpus, pickGpu } from "./gpu.js";
 import { HistoryStore } from "./history.js";
 import { DOWNLOAD_FAILURES_FILE, DownloadFailureStore } from "./models/downloadFailures.js";
@@ -364,13 +379,49 @@ export function carriesContentFor(input: {
   edit: EditKind | null;
   lyrics: string | null | undefined;
   score: string | null | undefined;
+  plan?: string | null | undefined;
   supportsLyrics: boolean;
   readsScore: boolean;
+  readsPlan?: boolean;
 }): boolean {
   if (input.edit) return true;
   if (input.supportsLyrics && (input.lyrics ?? "").trim()) return true;
   if (input.readsScore && (input.score ?? "").trim()) return true;
+  if (input.readsPlan && (input.plan ?? "").trim()) return true;
   return false;
+}
+
+/**
+ * Whether a stored ACE take's music codes still describe the request.
+ *
+ * The codes are the arrangement's low-level state; only the performance
+ * choices (flow seed, steps, sampler) may differ. Everything that shaped the
+ * plan, score, prompt or length has to match, or the codes belong to another
+ * song and must not be reused. Exported so the boundary is tested directly.
+ */
+export function aceReplayMatches(input: {
+  source: Sound | null;
+  tokens: string;
+  model: string;
+  engine: string | null;
+  prompt: string | null | undefined;
+  lyrics: string | null | undefined;
+  plan: string | null | undefined;
+  score: string | null | undefined;
+  melodySeed: number | null | undefined;
+  durationS: number;
+}): boolean {
+  const { source } = input;
+  if (source === null || input.tokens.trim() === "") return false;
+  if ((source.plan ?? "").trim() === "") return false;
+  if (source.model !== input.model) return false;
+  if ((source.engine ?? null) !== (input.engine ?? null)) return false;
+  if (source.prompt.trim() !== (input.prompt ?? "").trim()) return false;
+  if ((source.lyrics ?? "").trim() !== (input.lyrics ?? "").trim()) return false;
+  if ((source.plan ?? "").trim() !== (input.plan ?? "").trim()) return false;
+  if ((source.score ?? "").trim() !== (input.score ?? "").trim()) return false;
+  if ((source.melody_seed ?? null) !== (input.melodySeed ?? null)) return false;
+  return source.duration_s === input.durationS;
 }
 
 /** Seed the generation. There is no global RNG to seed here (the sampler lives
@@ -605,6 +656,7 @@ export class AudreamService {
     await this.models.unload();
     // Our child process, so it does not outlive us.
     await this.models.runtime.stop();
+    stopAcemusicEngine();
     await this.llm.close();
     await this.image.shutdown();
     this.db.close();
@@ -918,6 +970,47 @@ export class AudreamService {
     );
   }
 
+  /* ------------------------------------------------------ acemusic.cpp */
+
+  /** The acemusic.cpp engine on disk, plus the newest GitHub release. */
+  async acemusicEngineStatus(refresh = false): Promise<AcemusicEngineState> {
+    if (refresh) forgetAcemusicReleaseCache();
+    const state = await acemusicEngineState();
+    const active = this.jobs.findActive("download", DOWNLOAD_TARGET.acemusicEngine);
+    return { ...state, active_job_id: active?.id ?? null };
+  }
+
+  /** Install or update one acemusic.cpp build from `Dimfantasy/acemusic.cpp-windows`. */
+  submitAcemusicEngineInstall(version?: string, backend?: string | null): Job {
+    const active = this.jobs.findActive("download", DOWNLOAD_TARGET.acemusicEngine);
+    if (active !== null) return active;
+    if (this.jobs.findActive("generate", ACEMUSIC_MODEL_ID) !== null) {
+      throw new ModelError(
+        "ACE Music is rendering right now. Wait for it to finish or cancel it before updating the engine.",
+      );
+    }
+    const runner = async (handle: JobHandle): Promise<Record<string, unknown>> => {
+      handle.phase("downloading", "正在下载 acemusic.cpp 引擎");
+      const report = reporter(handle, 0, 1, "正在下载 acemusic.cpp 引擎", "downloading");
+      // Windows cannot replace an executable another process is running.
+      await stopAcemusicEngineAndWait();
+      await installAcemusicEngine({
+        version,
+        backend: backend ?? null,
+        progress: (fraction, message) => {
+          handle.checkCancelled();
+          report(fraction, message);
+        },
+      });
+      return { engine: DOWNLOAD_TARGET.acemusicEngine, dir: acemusicEngineDir() };
+    };
+    return this.jobs.submit(
+      "download",
+      { model: DOWNLOAD_TARGET.acemusicEngine, version: version ?? "latest", backend: backend ?? null },
+      runner,
+    );
+  }
+
   /* ---------------------------------------------------------------- lora */
 
   /**
@@ -1146,6 +1239,8 @@ export class AudreamService {
       this.submitNativePackageDownload(urls.length ? urls : null, backbone ?? null);
     } else if (model === DOWNLOAD_TARGET.yue2Engine) {
       this.submitYue2EngineInstall(version, backend ?? null);
+    } else if (model === DOWNLOAD_TARGET.acemusicEngine) {
+      this.submitAcemusicEngineInstall(version, backend ?? null);
     } else if (model === DOWNLOAD_TARGET.audiocppEngine) {
       // A pasted-link install has to be replayed as one: its assets are not on
       // GitHub, so the default install would fail where the last one worked.
@@ -1297,6 +1392,14 @@ export class AudreamService {
   }
 
   async deleteWeights(modelId: string, variant: string | null = null): Promise<void> {
+    if (
+      modelId === ACEMUSIC_MODEL_ID &&
+      this.jobs.findActive("generate", ACEMUSIC_MODEL_ID) !== null
+    ) {
+      throw new ModelError(
+        "ACE Music is rendering right now. Wait for it to finish or cancel it before deleting its weights.",
+      );
+    }
     await this.models.deleteWeights(modelId, variant);
     this.downloadFailures.clear(modelId);
 
@@ -1583,9 +1686,18 @@ export class AudreamService {
     // the moment the job is queued instead of only once the first sound lands,
     // which can be minutes later.
     const hadSession = request.session_id ? this.db.getSession(request.session_id) !== null : false;
+    const aceModel = info.engines?.some((e) => e.id === "acemusic") === true;
+    const fallbackTitle = aceModel
+      ? acemusicPlanCaption(request.plan) ||
+        request.track_name?.trim() ||
+        ((request.score ?? "").trim() ? "Score take" : "ACE Music")
+      : "";
     const req: GenerateRequest = {
       ...request,
-      session_id: this.ensureSession({ ...request, title: request.prompt }),
+      session_id: this.ensureSession({
+        ...request,
+        title: request.prompt.trim() || fallbackTitle,
+      }),
     };
 
     const runner = async (handle: JobHandle): Promise<Record<string, unknown>> => {
@@ -1670,7 +1782,69 @@ export class AudreamService {
       }
       engine = picked.id;
     }
-    const nativeRun = engine === "yue2cpp";
+    const yue2Run = engine === "yue2cpp";
+    const aceRun = engine === "acemusic";
+    const nativeRun = yue2Run || aceRun;
+    const aceSampler = aceRun
+      ? String(req.request_options?.sampler ?? "ab3") === "euler"
+        ? "euler"
+        : "ab3"
+      : null;
+    /** An ACE take whose saved codes can be rendered again without its LM.
+     *  Only trusted while the request still describes the same song: a changed
+     *  style, lyric, plan, score, model/engine, arrangement seed or length
+     *  would make those codes belong to another arrangement. */
+    let aceReplay: { source: Sound; tokens: string } | null = null;
+    if (req.replay_sound_id && aceRun && !req.edit) {
+      const replaySource = this.db.getSound(req.replay_sound_id);
+      const tokens = replaySource
+        ? (this.db.getSoundMusicTokens(replaySource.id)?.trim() ?? "")
+        : "";
+      if (
+        replaySource !== null &&
+        aceReplayMatches({
+          source: replaySource,
+          tokens,
+          model: req.model,
+          engine,
+          prompt: req.prompt,
+          lyrics: req.lyrics,
+          plan: req.plan,
+          score: req.score,
+          melodySeed: req.melody_seed,
+          durationS: req.duration_s,
+        })
+      ) {
+        aceReplay = { source: replaySource, tokens };
+        log.info(
+          `replaying ${req.replay_sound_id} from saved music codes ` +
+            `(seed ${req.seed ?? "random"}, steps ${req.steps ?? "default"}, sampler ${aceSampler})`,
+        );
+      } else {
+        log.info(`replay state for ${req.replay_sound_id} ignored: the arrangement changed`);
+      }
+    }
+
+    // acemusic.cpp's language model always starts from a caption, even when a
+    // plan or a score is supplied. It has no "caption-less" route, so a blank
+    // style box without those is refused here rather than by the engine's 400.
+    // With a plan (its own rewritten style) or a score, the effective caption
+    // is filled below; that is what makes the workbench's empty style box real.
+    const aceFallbackCaption =
+      aceRun && !req.prompt.trim()
+        ? (acemusicPlanCaption(req.plan) ??
+          ((req.plan ?? "").trim()
+            ? "A song following the given arrangement plan"
+            : (req.score ?? "").trim()
+              ? "A song performed from the given musical score"
+              : ""))
+        : "";
+    if (aceRun && !req.prompt.trim() && !aceFallbackCaption) {
+      throw new ModelError(
+        `${info.name} needs a style description, or an arrangement plan / score to work from.`,
+      );
+    }
+    const renderPrompt = req.prompt.trim() ? req.prompt : aceFallbackCaption;
 
     /**
      * Extending a native take is a different job from extending an audio.cpp
@@ -1681,7 +1855,7 @@ export class AudreamService {
      * render is asked for section + new, and only the part past the section is
      * spliced onto the source's own samples.
      */
-    const nativeExtend = nativeRun && req.edit === "extend" && source !== null;
+    const nativeExtend = yue2Run && req.edit === "extend" && source !== null;
     if (nativeExtend && req.duration_s > info.max_duration_s) {
       throw new ModelError(
         `Extending on the yue2.cpp engine tops out at ${g(info.max_duration_s)}s: the ` +
@@ -1697,13 +1871,21 @@ export class AudreamService {
       edit: req.edit ?? null,
       lyrics: req.lyrics,
       score: req.score,
+      plan: req.plan,
       supportsLyrics: info.supports.lyrics === true,
       readsScore: nativeRun,
+      readsPlan: aceRun,
     })) {
-      const what = (req.lyrics ?? "").trim() ? "lyrics" : "score";
+      const what = [
+        (req.lyrics ?? "").trim() ? "lyrics" : "",
+        (req.score ?? "").trim() ? "score" : "",
+        (req.plan ?? "").trim() ? "plan" : "",
+      ]
+        .filter(Boolean)
+        .join(" / ");
       throw new ModelError(
         `${info.name} would render this request with nothing to go on: it does not ` +
-          `read the ${what} it was given. Write a prompt, or pick a model that does.`,
+          `read the ${what || "content"} it was given. Write a prompt, or pick a model that does.`,
       );
     }
 
@@ -1719,7 +1901,7 @@ export class AudreamService {
     //     no auto mode, so the estimate in models/autoDuration.ts supplies one.
     // An edit always carries a target of its own, so auto does not apply there.
     const autoDuration =
-      !req.edit && Boolean(req.auto_duration) && info.auto_duration !== null;
+      !aceReplay && !req.edit && Boolean(req.auto_duration) && info.auto_duration !== null;
     const autoSeconds = autoTargetDuration({
       auto: autoDuration,
       mode: info.auto_duration ?? null,
@@ -1821,6 +2003,16 @@ export class AudreamService {
 
     const soundIds: string[] = [];
     const n = req.variations;
+    // An ACE Music batch is one arrangement performed several ways: hold the
+    // arrangement seed across the takes and carry the first plan into the rest,
+    // rather than letting every take roll its own song. The flow seed still
+    // moves per take (see variationSeed).
+    const aceBatchLmSeed =
+      aceRun && n > 1 && aceReplay === null
+        ? (req.melody_seed ?? Math.floor(Math.random() * (2 ** 31 - 1)))
+        : null;
+    let acePlan = aceRun ? (req.plan ?? null) : null;
+    let aceScore = aceRun ? (req.score ?? null) : null;
     try {
       for (let i = 0; i < n; i++) {
         handle.checkCancelled();
@@ -1837,6 +2029,9 @@ export class AudreamService {
           audio: dsp.Audio;
           sampleRate: number;
           score?: string | null;
+          plan?: string | null;
+          musicTokens?: string | null;
+          lmSeed?: number | null;
           tokens?: string | null;
         };
         try {
@@ -1850,7 +2045,7 @@ export class AudreamService {
             // the peaks, the Sound row — is the same either way.
             generated = await this.extendWindowed(model, info, req, windowed, usedSeed, handle);
           } else {
-            generated = await model.generate(req.prompt, targetDurationS, {
+            generated = await model.generate(renderPrompt, targetDurationS, {
               negativePrompt: req.negative_prompt,
               seed: usedSeed,
               steps: req.steps,
@@ -1861,7 +2056,7 @@ export class AudreamService {
               engine,
               // A score and a score mode only mean anything to the engine
               // that reads them; audio.cpp ignores both.
-              score: nativeRun ? req.score : null,
+              score: yue2Run ? req.score : aceRun ? aceScore : null,
               cot: nativeRun ? req.cot : null,
               // Letting the model pick the length: the native engine sings
               // the score it planned whole, and an audio.cpp family whose
@@ -1869,12 +2064,27 @@ export class AudreamService {
               // "engine" reading reaches the adapter — the "estimate" one
               // has already become a number above, because the family in
               // question requires one.
-              autoDuration: autoDuration && autoSeconds === null && info.auto_duration === "engine",
-              abcTemperature: nativeRun ? req.abc_temperature : null,
-              melodySeed: nativeRun ? req.melody_seed : null,
+              // A replay is a fixed-length re-render of the codes it saved:
+              // the UI already resets Auto to the take's own duration, and a
+              // direct caller cannot switch the saved take to another length
+              // by turning Auto back on.
+              autoDuration: aceReplay
+                ? false
+                : autoDuration && autoSeconds === null && info.auto_duration === "engine",
+              // The arrangement plan is acemusic.cpp's own: empty lets its
+              // language model write one; a supplied plan is what a retry or a
+              // different performance is conditioned on.
+              plan: aceRun ? acePlan : null,
+              musicTokens: aceReplay?.tokens ?? null,
+              abcTemperature: yue2Run ? req.abc_temperature : null,
+              melodySeed: yue2Run
+                ? req.melody_seed
+                : aceRun
+                  ? (aceBatchLmSeed ?? req.melody_seed)
+                  : null,
               // The chord plan only means something to a stage that writes a
               // score, which is the native engine and nothing else.
-              harmony: nativeRun
+              harmony: yue2Run
                 ? {
                     chords: req.harmony?.chords ?? null,
                     strength: req.harmony?.strength ?? null,
@@ -1883,7 +2093,7 @@ export class AudreamService {
                     follow: req.harmony?.follow ?? null,
                   }
                 : null,
-              semanticSampling: nativeRun
+              semanticSampling: yue2Run
                 ? {
                     temperature: req.semantic_sampling?.temperature ?? null,
                     topP: req.semantic_sampling?.top_p ?? null,
@@ -1896,7 +2106,7 @@ export class AudreamService {
               // The adapters mounted in the composer, resolved against what
               // is actually on disk: a folder deleted behind the app's back
               // is skipped rather than failing the render.
-              lora: nativeRun ? loraRequestEntries("yue2", this.config.settings.lora_yue2) : null,
+              lora: yue2Run ? loraRequestEntries("yue2", this.config.settings.lora_yue2) : null,
               // ACE-Step takes one adapter, and as a session option rather
               // than a request one: merged while the decoder's weights load.
               aceLora:
@@ -1920,6 +2130,16 @@ export class AudreamService {
           throw new ModelError(exc instanceof Error ? exc.message : String(exc));
         }
 
+        if (aceRun && !acePlan && generated.plan) {
+          // The first take's plan is the arrangement the rest of the batch
+          // should inherit.
+          acePlan = generated.plan;
+        }
+        if (aceRun && !aceScore && generated.score) {
+          // With a score requested, later takes sing the same written melody
+          // as the first rather than asking the language model to write another.
+          aceScore = generated.score;
+        }
         handle.checkCancelled();
         handle.progress(base + span * 0.9, "Writing audio", "encoding");
 
@@ -1933,6 +2153,16 @@ export class AudreamService {
           { trim: settings.trim_silence, normalizeLufs: settings.normalize_lufs },
         );
 
+        const takeMusicTokens = aceRun
+          ? generated.musicTokens ?? aceReplay?.tokens ?? null
+          : null;
+        const takeLmSeed = aceRun
+          ? generated.lmSeed ??
+            req.melody_seed ??
+            aceReplay?.source.melody_seed ??
+            aceBatchLmSeed ??
+            null
+          : null;
         const sound: Sound = {
           id: soundId,
           created_at: now(),
@@ -1947,8 +2177,12 @@ export class AudreamService {
           // for every continuation of a yue2 song. The panel labels it as
           // inherited — it covers the parent's bars, not the extended ones.
           score: nativeRun
-            ? generated.score ?? (nativeExtend ? (source?.score ?? null) : null)
+            ? generated.score ??
+              (nativeExtend ? (source?.score ?? null) : (aceReplay?.source.score ?? null))
             : null,
+          plan: aceRun ? generated.plan ?? aceReplay?.source.plan ?? null : null,
+          melody_seed: takeLmSeed,
+          sampler: aceSampler,
           engine,
           edit: req.edit ?? null,
           edit_options: req.edit ? req.edit_options ?? null : null,
@@ -1969,7 +2203,7 @@ export class AudreamService {
             // of its own (effects, edits, instrumentals).
             (source && req.edit
               ? `${source.name} (${EDIT_KIND_LABEL[req.edit]})`
-              : (info.supports.lyrics ? req.track_name?.trim() : "") || defaultName(req.prompt)) +
+              : (info.supports.lyrics ? req.track_name?.trim() : "") || defaultName(renderPrompt)) +
             (n > 1 ? ` ${i + 1}` : ""),
           size_bytes: sizeBytes,
           session_id: req.session_id ?? null,
@@ -1977,7 +2211,13 @@ export class AudreamService {
           client: originLabel(origin),
           parent_id: source?.id ?? null,
         };
-        this.db.insertSound(sound, `${soundId}.wav`);
+        this.db.insertSound(
+          sound,
+          `${soundId}.wav`,
+          aceRun
+            ? { musicTokens: takeMusicTokens, lmSeed: takeLmSeed, sampler: aceSampler }
+            : undefined,
+        );
         // The codec stream this take was sung from, kept beside it: extending
         // the take later continues from these frames instead of tokenising its
         // audio again, which this install cannot do (no tokenizer weights).
@@ -6050,6 +6290,34 @@ export class AudreamService {
   }
 
   /**
+   * ACE Music's arrangement-plan stage on its own.
+   *
+   * Nothing is stored: the workbench puts the text in its plan box, where it
+   * can be edited before the render that will follow it.
+   */
+  async draftPlan(input: {
+    style: string;
+    lyrics: string;
+    durationS: number;
+    bpm?: number | null;
+    keyscale?: string | null;
+    timesignature?: string | null;
+    lmSeed?: number | null;
+  }): Promise<{ plan: string }> {
+    const requestOptions: Record<string, string> = {};
+    if (input.bpm != null) requestOptions.bpm = String(input.bpm);
+    if (input.keyscale?.trim()) requestOptions.keyscale = input.keyscale.trim();
+    if (input.timesignature?.trim()) requestOptions.timesignature = input.timesignature.trim();
+    const plan = await draftAcemusicPlan(input.style, {
+      lyrics: input.lyrics,
+      durationS: input.durationS,
+      lmSeed: input.lmSeed,
+      requestOptions,
+    });
+    return { plan };
+  }
+
+  /**
    * A score read off a recording the user already has — the native engine's
    * own transcriber, so the ABC that comes back is the notation a request's
    * `abc` takes. Nothing is stored: this is a reference score to look at and
@@ -6059,12 +6327,16 @@ export class AudreamService {
    */
   async scoreFromAudio(
     soundId: string,
-    options: { melodyOnly?: boolean } = {},
+    options: { melodyOnly?: boolean; engine?: string | null } = {},
   ): Promise<{ score: string }> {
     const sound = this.db.getSound(soundId);
     if (sound === null) throw new ModelError("Sound not found.");
     const filename = this.db.getFilename(soundId)!; // getSound just succeeded
-    const score = await transcribeAudio(join(this.config.paths.sounds, filename), {
+    const readScore =
+      options.engine === "acemusic"
+        ? transcribeAcemusicAudio
+        : transcribeAudio;
+    const score = await readScore(join(this.config.paths.sounds, filename), {
       melodyOnly: options.melodyOnly ?? false,
     });
     return { score };

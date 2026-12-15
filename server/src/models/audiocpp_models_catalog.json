@@ -233,6 +233,79 @@
       "task": "tts",
       "gated": false,
       "verified": false
+    },
+    {
+      "id": "acemusic-v1-flash",
+      "name": "ACE Music V1 Flash",
+      "vendor": "ACE Music",
+      "description": "ACE Music V1 Flash 的专用权重，供 acemusic.cpp（am-server）使用。四套精度，每套包含语言模型、DiT、解码器、音频编码器和转谱组件；先生成编曲方案和 ABC 乐谱，再出 48 kHz 立体声。",
+      "use_cases": [
+        "song"
+      ],
+      "family": "acemusic",
+      "category": "music",
+      "hf_repo": "catterda/ACE-Music-V1-Flash-GGUF",
+      "weights_source": "modelscope",
+      "weights_mirror": {
+        "source": "hf",
+        "repo": "Serveurperso/ACE-Music-V1-Flash-GGUF",
+        "glob": null
+      },
+      "weights_glob": "ACE-Music-V1-Flash-lm-*.gguf",
+      "license": {
+        "name": "ACE Music v1 Flash Community License",
+        "commercial": "conditional",
+        "url": "https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE",
+        "note": "允许商用但带条件：年收入达到 50 万美元需通知 ACE Music，专门提供音乐生成的托管/API 服务需要单独授权，产品中须显著标注 ACE Music 并链接 acemusic.ai。转谱组件 MERT / SheetSage2 为 CC BY-NC 4.0，不可商用。"
+      },
+      "max_duration_s": 600,
+      "sample_rate": 48000,
+      "channels": 2,
+      "vram_estimate_mb": 8800,
+      "defaults": {
+        "duration_s": 60,
+        "steps": 15,
+        "cfg": 1
+      },
+      "request_options": {},
+      "supports": {
+        "negative_prompt": false,
+        "seed": true,
+        "steps": true,
+        "cfg": false,
+        "lyrics": true
+      },
+      "max_cfg": null,
+      "gated": false,
+      "native_engine": "acemusic",
+      "auto_duration": "engine",
+      "verified": true,
+      "variants": [
+        {
+          "id": "q8_0",
+          "label": "Q8_0",
+          "glob": "ACE-Music-V1-Flash-lm-Q8_0.gguf",
+          "size_bytes": 7015530240
+        },
+        {
+          "id": "q6_k",
+          "label": "Q6_K",
+          "glob": "ACE-Music-V1-Flash-lm-Q6_K.gguf",
+          "size_bytes": 5845947872
+        },
+        {
+          "id": "q5_k_m",
+          "label": "Q5_K_M",
+          "glob": "ACE-Music-V1-Flash-lm-Q5_K_M.gguf",
+          "size_bytes": 5397239264
+        },
+        {
+          "id": "bf16",
+          "label": "BF16",
+          "glob": "ACE-Music-V1-Flash-lm-BF16.gguf",
+          "size_bytes": 13292851712
+        }
+      ]
     }
   ],
   "catalog_extra": [

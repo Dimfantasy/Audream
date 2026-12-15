@@ -185,6 +185,7 @@ export const GUARDED_ROUTES: Record<string, CapabilityKey> = {
   "POST /api/models/yue2/native-package/download/abort": "downloads",
   "DELETE /api/models/yue2/native-package": "downloads",
   "POST /api/models/yue2/engine/install": "downloads",
+  "POST /api/models/acemusic/engine/install": "downloads",
   "POST /api/models/lora/install": "downloads",
   "POST /api/models/lora/import": "downloads",
   // Connecting a weights directory that already exists means naming and
@@ -252,6 +253,7 @@ export const UNGUARDED_ROUTES: readonly string[] = [
   "GET /api/models/audiocpp/engine/update",
   "GET /api/models/yue2/native-package",
   "GET /api/models/yue2/engine",
+  "GET /api/models/acemusic/engine",
   "GET /api/models/lora",
   "DELETE /api/models/lora/:family/:lora_id",
   "GET /api/models/:model_id",
@@ -340,6 +342,7 @@ export const UNGUARDED_ROUTES: readonly string[] = [
   "POST /api/studio/command",
   "POST /api/repaint",
   "POST /api/render",
+  "POST /api/music/plan",
   "POST /api/music/score",
   "POST /api/music/score/from-audio",
   "POST /api/convert",

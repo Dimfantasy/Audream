@@ -198,7 +198,7 @@ export function GenerateComposer({
    *  but cannot be asked to read a line, so it belongs to the Voice Lab's
    *  Convert panel, not here. */
   const pickable = useMemo(
-    () => (models ?? []).filter((m) => m.task === (isTts ? "tts" : "gen")),
+    () => (models ?? []).filter((m) => m.task === (isTts ? "tts" : "gen") && !m.download_only),
     [models, isTts],
   );
 

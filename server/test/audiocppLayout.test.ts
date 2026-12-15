@@ -40,8 +40,10 @@ async function writeFileAt(path: string, contents = "x"): Promise<void> {
 }
 
 describe("catalog layout fields", () => {
-  it("gives every built-in entry an audio.cpp package id and target directory", () => {
-    const entries = catalog().filter((s) => s.source === "builtin");
+  it("gives every audio.cpp built-in entry a package id and target directory", () => {
+    const entries = catalog().filter(
+      (s) => s.source === "builtin" && s.native_engine === null,
+    );
     expect(entries.length).toBeGreaterThan(40);
     for (const spec of entries) {
       expect(spec.audiocpp_package_id, `${spec.id} package id`).toBeTruthy();

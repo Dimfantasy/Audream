@@ -214,22 +214,42 @@ progress, raise its tool timeout, or ask for a shorter `duration_s`.
 | Argument | Type | Default | Notes |
 |---|---|---|---|
 | `prompt` | string | — | Describe material, action and space |
-| `duration_s` | number | 5.0 | 0.5–30, clamped to the model's max |
+| `duration_s` | number | 5.0 | 0.5–600, clamped to the model's max |
 | `model` | string? | loaded model | Falls back to the first installed one |
 | `negative_prompt` | string? | — | Ignored by models that don't support it |
 | `seed` | int? | random | For reproducibility |
+| `melody_seed` | int? | — | Composition/arrangement seed: holds the melody and plan while `seed` changes the performance (YuE2, ACE Music) |
 | `variations` | int | 1 | 1–4 distinct takes |
 | `tags` | string[]? | — | Library tags |
 | `lyrics` | string? | — | Words for a lyrics-conditioned music model to sing |
 | `source_sound_id` | string? | — | Edit an existing sound instead of rendering fresh |
 | `edit` | string? | — | `extend` / `cover` / `repaint`, paired with `source_sound_id` |
-| `engine` | string? | the model's default | `audiocpp` or `yue2cpp`, where the model offers both (`engines` in `list_models`) |
-| `score` | string? | compose one | An ABC score for YuE2 to sing. Its `K:` line is the key and its `Q:` line the tempo, so this is the precise way to fix both |
-| `cot` | string? | `full` | Score mode for YuE2: `full` (chords + melody), `melody`, `off`. Ignored by audio.cpp models |
+| `engine` | string? | the model's default | `audiocpp`, `yue2cpp` or `acemusic`, where the model offers a choice (`engines` in `list_models`) |
+| `auto_duration` | boolean? | — | Let the model plan the length where `auto_duration` says so (`list_models`); ignored by an edit |
+| `score` | string? | compose one | An ABC score for YuE2 or ACE Music. Its `K:` line is the key and its `Q:` line the tempo, so this is the precise way to fix both |
+| `cot` | string? | `full` | Score mode: YuE2 reads `full` (chords + melody), `melody`, `off`; ACE Music reads anything but `off` as "write a score". Ignored by audio.cpp models |
+| `plan` | string? | compose one | An ACE Music arrangement plan (bpm, caption, duration, keyscale, timesignature). Omit to let the engine write one; the generated plan is returned on the sound |
+| `replay_sound_id` | string? | — | Re-render an earlier ACE Music take from its saved music codes, skipping the language model. Send the source's style, lyrics, plan, score, `melody_seed` and length; only `seed`, `steps` and `request_options.sampler` may change. `audream.get_sound` returns `replayable` and the fields to copy |
 | `request_options` | object? | — | Family knobs by audio.cpp's own names (`keyscale`, `bpm`, `timesignature`, `shift`, `guidance_scale`, `top_k`…), as listed on the model's `params` |
 
 Returns each sound with an **absolute filesystem path**, which the agent can
 pass to ffmpeg or copy into a project.
+
+For a replay, read the source with `audream.get_sound`: it returns `plan`,
+`score`, `lyrics`, `melody_seed`, `sampler`, `engine` and `replayable` beside
+the rest of the take. Pass those fields back with `replay_sound_id`; changing
+the style, lyrics, plan, score, arrangement seed or length makes the server
+fall back to a full language-model generation. `seed`, `steps` and
+`request_options.sampler` are the performance choices a replay is for.
+
+#### `audream.transcribe_score`
+
+Reads a library recording into an ABC score, without rendering or saving
+audio. `sound_id` names the take; `melody_only` drops the chords; `engine`
+picks the transcriber — `yue2` (default, its transcription head is under
+Settings → Plugins → Audio to score) or `acemusic` (SheetSage2 + MERT, which
+comes with the installed ACE Music precision). Returns `{ score }`; pass it
+on as `score` to `audream.generate` for YuE2 or ACE Music.
 
 `lyrics` and the `edit` family only work on models that declare them
 (`supports.lyrics`, `supports.extend`, `supports.cover` in `list_models`).

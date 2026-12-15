@@ -23,7 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { useJobStream } from "@/hooks/use-job-stream";
-import { api } from "@/lib/api";
+import { api, errorMessage, type Yue2EngineState } from "@/lib/api";
 import { formatBytes } from "@/lib/format";
 import { qk, useUpdateSettings, useYue2Engine, useYue2EngineInstall } from "@/lib/queries";
 
@@ -44,6 +44,8 @@ export function Yue2EngineRow() {
   // instead of waiting for the job stream to say which build it is.
   const [started, setStarted] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
+  const [checking, setChecking] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ kind: "info" | "warn"; text: string } | null>(null);
   const [ghToken, setGhToken] = useState("");
   const { job } = useJobStream(jobId);
 
@@ -83,17 +85,46 @@ export function Yue2EngineRow() {
   // arrives; the job's request covers a remount and a job from another page.
   const runningBuild = running ? (started ?? buildOfJob(job?.request)) : null;
 
-  const start = (id: string) => {
+  const start = (id: string, version?: string) => {
     // Set before the request: `mutate` is v5, so its options can only carry
     // the callbacks that follow the mutation, not one that runs in front.
     setStarted(id);
     install.mutate(
-      { version: tag ?? undefined, backend: id },
+      { version, backend: id },
       {
         onSuccess: (ref) => setJobId(ref.job_id),
         onError: () => setStarted(null),
       },
     );
+  };
+
+  /**
+   * Ask GitHub for the release again before every download, bypassing the
+   * ten-minute card cache. A build already on the checked tag stops here; a
+   * token-only download for the same version is what people were seeing.
+   */
+  const checkAndStart = async (id: string) => {
+    setChecking(id);
+    setNotice(null);
+    let fresh: Yue2EngineState;
+    try {
+      fresh = await api.getYue2Engine(true);
+      qc.setQueryData(qk.yue2Engine, fresh);
+    } catch (exc) {
+      setChecking(null);
+      setNotice({ kind: "warn", text: `检查更新失败：${errorMessage(exc)}` });
+      return;
+    }
+    setChecking(null);
+    const build = fresh.builds.find((b) => b.id === id);
+    const latestTag = fresh.latest?.tag ?? null;
+    // "latest" is the no-API fallback, not a tag anything can be compared to.
+    const known = latestTag !== null && latestTag !== "latest";
+    if (build?.present && known && build.version === latestTag) {
+      setNotice({ kind: "info", text: `已是最新版本 ${latestTag}，不需要下载。` });
+      return;
+    }
+    start(id, latestTag ?? undefined);
   };
 
   return (
@@ -145,11 +176,18 @@ export function Yue2EngineRow() {
               <Button
                 size="sm"
                 variant="outline"
-                disabled={running || install.isPending || offered === null || upToDate}
-                title={upToDate ? "已是最新" : undefined}
-                onClick={() => start(build.id)}
+                disabled={running || install.isPending || offered === null || checking !== null}
+                onClick={() => void checkAndStart(build.id)}
               >
-                {build.present ? "更新" : build.partial ? "重新安装" : "下载"}
+                {checking === build.id
+                  ? "检查中…"
+                  : build.present
+                    ? upToDate
+                      ? "检查更新"
+                      : "更新"
+                    : build.partial
+                      ? "重新安装"
+                      : "下载"}
               </Button>
               {busy && (
                 // Full width, so it wraps under this row instead of under the
@@ -186,6 +224,18 @@ export function Yue2EngineRow() {
         {job?.status === "error" && (
           <p className="text-danger line-clamp-2 text-xs" title={job.error ?? undefined}>
             {job.error ?? "安装失败"}
+          </p>
+        )}
+        {notice && (
+          <p
+            className={
+              notice.kind === "warn"
+                ? "text-danger line-clamp-2 text-xs"
+                : "text-muted-foreground line-clamp-2 text-xs"
+            }
+            title={notice.text}
+          >
+            {notice.text}
           </p>
         )}
         {!tag && state.latest_error && (

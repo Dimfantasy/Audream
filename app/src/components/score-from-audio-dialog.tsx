@@ -28,7 +28,13 @@ import { useModels, useSounds } from "@/lib/queries";
  * foley hit is a list of rests, so those takes are not offered here — the list
  * is for "read the melody of this piece", and everything else is noise in it.
  */
-const MUSIC_FAMILIES = new Set(["yue2", "ace_step", "stable_audio", "minimax_music3"]);
+const MUSIC_FAMILIES = new Set([
+  "yue2",
+  "acemusic",
+  "ace_step",
+  "stable_audio",
+  "minimax_music3",
+]);
 
 export function ScoreFromAudioDialog({
   onPick,

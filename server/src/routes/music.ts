@@ -10,10 +10,34 @@
 
 import type { FastifyInstance } from "fastify";
 
-import { scoreDraftRequestSchema, scoreFromAudioRequestSchema } from "../schemas.js";
+import {
+  planDraftRequestSchema,
+  scoreDraftRequestSchema,
+  scoreFromAudioRequestSchema,
+} from "../schemas.js";
 import type { AudreamService } from "../service.js";
 
 export function registerMusic(app: FastifyInstance, svc: AudreamService): void {
+  /**
+   * Write the arrangement plan only.
+   *
+   * ACE Music always plans before it sings. This exposes that stage on its own
+   * so the plan can be read and edited before a render is spent on it. No
+   * sound is saved.
+   */
+  app.post("/api/music/plan", async (request) => {
+    const req = planDraftRequestSchema.parse(request.body ?? {});
+    return await svc.draftPlan({
+      style: req.style,
+      lyrics: req.lyrics,
+      durationS: req.duration_s,
+      bpm: req.bpm ?? null,
+      keyscale: req.keyscale ?? null,
+      timesignature: req.timesignature ?? null,
+      lmSeed: req.lm_seed ?? null,
+    });
+  });
+
   /**
    * Compose a score only.
    *
@@ -43,6 +67,9 @@ export function registerMusic(app: FastifyInstance, svc: AudreamService): void {
    */
   app.post("/api/music/score/from-audio", async (request) => {
     const req = scoreFromAudioRequestSchema.parse(request.body ?? {});
-    return await svc.scoreFromAudio(req.sound_id, { melodyOnly: req.melody_only ?? false });
+    return await svc.scoreFromAudio(req.sound_id, {
+      melodyOnly: req.melody_only ?? false,
+      engine: req.engine ?? null,
+    });
   });
 }

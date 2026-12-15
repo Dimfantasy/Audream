@@ -20,7 +20,7 @@ export type DownloadKind = "model" | "package" | "engine" | "llm" | "instrument"
 
 /**
  * `request.model` values that are not catalogue models but a thing the queue
- * fetches: the YuE2 weight pack and the three engine installs.
+ * fetches: the dedicated engines' weight packs and the engine installs.
  *
  * One spelling each, shared by the service that starts them and the reducer
  * that names them. Before this the literals were written twice — renaming one
@@ -30,6 +30,7 @@ export type DownloadKind = "model" | "package" | "engine" | "llm" | "instrument"
 export const DOWNLOAD_TARGET = {
   nativePackage: "yue2-native",
   yue2Engine: "yue2-engine",
+  acemusicEngine: "acemusic-engine",
   audiocppEngine: "audiocpp-engine",
   llmEngine: "llm-engine",
   imageEngine: "image-engine",
@@ -195,6 +196,9 @@ function describeJobModel(
 } {
   if (model === DOWNLOAD_TARGET.nativePackage) {
     return { kind: "package", subject: null, title: "YuE2 权重包（yue2.cpp）", detail: "主干 + VAE", totalBytes: null };
+  }
+  if (model === DOWNLOAD_TARGET.acemusicEngine) {
+    return { kind: "engine", subject: null, title: "acemusic.cpp 引擎", detail: null, totalBytes: null };
   }
   if (model === DOWNLOAD_TARGET.audiocppEngine) {
     return { kind: "engine", subject: null, title: "audio.cpp 引擎", detail: null, totalBytes: null };

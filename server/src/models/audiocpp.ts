@@ -85,6 +85,19 @@ import type { SpeakOptions, StreamChunk } from "./types.js";
 import { envVar } from "../env.js";
 import { bpmFromPrompt, keyFromPrompt, meterFromPrompt } from "../styleFields.js";
 import { generateNative, nativeEngineState, nativePackageInfo } from "./yue2Native.js";
+import {
+  acemusicNativeState,
+  generateAcemusicNative,
+  stopAcemusicEngineAndWait,
+} from "./acemusicNative.js";
+import {
+  acemusicWeightsInfo,
+  downloadAcemusicWeights,
+  hasAcemusicWeightPartial,
+  removeAcemusicPrecision,
+  removeAcemusicWeightPartials,
+  removeAcemusicWeights,
+} from "./acemusicWeights.js";
 
 const log = getLogger("audream.audiocpp");
 
@@ -495,7 +508,7 @@ export interface ModelSpec {
    * Set from `custom.json`; the engine's paths come from the environment (see
    * models/yue2Native.ts), so a data file never carries this machine's layout.
    */
-  native_engine: "yue2" | null;
+  native_engine: "yue2" | "acemusic" | null;
   /** Runs on that engine only — no audio.cpp package for this entry. True
    *  whenever `native_engine` is set: the audio.cpp loader drops the score the
    *  model writes, which is the whole reason the native engine exists, so an
@@ -595,7 +608,7 @@ interface RawEntry {
    *  `ModelSpec.instrumental_default_s`. */
   instrumental_default_s?: number;
   prompt_option?: string;
-  native_engine?: "yue2";
+  native_engine?: "yue2" | "acemusic";
   edit_routes?: Partial<Record<EditKind, string>>;
   speaker_tagged_prompt?: boolean;
   verified?: boolean;
@@ -842,7 +855,7 @@ function readUseCases(raw: RawEntry["use_cases"]): string[] {
     auto_duration:
       entry.auto_duration === "engine" || entry.auto_duration === "estimate"
         ? entry.auto_duration
-        : entry.native_engine === "yue2"
+        : entry.native_engine === "yue2" || entry.native_engine === "acemusic"
           ? "engine"
           : null,
     // Only meaningful for a family that offers "auto" at all; a number on an
@@ -1784,6 +1797,20 @@ export class AudioCppModel {
   async variantStates(): Promise<
     { id: string; label: string; size_bytes: number | null; on_disk: boolean }[]
   > {
+    if (this.spec.native_engine === "acemusic") {
+      // Q8_0 is the recommended bundle and the row's default pick when none
+      // is saved; the spec itself sorts variants smallest-to-largest.
+      const displayOrder = ["q8_0", "q6_k", "q5_k_m", "bf16"];
+      return acemusicWeightsInfo()
+        .precisions.slice()
+        .sort((a, b) => displayOrder.indexOf(a.id) - displayOrder.indexOf(b.id))
+        .map((precision) => ({
+          id: precision.id,
+          label: precision.label,
+          size_bytes: precision.bytes,
+          on_disk: precision.installed,
+        }));
+    }
     if (!this.spec.variants.length) return [];
     const needsWalk = this.spec.variants.some((v) => v.files.length === 0);
     const files = needsWalk ? await walkFiles(this.weightsDir()) : [];
@@ -1812,6 +1839,17 @@ export class AudioCppModel {
    * (ACE-Step's turbo, base and XL all live under `ACE-Step1.5-GGUF`).
    */
   async removeWeightFiles(variantId: string | null = null): Promise<boolean> {
+    if (this.spec.native_engine === "acemusic") {
+      // The engine runs as its own child process and keeps every GGUF open.
+      // Stopping it here is what lets Windows unlink the files; the next
+      // render starts it again.
+      await stopAcemusicEngineAndWait();
+      if (variantId === null) {
+        const removed = await removeAcemusicWeights();
+        return removed.files.length > 0;
+      }
+      return removeAcemusicPrecision(variantId);
+    }
     const root = this.weightsDir();
     const packages = this.spec.variants.filter((v) => v.files.length > 0);
     // A package precision is a set of files that all share the canonical names
@@ -1888,6 +1926,10 @@ export class AudioCppModel {
    * nothing on disk. Pause deliberately does not call it.
    */
   async removePartial(variantId: string | null = null): Promise<number> {
+    if (this.spec.native_engine === "acemusic") {
+      await removeAcemusicWeightPartials(variantId);
+      return 0;
+    }
     const root = this.weightsDir();
     let removed = 0;
     const packages = this.spec.variants.some((v) => v.files.length > 0);
@@ -1937,6 +1979,9 @@ export class AudioCppModel {
    * chosen and never fetched.
    */
   async hasPartialFor(variantId: string): Promise<boolean> {
+    if (this.spec.native_engine === "acemusic") {
+      return hasAcemusicWeightPartial(variantId);
+    }
     if (this.spec.weights_path || this.localDir) return false;
     const variant = this.spec.variants.find((v) => v.id === variantId);
     if (!variant) return false;
@@ -2045,6 +2090,7 @@ export class AudioCppModel {
           }
         : undefined,
       native_only: this.spec.native_only,
+      // ACE Music is no longer a download-only row: the adapter below runs it.
       native_package: this.spec.native_engine === "yue2" ? nativePackageInfo() : undefined,
       auto_duration: this.spec.auto_duration,
       instrumental_default_s: this.spec.instrumental_default_s,
@@ -2066,6 +2112,17 @@ export class AudioCppModel {
    * "audio.cpp" turned into a "no weights" failure on submit.
    */
   private engineChoices(weightsDownloaded?: boolean): ModelInfo["engines"] {
+    if (this.spec.native_engine === "acemusic") {
+      const native = acemusicNativeState();
+      return [
+        {
+          id: "acemusic",
+          available: native.available,
+          reason: native.reason,
+          default: true,
+        },
+      ];
+    }
     if (this.spec.native_engine !== "yue2") return undefined;
     const native = nativeEngineState();
     const audioReady = weightsDownloaded !== false;
@@ -2098,10 +2155,14 @@ export class AudioCppModel {
   }
 
   async depsInstalled(): Promise<boolean> {
+    // ACE Music's weights are fetched by this adapter itself; there is no
+    // audio.cpp binary involved in owning or removing them.
+    if (this.spec.native_engine === "acemusic") return true;
     return (await findBinary()) !== null;
   }
 
   async requireDeps(): Promise<void> {
+    if (this.spec.native_engine === "acemusic") return;
     if ((await findBinary()) !== null) return;
     throw new ModelError(
       `${this.spec.name} runs on the audio.cpp binary, which isn't on ` +
@@ -2135,6 +2196,16 @@ export class AudioCppModel {
      */
     const nativeReady =
       this.spec.native_engine === "yue2" && nativeEngineState().available === true;
+    // ACE Music can run once both the engine binary and a complete precision
+    // bundle are on disk. A weights package with no engine is not usable yet,
+    // and the engine picker says why.
+    const aceReady =
+      this.spec.native_engine === "acemusic" && acemusicNativeState().available === true;
+    // Weights are on disk but the dedicated engine binary is not: distinct
+    // from "nothing downloaded", because the remedy is the Engine models tab,
+    // not another multi-gigabyte weight download.
+    const aceNeedsEngine =
+      this.spec.native_engine === "acemusic" && downloaded && !aceReady;
     /**
      * A package model's unit is the part, not the precision: all five parts
      * having bytes is "downloaded" even when no whole-package precision is
@@ -2148,7 +2219,8 @@ export class AudioCppModel {
     // the user can delete them and get the space back.
     const usesAudioWeights = downloaded && !this.spec.native_only;
     info.native_only = this.spec.native_only;
-    info.audio_weights_on_disk = downloaded && this.spec.native_only;
+    info.audio_weights_on_disk =
+      downloaded && this.spec.native_only && this.spec.native_engine !== "acemusic";
     if (this.localDir && !this.spec.native_only) {
       // A connected outside folder: report where it is, and say plainly when
       // it stopped being usable (moved, unmounted, emptied) instead of showing
@@ -2169,6 +2241,15 @@ export class AudioCppModel {
       // The native engine has both its binary and its weights: this model can
       // run, whatever the audio.cpp package looks like.
       info.status = "installed";
+    } else if (aceReady) {
+      info.status = "installed";
+    } else if (aceNeedsEngine) {
+      info.status = "needs_runtime";
+      info.extras = ["acemusic.cpp"];
+      info.auto_installable = false;
+      info.manual_install_reason =
+        "ACE Music's weights are installed, but acemusic.cpp is not. " +
+        "Install it in Settings → Models & Engines → Engine models, then come back.";
     } else if (usesAudioWeights && info.installed_deps) {
       info.status = "installed";
     } else if (mixReady && info.installed_deps) {
@@ -2362,10 +2443,32 @@ export class AudioCppModel {
   }
 
   async isDownloaded(): Promise<boolean> {
+    if (this.spec.native_engine === "acemusic") {
+      return acemusicWeightsInfo().precisions.some((precision) => precision.installed);
+    }
     return (await this.weightsFile()) !== null;
   }
 
   async download(progress?: ProgressFn, signal?: AbortSignal, variantId?: string | null): Promise<void> {
+    if (this.spec.native_engine === "acemusic") {
+      if (
+        variantId !== undefined &&
+        variantId !== null &&
+        !this.spec.variants.some((variant) => variant.id === variantId)
+      ) {
+        throw new ModelError(
+          `${this.spec.name} has no precision '${variantId}'. Known: ` +
+            this.spec.variants.map((variant) => variant.id).join(", "),
+        );
+      }
+      await downloadAcemusicWeights({
+        preference: this.downloadSource,
+        precision: variantId ?? this.selectedVariant ?? null,
+        progress,
+        signal,
+      });
+      return;
+    }
     // A native-only entry has no audio.cpp package to fetch: its weights are
     // the dedicated engine's own, installed from the model row.
     if (this.spec.native_only) {
@@ -3076,7 +3179,15 @@ export class AudioCppModel {
     prompt: string,
     durationS: number,
     options: GenerateOptions = {},
-  ): Promise<{ audio: Audio; sampleRate: number; score?: string | null; tokens?: string | null }> {
+  ): Promise<{
+    audio: Audio;
+    sampleRate: number;
+    score?: string | null;
+    plan?: string | null;
+    musicTokens?: string | null;
+    lmSeed?: number | null;
+    tokens?: string | null;
+  }> {
     if (this.spec.task !== "gen") {
       const method = { sep: "separate()", tts: "speak()", vc: "convert()", asr: "transcribe()" }[this.spec.task];
       throw new ModelError(
@@ -3092,6 +3203,17 @@ export class AudioCppModel {
         sampleRate: rendered.sampleRate,
         score: rendered.score,
         tokens: rendered.tokens,
+      };
+    }
+    if (options.engine === "acemusic" && this.spec.native_engine === "acemusic") {
+      const rendered = await generateAcemusicNative(prompt, durationS, options);
+      return {
+        audio: rendered.audio,
+        sampleRate: rendered.sampleRate,
+        score: rendered.score,
+        plan: rendered.plan,
+        musicTokens: rendered.musicTokens,
+        lmSeed: rendered.lmSeed,
       };
     }
     if (!this.loaded) await this.load();
@@ -4223,4 +4345,3 @@ export function asrLanguage(hint: string | null | undefined): string | null {
   }
   return ASR_LANGUAGES[key]!;
 }
-

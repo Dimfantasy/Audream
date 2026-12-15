@@ -73,6 +73,7 @@ import {
 import { api } from "@/lib/api";
 import { DOCK_OWNER, usePlayerStore } from "@/lib/player-store";
 import { useDetailStore } from "@/lib/detail-store";
+import { prefillFromSound, replayFromSound, usePrefillStore } from "@/lib/generate-store";
 import { instrumentIcon } from "@/lib/instrument-icons";
 import { recipeLine } from "@/lib/recipe";
 import { cn } from "@/lib/utils";
@@ -167,10 +168,26 @@ export function SoundCard({
    *  cloned on the speech page, and an effect has no voice to make at all. */
   const shelf =
     sound.category ?? models?.find((m) => m.id === sound.model)?.category ?? null;
+  /** Only a take made by a music model that is still here can go back to the
+   *  workbench: the form fills the model and engine that made it. An imported
+   *  local file has no such model (`import` is not in the list), so it gets no
+   *  regenerate action at all. */
+  const sourceModel = models?.find((m) => m.id === sound.model);
+  const canRegenerate =
+    sourceModel !== undefined &&
+    sourceModel.category === "music" &&
+    !sourceModel.download_only &&
+    (sourceModel.status === "installed" ||
+      sourceModel.status === "loaded" ||
+      sourceModel.provider === "endpoint");
+  /** A take with saved ACE music codes can be rendered again without its
+   *  language model; local imports have no such state (and no model). */
+  const canReplay = canRegenerate && sound.replayable === true;
   const playSound = usePlayerStore((s) => s.play);
   const setNowPlaying = usePlayerStore((s) => s.setSound);
   const playing = usePlayerStore((s) => s.sound?.id === sound.id);
   const openDetails = useDetailStore((s) => s.open);
+  const setPrefill = usePrefillStore((s) => s.setPrefill);
   /** What a row click does to an already-open panel: follows the click. */
   const followDetails = useDetailStore((s) => s.follow);
   const navigate = useNavigate();
@@ -526,6 +543,31 @@ export function SoundCard({
                   Open full page
                 </Link>
               </DropdownMenuItem>
+              {canRegenerate && (
+                <DropdownMenuItem
+                  onClick={() => {
+                    // The source take's whole musical identity, not only its
+                    // prompt: plan and score ride along when it has them, and
+                    // the model (and engine) it was made with is selected.
+                    setPrefill(prefillFromSound(sound, true));
+                    navigate("/create/music");
+                  }}
+                >
+                  <RotateCcwIcon />
+                  Regenerate
+                </DropdownMenuItem>
+              )}
+              {canReplay && (
+                <DropdownMenuItem
+                  onClick={() => {
+                    setPrefill(replayFromSound(sound));
+                    navigate("/create/music");
+                  }}
+                >
+                  <AudioLinesIcon />
+                  Same arrangement, new performance
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem
                 onClick={() => {
                   setDraftName(sound.name);

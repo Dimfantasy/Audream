@@ -431,6 +431,12 @@ export interface ModelInfo {
    */
   native_only?: boolean;
   /**
+   * The weights can be downloaded and removed here, but no generation adapter
+   * runs this entry yet. Pickers leave it out; the model list still shows it
+   * so its precision bundles can be managed like any other model's.
+   */
+  download_only?: boolean;
+  /**
    * The audio.cpp package is on disk even though this entry does not use it
    * (installed before the entry became native-only). Only used to offer the
    * deletion, so the space can be reclaimed.
@@ -718,6 +724,18 @@ export interface Sound {
   /** The ABC score the model composed for this render, when its engine
    *  reports one (the native yue2.cpp engine). Null for everything else. */
   score?: string | null;
+  /** The arrangement plan the engine wrote (acemusic.cpp's plan), when it
+   *  reports one. Null for every other engine. */
+  plan?: string | null;
+  /** The language-model seed ACE Music actually used. With `music_tokens`,
+   *  changing it marks the old arrangement state stale. */
+  melody_seed?: number | null;
+  /** The flow sampler ACE Music used ("ab3" / "euler"), when it was an ACE
+   *  take. */
+  sampler?: string | null;
+  /** Whether this take carries the music codes needed to re-render the same
+   *  arrangement without running the language model. */
+  replayable?: boolean;
   /** Which engine rendered this, when the model offers more than one
    *  ("yue2cpp" / "audiocpp"). Null for a single-engine model. */
   engine?: string | null;
@@ -949,7 +967,8 @@ export const generateRequestSchema = z.object({
   model: z.string(),
   /**
    * What to make, in words. Empty is allowed when the request carries content
-   * of its own — an edit, a score, or lyrics; see the `superRefine` below.
+   * of its own — an edit, a plan, a score, or lyrics; see the `superRefine`
+   * below.
    *
    * An edit continues a sound that already exists, so the words are a
    * preference rather than a requirement: audio.cpp renders ACE-Step with an
@@ -967,7 +986,7 @@ export const generateRequestSchema = z.object({
    */
   prompt: z.string().max(2000),
   negative_prompt: z.string().nullish(),
-  duration_s: z.number().gt(0).max(300).default(5.0),
+  duration_s: z.number().gt(0).max(600).default(5.0),
   seed: z.number().int().min(0).max(2 ** 31 - 1).nullish(),
   steps: z.number().int().min(1).max(500).nullish(),
   cfg: z.number().min(0).max(30).nullish(),
@@ -979,14 +998,19 @@ export const generateRequestSchema = z.object({
    *  `ModelInfo.engines`). Unknown values are refused rather than ignored: a
    *  request that silently ran on another engine would render with different
    *  weights than the picker named. */
-  engine: z.enum(["audiocpp", "yue2cpp"]).nullish(),
+  engine: z.enum(["audiocpp", "yue2cpp", "acemusic"]).nullish(),
   /** An ABC score to sing, for an engine that accepts one. Empty lets the
    *  model compose it. Capped well above a song's score (the engine's own
    *  planning budget is 4096 tokens). */
   score: z.string().max(32_000).nullish(),
   /** Score mode: melody + chords, melody only, or none. Only the native YuE2
-   *  engine reads it. */
+   *  engine reads all three; acemusic.cpp reads "off" as no score and anything
+   *  else as "write a score". */
   cot: z.enum(["full", "melody", "off"]).nullish(),
+  /** A written arrangement plan to follow (acemusic.cpp's plan). Empty lets
+   *  the engine write one; an explicit bpm/keyscale/timesignature/duration
+   *  wins over the matching field inside it. */
+  plan: z.string().max(16_000).nullish(),
   /** Let the model decide the length instead of rendering `duration_s`.
    *
    *  Two readings, both driven by the model's own catalog entry: a family that
@@ -1045,6 +1069,10 @@ export const generateRequestSchema = z.object({
    *  Requires `edit`; the model must declare `supports.<edit>`. The result is
    *  stored as a new sound with `parent_id` pointing back here. */
   source_sound_id: z.string().nullish(),
+  /** Re-render this earlier ACE Music take from its saved music codes, with
+   *  the seed/steps/sampler on this request. Only honoured when the model,
+   *  engine, style, lyrics, plan, score and arrangement seed still match. */
+  replay_sound_id: z.string().nullish(),
   /** Which audio-to-audio route to run on `source_sound_id`:
    *    "extend"  — continue the source to `duration_s` total seconds
    *    "cover"   — re-render it in the style of `prompt` (length locked to source)
@@ -1090,16 +1118,23 @@ export const generateRequestSchema = z.object({
     }
   }
   // A request that carries content of its own may run with no words: an edit
-  // continues a sound (see `prompt`), a score says what to play, and a lyric
-  // sheet says what to sing. A generation with none of the three still has
-  // nothing to go on, so it keeps the old requirement — checked here rather
-  // than on the field so the cases can differ.
-  if (!req.prompt.trim() && !req.edit && !req.score?.trim() && !req.lyrics?.trim()) {
+  // continues a sound (see `prompt`), a plan is a rewritten style and
+  // arrangement, a score says what to play, and a lyric sheet says what to
+  // sing. A generation with none of them still has nothing to go on, so it
+  // keeps the old requirement — checked here rather than on the field so the
+  // cases can differ.
+  if (
+    !req.prompt.trim() &&
+    !req.edit &&
+    !req.plan?.trim() &&
+    !req.score?.trim() &&
+    !req.lyrics?.trim()
+  ) {
     ctx.addIssue({
       code: "custom",
       path: ["prompt"],
       message:
-        "A generation needs a prompt, a score or lyrics. Only an edit (extend, cover, repaint) can run with none of them.",
+        "A generation needs a prompt, an arrangement plan, a score or lyrics. Only an edit (extend, cover, repaint) can run with none of them.",
     });
   }
 });
@@ -2116,6 +2151,23 @@ export const enhanceRequestSchema = z.object({
 });
 
 /**
+ * POST /api/music/plan — have ACE Music write its arrangement plan without
+ * rendering the song it describes. The style and lyrics are what the model
+ * reads; the tempo/key/metre are hard constraints when the workbench's style
+ * element row set them. `duration_s` is put into the returned plan: the
+ * engine has no plan-only endpoint, so the probe itself runs at one second.
+ */
+export const planDraftRequestSchema = z.object({
+  style: z.string().min(1).max(4000),
+  lyrics: z.string().max(20000).optional().default(""),
+  duration_s: z.number().min(1).max(600),
+  bpm: z.number().min(0.08).max(300).nullish(),
+  keyscale: z.string().max(40).nullish(),
+  timesignature: z.string().max(10).nullish(),
+  lm_seed: z.number().int().min(0).max(2 ** 31 - 1).nullish(),
+});
+
+/**
  * POST /api/music/score — have the native engine *write* a score, without
  * rendering the song. The words are what it composes from, so `lyrics` is the
  * only required field; `cot` picks melody alone or melody with chords.
@@ -2136,6 +2188,9 @@ export const scoreDraftRequestSchema = z.object({
 export const scoreFromAudioRequestSchema = z.object({
   sound_id: z.string().min(1),
   melody_only: z.boolean().optional(),
+  /** Which engine's transcriber reads the recording. Omitted keeps the YuE2
+   *  one, which is what the panel used before ACE Music could generate. */
+  engine: z.enum(["yue2", "acemusic"]).optional(),
 });
 
 /** POST /api/enhance/lyrics — writing the actual song, not the one-line

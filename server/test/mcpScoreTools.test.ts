@@ -62,9 +62,10 @@ describe("audream.draft_score", () => {
 });
 
 describe("audream.transcribe_score", () => {
-  it("takes a sound and whether to drop the chords", async () => {
+  it("takes a sound, whether to drop the chords, and which transcriber", async () => {
     const p = await props("audream.transcribe_score");
-    expect(Object.keys(p).sort()).toEqual(["melody_only", "sound_id"]);
+    expect(Object.keys(p).sort()).toEqual(["engine", "melody_only", "sound_id"]);
+    expect(JSON.stringify(p["engine"])).toContain("acemusic");
   });
 
   it("answers an unknown sound with a sentence rather than a crash", async () => {
@@ -81,5 +82,12 @@ describe("audream.generate", () => {
     const p = await props("audream.generate");
     expect(Object.keys(p)).toContain("harmony");
     expect(JSON.stringify(p["harmony"])).toMatch(/chords/);
+  });
+
+  it("offers the ACE Music arrangement seed and replay handle", async () => {
+    const p = await props("audream.generate");
+    expect(Object.keys(p)).toContain("melody_seed");
+    expect(Object.keys(p)).toContain("replay_sound_id");
+    expect(JSON.stringify(p["replay_sound_id"])).toContain("music codes");
   });
 });

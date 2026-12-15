@@ -38,6 +38,13 @@ describe("carriesContentFor", () => {
     expect(carriesContentFor({ ...base, score, readsScore: true })).toBe(true);
   });
 
+  it("counts an arrangement plan only for the engine that reads it", () => {
+    expect(carriesContentFor({ ...base, plan: "bpm: 90\ncaption: warm piano" })).toBe(false);
+    expect(
+      carriesContentFor({ ...base, plan: "bpm: 90\ncaption: warm piano", readsPlan: true }),
+    ).toBe(true);
+  });
+
   it("reads whitespace as nothing in either field", () => {
     expect(carriesContentFor({ ...base, lyrics: "   ", supportsLyrics: true })).toBe(false);
     expect(carriesContentFor({ ...base, score: "\n\t ", readsScore: true })).toBe(false);
