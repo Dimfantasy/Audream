@@ -6,6 +6,8 @@ to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-15
+
 ### Added
 - **ACE Music V1 Flash's engine and weights can be downloaded in the app.** Settings → Models & Engines → Engine models has a new acemusic.cpp card with Vulkan and CUDA 13 builds; each installs under `tools/acemusic-cpp/builds/<id>` and is checked against the release's SHA256SUMS. ACE Music V1 Flash is now one of the music models: four precision bundles (BF16 / Q8_0 / Q6_K / Q5_K_M), each = language model + DiT + F32 decoder + audio encoder + transcriber, fetched from the ModelScope mirror (`catterda/ACE-Music-V1-Flash-GGUF`) with Hugging Face as the fallback and every file checked against its size and SHA-256. An undownloaded row stays in Available and moves to Downloaded only once a complete precision bundle is present; the normal delete dialog removes one precision at a time and leaves shared components in use by the other precisions. The chosen precision is remembered. The engine and weights are now wired into the music workbench — see the next entry.
 - **ACE Music V1 Flash can generate songs now.** It appears in the Music model picker once acemusic.cpp and a complete precision bundle are on disk, picks CUDA 13 when the driver can load it (Vulkan otherwise), and runs on 127.0.0.1 with the precision chosen on the model page (Q8_0 default; BF16 tested). The workbench keeps the same ordering as YuE2 — style → lyrics → arrangement plan → score (ABC) → length → more settings — with quantity unchanged at the bottom. BPM, key and metre from the style-elements row are sent as real request fields, not just prose; auto length leaves the length to the plan; sampler (ab3 / euler), steps, seed and lm_seed sit under More settings. ACE Music's plan is stored on the take and shown as Arrangement plan in its details. The score block offers Write a score / No score, the existing editor and .abc import, and reading a score from audio through ACE's own transcriber; there is no standalone Compose-a-score button because the engine has no score-only route. A batch fixes one lm_seed and carries the first plan into the rest, so quantity means one arrangement in several performances. Measured here: RTX 5070 Ti, BF16, a 12 s song in 12.7 s through /api/generate into the library (48 kHz stereo, plan and score returned); transcribing an 11.9 s take took 4 s. Failed jobs now carry the tail of the engine's stderr because /job has no error field.
@@ -619,7 +621,8 @@ Initial public release, MIT-licensed. Everything below is new.
   `SOUNDBOX_ALLOWED_HOSTS`), and requires JSON or an `X-Soundbox` header on
   mutating API requests.
 
-[Unreleased]: https://github.com/Dimfantasy/Audream/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/Dimfantasy/Audream/compare/v0.7.3...HEAD
+[0.7.3]: https://github.com/Dimfantasy/Audream/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/Dimfantasy/Audream/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/Dimfantasy/Audream/compare/v0.6.13...v0.7.1
 [0.6.13]: https://github.com/Dimfantasy/Audream/compare/v0.6.12...v0.6.13
