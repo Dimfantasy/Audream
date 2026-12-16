@@ -6,6 +6,8 @@ to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-16
+
 ### Added
 - **A generated song's melody lines can be edited as Patterns.** ACE Music and YuE2 keep the ABC score they composed: the Vocal and Ins melody lines, their `% intro` / `% interlude` sections and the chord symbols. A song with a score now opens in the Music workbench's new Patterns tab: the channel rack shows each voice and each `V:` block as one pattern, and the piano roll edits one pattern at a time, stopping at that pattern's end. Preview loops the selected pattern through the built-in keys, so a note edit can be checked before spending a render; while it loops, an amber playhead sweeps the roll so the current position is visible. Save writes only the edited blocks back into the ABC — the header, the other blocks and the chords stay — and leaves the audio alone; a changed score also drops the take's saved ACE music codes, so "Same arrangement" cannot silently ignore the edit. Regenerate carries the new score into Generate for a full re-render. Drums, bass and every other part are not in the score and stay audio; imported audio has no notes to split. Reading and writing ABC moved into `app/src/lib/abc.ts` and `score-patterns.ts`.
 - **The Music workbench edits a clip in one dock under the timeline.** Patterns, Piano & keys, Audio, Mix and Split are tabs of one editor that follows the selection: a MIDI take opens its notes, a generated song opens its patterns, an import opens audio. Import music sits in the guide bar, effects audition in the Mixer tab, and an empty workbench points at import or generation instead of a blank roll. The grip on the dock's top edge drags it taller or shorter (double-click resets it), and the timeline keeps the room it needs. The timeline stays the arrangement.
@@ -630,7 +632,8 @@ Initial public release, MIT-licensed. Everything below is new.
   `SOUNDBOX_ALLOWED_HOSTS`), and requires JSON or an `X-Soundbox` header on
   mutating API requests.
 
-[Unreleased]: https://github.com/Dimfantasy/Audream/compare/v0.7.3...HEAD
+[Unreleased]: https://github.com/Dimfantasy/Audream/compare/v0.7.4...HEAD
+[0.7.4]: https://github.com/Dimfantasy/Audream/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/Dimfantasy/Audream/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/Dimfantasy/Audream/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/Dimfantasy/Audream/compare/v0.6.13...v0.7.1
