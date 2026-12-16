@@ -630,6 +630,9 @@ export interface UpdateSoundPatch {
   favorite?: boolean | null;
   tags?: string[] | null;
   project_id?: string | null | Unset;
+  /** A new ABC score (empty/null clears it). See `updateSound`: a real change
+   *  also drops the saved music codes, since those replay the old score. */
+  score?: string | null;
 }
 
 type SqlParam = string | number | null;
@@ -2112,6 +2115,25 @@ export class Database {
         sets.push("project_excluded=?");
         params.push(patch.project_id === null ? 1 : 0);
       }
+      if (patch.score !== undefined) {
+        // Read the stored score inside the transaction, so a concurrent edit
+        // cannot make us compare against a score that is already gone. Empty
+        // and whitespace-only count as "no score" on both sides; any other
+        // text is compared (and stored) as sent.
+        const row = this.prep("SELECT score FROM sounds WHERE id=?").get(soundId) as
+          | { score: string | null }
+          | undefined;
+        const nextScore = normalizeScore(patch.score);
+        const prevScore = normalizeScore(row?.score);
+        if (nextScore !== prevScore) {
+          sets.push("score=?");
+          params.push(nextScore);
+          // The ACE replay codes were written for the old score: replaying
+          // them against the new one would silently ignore the edit. Clearing
+          // them makes `replayable` false and removes "Same arrangement".
+          sets.push("music_tokens=NULL");
+        }
+      }
       if (sets.length) {
         params.push(soundId);
         this.prep(`UPDATE sounds SET ${sets.join(", ")} WHERE id=?`).run(...params);
@@ -2784,6 +2806,14 @@ function rowToSoundScore(row: SoundScoreRow): SoundScore {
     abc: row.abc,
     engine: row.engine,
   };
+}
+
+/** What a score patch stores: `null` for "no score" (absent, empty or
+ *  whitespace-only), otherwise the text exactly as sent. Used on both the
+ *  incoming patch and the stored value so the two compare like for like. */
+function normalizeScore(score: string | null | undefined): string | null {
+  if (score === null || score === undefined) return null;
+  return score.trim() === "" ? null : score;
 }
 
 function rowToSound(row: SoundRow, tags: string[]): Sound {

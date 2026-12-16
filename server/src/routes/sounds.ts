@@ -114,6 +114,10 @@ export function registerSounds(app: FastifyInstance, svc: AudreamService): void 
       name: parsed.name,
       favorite: parsed.favorite,
       tags: parsed.tags,
+      // Forward the score only when the client actually sent it: a rename
+      // must not look like "score absent" and clear the score (and, with it,
+      // the saved replay codes). An explicit null or "" clears it.
+      score: hasKey(request.body, "score") ? parsed.score ?? null : undefined,
       // project_id=null is a real target state (unfile it), so it is only
       // forwarded when the client actually sent the field — otherwise a plain
       // rename would silently unfile the sound. Zod collapses "absent" and

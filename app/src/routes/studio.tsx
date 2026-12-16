@@ -50,6 +50,7 @@ import {
   FilmIcon,
   Grid3x3Icon,
   HistoryIcon,
+  LayersIcon,
   LayoutDashboardIcon,
   LibraryBigIcon,
   Loader2Icon,
@@ -64,6 +65,7 @@ import {
   MoreHorizontalIcon,
   PanelRightOpenIcon,
   TerminalIcon,
+  UploadIcon,
   XIcon,
 } from "@/lib/icons";
 import type { LucideIcon } from "@/lib/icons";
@@ -106,6 +108,13 @@ import { CanvasZoomControls } from "@/components/canvas-zoom-controls";
 import { PanelCanvas, type CanvasColumn } from "@/components/panel-canvas";
 import { SplitPanel } from "@/components/studio-split-panel";
 import { PopoutPanelFrame, PopoutWindow } from "@/components/popout-window";
+import {
+  MusicWorkbenchDock,
+  type MusicDockTab,
+  type NotesView,
+} from "@/components/music-workbench-dock";
+import { MusicMixer } from "@/components/music-mixer";
+import { MusicPatternsPanel } from "@/components/music-patterns";
 import { openPopoutWindow, type PopOutAt } from "@/lib/popout";
 import { useUiPrefs } from "@/lib/ui-prefs";
 import { CommandPalette } from "@/components/command-palette";
@@ -148,6 +157,7 @@ import {
   useDeleteTrack,
   useUpdateTrack,
   useUpdateSegment,
+  useUpdateSound,
   useUpdateStoryVideo,
   useDeleteStoryVideo,
   useVoices,
@@ -166,7 +176,7 @@ import {
   StoryExportDialog,
   type ExportKind,
 } from "@/components/story-export-dialog";
-import { toWav } from "@/lib/audio-file";
+import { AUDIO_ACCEPT, stemOf, toWav } from "@/lib/audio-file";
 import { laneIsFree, lanesFor, nextFreeTrack } from "@/lib/lanes";
 import { MidiPanel } from "@/components/midi-panel";
 import type { CoverRequest } from "@/components/take-actions";
@@ -177,7 +187,7 @@ import { ttsVoices, useGenerateSession } from "@/hooks/use-generate-session";
 import { MusicRequestForm } from "@/components/music-request-form";
 import { clampDuration, preferredModel, useSessionStore } from "@/lib/session-store";
 import type { ComposerSettings, TurnInsert } from "@/lib/session-store";
-import { usePrefillStore } from "@/lib/generate-store";
+import { prefillFromSound, usePrefillStore } from "@/lib/generate-store";
 import { useStudioIntent } from "@/lib/studio-intent";
 import { voiceReferenceError } from "@/lib/voice-reference";
 import { useTransportStore } from "@/lib/transport-store";
@@ -411,8 +421,87 @@ const OPENS_WITH: Record<StoryBuilder, string[]> = {
   // "there when there is something to show" — importing one puts it on screen
   // without a second gesture.
   script: ["script", "timeline", "library", "chat", "video"],
-  music: ["insert", "timeline", "chat", "video"],
+  // Music Builder opens with the library beside the Prompt: a song is
+  // arranged from takes that already exist as much as from new renders, and
+  // the workbench dock holds the editing tools (see `MUSIC_DOCK_IDS`).
+  music: ["insert", "timeline", "library", "chat", "video"],
 };
+
+/**
+ * The panels that stop being independent panels in the Music Builder.
+ *
+ * They live in the editor dock under the timeline, one click or one selection
+ * away, rather than being scattered across the Panels menu. The Script
+ * Builder keeps its panels exactly as before: a spoken read has a different
+ * way in (the script) and does not need a music editor dock.
+ */
+const MUSIC_DOCK_IDS = new Set(["midi", "roll", "sample", "devices", "split"]);
+
+/** The dock a panel id opens when something still asks for that panel. */
+const MUSIC_DOCK_TARGET_BY_PANEL: Record<
+  string,
+  { tab: MusicDockTab; notesView?: NotesView }
+> = {
+  midi: { tab: "notes", notesView: "keys" },
+  roll: { tab: "notes", notesView: "roll" },
+  sample: { tab: "audio" },
+  devices: { tab: "mix" },
+  split: { tab: "split" },
+};
+
+/**
+ * The Music Builder's editor shortcuts and palette entries.
+ *
+ * The old Ctrl/⌘O, N, E, F, U shortcuts still mean the same thing; they now
+ * open a tab in the dock instead of a separate panel. The keys stay off the
+ * timeline's reserved set so nothing double-fires.
+ */
+const MUSIC_EDITOR_COMMANDS: {
+  key: string;
+  label: string;
+  tab: MusicDockTab;
+  notesView?: NotesView;
+  hint: string;
+}[] = [
+  {
+    key: "j",
+    label: "Patterns",
+    tab: "patterns",
+    hint: "Edit the score's voices note by note, one pattern at a time",
+  },
+  {
+    key: "o",
+    label: "Piano roll",
+    tab: "notes",
+    notesView: "roll",
+    hint: "Edit the notes on the piano roll.",
+  },
+  {
+    key: "n",
+    label: "Keyboard",
+    tab: "notes",
+    notesView: "keys",
+    hint: "Play notes on the on-screen keyboard or a MIDI keyboard.",
+  },
+  {
+    key: "e",
+    label: "Audio editor",
+    tab: "audio",
+    hint: "Trim, pitch, stretch or repaint the selected clip.",
+  },
+  {
+    key: "f",
+    label: "Mixer",
+    tab: "mix",
+    hint: "Track level, mute, solo and effects.",
+  },
+  {
+    key: "u",
+    label: "Split stems",
+    tab: "split",
+    hint: "Separate vocals, drums, bass and other.",
+  },
+];
 
 /**
  * Whether this looks like a Mac, for naming the modifier only.
@@ -448,17 +537,23 @@ export function StudioEditor({
    * prompt assistant off the server refuses before it reads either. So the
    * panel is not offered: no menu item, no Ctrl/⌘T, no palette entry, and
    * nothing in the column. The Chat page still exists and explains where the
-   * switch is (see `assistant-chat`); a studio is not the place for that.
+  * switch is (see `assistant-chat`); a studio is not the place for that.
    */
   const assistantEnabled = useAssistantEnabled();
+  const musicWorkbench = builder === "music";
   const panels = useMemo(
     () =>
       PANELS.filter(
         (p) =>
           (p.builders === undefined || p.builders.includes(builder)) &&
-          (p.id !== "chat" || assistantEnabled),
+          (p.id !== "chat" || assistantEnabled) &&
+          // The Music Builder's editor tools are the dock's tabs, not
+          // independent panels (see `MUSIC_DOCK_IDS`). Keeping them out of
+          // here keeps the Panels menu, shortcuts and palette from offering a
+          // second, competing version of the same editor.
+          !(musicWorkbench && MUSIC_DOCK_IDS.has(p.id)),
       ),
-    [builder, assistantEnabled],
+    [builder, assistantEnabled, musicWorkbench],
   );
   /** Where this builder's shelf is, for the crumb and for "the story is
    *  gone, go back". */
@@ -559,6 +654,8 @@ export function StudioEditor({
   const deleteSegment = useDeleteSegment(storyId);
   const updateTrack = useUpdateTrack(storyId);
   const deleteTrack = useDeleteTrack(storyId);
+  /** Used by the Pattern editor to write an edited score back to its take. */
+  const updateSound = useUpdateSound();
   const [pendingTrackRemoval, setPendingTrackRemoval] = useState<{
     trackIndex: number;
     clips: number;
@@ -604,6 +701,29 @@ export function StudioEditor({
   );
   const [rackLane, setRackLane] = useState(() => remembered?.rackLane ?? 0);
   /**
+   * The one-shot "open this panel when the studio arrives" request.
+   *
+   * Read once here rather than inside `closedPanels`, so the Music Builder
+   * can use the same request for a dock tab (a score loaded into the MIDI
+   * area should land on Keyboard, not silently open nothing).
+   */
+  const [studioIntent] = useState<string | null>(() => useStudioIntent.getState().take());
+  /**
+   * The Music Builder's editor dock. Open on arrival, because the whole point
+   * of the workbench is that the editing tools are visible beside the
+   * timeline instead of hidden behind a menu.
+   */
+  const [musicDockOpen, setMusicDockOpen] = useState(true);
+  const [musicDockTab, setMusicDockTab] = useState<MusicDockTab>(() => {
+    if (studioIntent === "sample") return "audio";
+    if (studioIntent === "devices") return "mix";
+    if (studioIntent === "split") return "split";
+    return "notes";
+  });
+  const [notesView, setNotesView] = useState<NotesView>(() =>
+    studioIntent === "midi" ? "keys" : "roll",
+  );
+  /**
    * Panels taken off the screen, by id.
    *
    * Closed, not collapsed: a collapsed panel is still a header in the column
@@ -622,7 +742,7 @@ export function StudioEditor({
     // Arriving to use something that is only *in* a panel — notes loaded into
     // the MIDI panel from the library — opens it once. Consumed, so a studio
     // visited later is not still carrying the request.
-    const wanted = useStudioIntent.getState().take();
+    const wanted = studioIntent;
     const want = (id: string): boolean =>
       id === "insert"
         ? usePrefillStore.getState().prefill !== null
@@ -701,10 +821,32 @@ export function StudioEditor({
   const inPage = (id: string): boolean => !closedPanels.has(id) && !popped.has(id);
   const layoutMode = useUiPrefs((s) => s.studioLayout);
   const setUiPrefs = useUiPrefs((s) => s.set);
+  // The Music Builder's dock is the point of its layout, so the free-form
+  // canvas is the Script Builder's alternative only. Keeping the preference
+  // stored but not applied here means returning to a script studio still
+  // remembers which canvas it was using.
+  const canvasMode = !musicWorkbench && layoutMode === "canvas";
   /** Bumped by "Tidy the canvas"; see `PanelCanvas`. */
   const [tidyRequest, setTidyRequest] = useState(0);
 
+  /** Open one of the Music Builder's dock tabs. */
+  const openMusicDock = (tab: MusicDockTab, view?: NotesView): void => {
+    setMusicDockOpen(true);
+    setMusicDockTab(tab);
+    if (view) setNotesView(view);
+  };
+
   const showPanel = (id: string, show: boolean): void => {
+    // In the Music Builder, the editor is a dock, not a set of panels. A
+    // programmatic "open Sample" (double-click a clip) or "open Piano roll"
+    // (Edit notes) lands on the matching dock tab instead of a second,
+    // separate copy of the editor.
+    if (musicWorkbench && MUSIC_DOCK_IDS.has(id)) {
+      const target = MUSIC_DOCK_TARGET_BY_PANEL[id];
+      if (show && target) openMusicDock(target.tab, target.notesView);
+      else if (!show && musicDockOpen && target?.tab === musicDockTab) setMusicDockOpen(false);
+      return;
+    }
     // Opening one of the tabs brings it to the front. Otherwise Ctrl/⌘P on a
     // studio with the chat in front un-hides a panel behind another one and
     // looks like the shortcut did nothing.
@@ -753,6 +895,9 @@ export function StudioEditor({
    *  done on a menu click — the same rule the lane removal follows. */
   const [confirmRemoveVideo, setConfirmRemoveVideo] = useState(false);
   const videoFileRef = useRef<HTMLInputElement | null>(null);
+  /** Bringing a finished song in from disk, straight onto the workbench. */
+  const [importingMusic, setImportingMusic] = useState(false);
+  const musicImportRef = useRef<HTMLInputElement | null>(null);
 
   /**
    * Auditioning one line, from its own row in the script.
@@ -1414,6 +1559,60 @@ export function StudioEditor({
   const selected = lines.find((s) => s.id === selectedId) ?? null;
 
   /**
+   * The dock follows the selection.
+   *
+   * A MIDI take opens its notes; an audio clip opens its waveform; catching a
+   * clip on the way past a tab is the difference between the workbench
+   * saying what to do next and leaving a beginner to guess which of four tabs
+   * the thing they just clicked lives in. Only the click changes the tab, not
+   * a refetch: this watches the id.
+   */
+  useEffect(() => {
+    if (!musicWorkbench || selectedId === null) return;
+    const clip = linesRef.current.find((item) => item.id === selectedId);
+    if (!clip) return;
+    setMusicDockOpen(true);
+    if (clip.midi) {
+      setMusicDockTab("notes");
+      setNotesView("roll");
+    } else if (clip.sound?.score) {
+      // A generated take's notes live in its score; the Pattern editor is the
+      // closest thing it has to opening the notes behind the clip.
+      setMusicDockTab("patterns");
+    } else if (clip.sound) {
+      setMusicDockTab("audio");
+    }
+    // `linesRef` is deliberately read rather than watched: a refetch that
+    // returns the same selected clip must not pull the user back from the
+    // mixer to the audio tab mid-knob-turn.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId, musicWorkbench]);
+
+  /**
+   * A song opens with its first clip already picked.
+   *
+   * An empty piano roll beside a full timeline reads as "there are no notes";
+   * the first clip's waveform (or its notes, if it is a MIDI take) gives the
+   * dock something to be about from the first second. The ref keeps this from
+   * winning back a selection the user cleared on purpose, and an explicit
+   * studio intent (a score opened straight into Keyboard) is left alone.
+   */
+  const autoPickedRef = useRef(false);
+  useEffect(() => {
+    if (
+      !musicWorkbench ||
+      autoPickedRef.current ||
+      studioIntent !== null ||
+      selectedId !== null ||
+      lines.length === 0
+    ) {
+      return;
+    }
+    autoPickedRef.current = true;
+    setSelectedId(lines[0]!.id);
+  }, [lines, musicWorkbench, selectedId, studioIntent]);
+
+  /**
    * Which of the three columns have anything in them.
    *
    * A column with nothing left in it is not rendered, rather than rendered
@@ -1480,9 +1679,14 @@ export function StudioEditor({
    * the timeline to make room for the script did the opposite.
    */
   const centreOpen =
-    scriptOpen || timelineOpen || ["devices", "midi", "roll"].some((id) => inPage(id));
+    scriptOpen ||
+    timelineOpen ||
+    (musicWorkbench
+      ? musicDockOpen
+      : ["devices", "midi", "roll"].some((id) => inPage(id)));
   const panelsOpen =
-    ["library", "sample", "history", "logs"].some((id) => inPage(id)) ||
+    ["library", "history", "logs"].some((id) => inPage(id)) ||
+    (!musicWorkbench && inPage("sample")) ||
     // The video panel only counts when the story actually has one, and `video`
     // is read further down — this is the same answer without the dependency.
     (inPage("video") && story.data?.video != null);
@@ -1779,6 +1983,20 @@ export function StudioEditor({
     active: !closedPanels.has(panel.id),
     run: () => showPanel(panel.id, closedPanels.has(panel.id)),
   }));
+  const dockCommands: Command[] = musicWorkbench
+    ? MUSIC_EDITOR_COMMANDS.map((command) => ({
+        id: `music-editor:${command.key}`,
+        label: command.label,
+        detail: command.hint,
+        hint: ["mod", command.key.toUpperCase()],
+        active:
+          musicDockOpen &&
+          musicDockTab === command.tab &&
+          (command.notesView === undefined ||
+            (musicDockTab === "notes" && notesView === command.notesView)),
+        run: () => openMusicDock(command.tab, command.notesView),
+      }))
+    : [];
 
   /**
    * The panel shortcuts, and the palette's own.
@@ -1805,6 +2023,14 @@ export function StudioEditor({
         event.preventDefault();
         setPaletteOpen((open) => !open);
         return;
+      }
+      if (musicWorkbench) {
+        const command = MUSIC_EDITOR_COMMANDS.find((item) => item.key === key);
+        if (command) {
+          event.preventDefault();
+          openMusicDock(command.tab, command.notesView);
+          return;
+        }
       }
       const panel = panels.find((p) => p.key === key);
       if (!panel) return;
@@ -2468,6 +2694,50 @@ export function StudioEditor({
     toast.success("Story exported to the library");
     void qc.invalidateQueries({ queryKey: ["sounds"] });
   }, [exportStatus, qc]);
+
+  /**
+   * Import a song straight onto this workbench.
+   *
+   * The lane menu and drag-and-drop already call the same upload path; this is
+   * the visible front door, so a song can be taken from "on my computer" to
+   * "sitting in the timeline, waveform in the dock" without first hunting for
+   * an empty lane. It goes on a new lane at zero, and selecting it switches
+   * the dock to the audio tab through the same selection rule as a click.
+   */
+  const importMusicFile = async (file: File): Promise<void> => {
+    setImportingMusic(true);
+    try {
+      const wav = await toWav(file, file.name);
+      const sound = await api.uploadSound(
+        stemOf(file.name) || "Imported music",
+        wav,
+        "import",
+        "music",
+      );
+      const created = await addClips("import music", [
+        {
+          sound_id: sound.id,
+          speaker: sound.name,
+          start_s: 0,
+          track_index: nextFreeTrack(linesRef.current),
+        },
+      ]);
+      void qc.invalidateQueries({ queryKey: ["sounds"] });
+      if (created[0]) {
+        setSelectedId(created[0].id);
+        openMusicDock("audio");
+        toast.success("Music imported", {
+          description: "Trim, arrange or edit it in the editor below.",
+        });
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "That file could not be imported",
+      );
+    } finally {
+      setImportingMusic(false);
+    }
+  };
 
   /* ------------------------------------------------------------- the video */
 
@@ -3206,9 +3476,79 @@ export function StudioEditor({
   // Every panel can leave the page for a window of its own.
   const withPopOut = (list: Artifact[]): Artifact[] =>
     list.map((a) => ({ ...a, onPopOut: (at: PopOutAt) => popOut(a.id, at) }));
-  const allArtifacts = [...leftArtifacts, ...centreArtifacts, ...rightArtifacts];
+  const rawArtifacts = [...leftArtifacts, ...centreArtifacts, ...rightArtifacts];
+  const artifactById = (id: string): Artifact | undefined =>
+    rawArtifacts.find((artifact) => artifact.id === id);
+  // The Music Builder's dock owns its editor tools; the side stacks keep the
+  // material, the conversation and the film. The Script Builder was never
+  // touched by this split and renders exactly the artifacts it did before.
+  const visibleCentreArtifacts = musicWorkbench
+    ? centreArtifacts.filter((artifact) => !MUSIC_DOCK_IDS.has(artifact.id))
+    : centreArtifacts;
+  const visibleRightArtifacts = musicWorkbench
+    ? rightArtifacts.filter((artifact) => !MUSIC_DOCK_IDS.has(artifact.id))
+    : rightArtifacts;
+  const allArtifacts = [...leftArtifacts, ...visibleCentreArtifacts, ...visibleRightArtifacts];
   const columnOf = (id: string): CanvasColumn =>
-    leftArtifacts.some((a) => a.id === id) ? 0 : rightArtifacts.some((a) => a.id === id) ? 2 : 1;
+    leftArtifacts.some((a) => a.id === id)
+      ? 0
+      : visibleRightArtifacts.some((a) => a.id === id)
+        ? 2
+        : 1;
+
+  const selectedLabel = selected
+    ? selected.speaker?.trim() ||
+      selected.text.trim() ||
+      selected.sound?.name ||
+      null
+    : null;
+  const activeTrackName =
+    tracks.data?.find((track) => track.track_index === rackLane)?.name ??
+    `Track ${rackLane}`;
+  const musicDockContext = musicDockTab === "mix" ? activeTrackName : selectedLabel;
+
+  /**
+   * Write the Pattern editor's edited ABC back to the take.
+   *
+   * Only the composition changes — the WAV stays on disk. The take's segments
+   * carry a copy of its score, so they are refreshed too; otherwise leaving the
+   * Patterns tab and coming back could show the score before this edit.
+   */
+  const saveScore = async (soundId: string, score: string): Promise<void> => {
+    await updateSound.mutateAsync({ id: soundId, patch: { score } });
+    await qc.invalidateQueries({ queryKey: qk.segments(storyId) });
+  };
+
+  /**
+   * Carry an edited score to Generate.
+   *
+   * The score is saved already; this only fills the composer with the take's
+   * request plus the new notes. A full re-render is the honest cost of
+   * changing the composition: the clip on the timeline is still the old audio
+   * until that render finishes and is placed.
+   */
+  const regenerateFromScore = (sound: Sound, score: string): void => {
+    usePrefillStore.getState().setPrefill({
+      ...prefillFromSound(sound, true),
+      score,
+      cot: score.trim() ? "full" : "off",
+    });
+    navigate("/create/music");
+  };
+
+  const musicMixerLanes = lanes.length > 1 ? lanes.slice(0, -1) : lanes;
+  const musicMixBody = (
+    <MusicMixer
+      lanes={musicMixerLanes}
+      tracks={tracks.data ?? []}
+      devices={devices}
+      lane={rackLane}
+      onLane={setRackLane}
+      onTrack={editTrack}
+      onDevices={setLane}
+      readOnly={agent.active}
+    />
+  );
 
   return (
     // Container queries rather than viewport ones: this page sits inside the
@@ -3256,6 +3596,21 @@ export function StudioEditor({
               a control with nothing to act on. */}
           {/* No voice or model picker here: a voice is cast per line, in the
               script, and the model comes with it. */}
+          {musicWorkbench && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={importingMusic || agent.active}
+              onClick={() => musicImportRef.current?.click()}
+            >
+              {importingMusic ? (
+                <Loader2Icon className="animate-spin" />
+              ) : (
+                <UploadIcon />
+              )}
+              {importingMusic ? "Importing music…" : "Import music"}
+            </Button>
+          )}
           <Button
             size="sm"
             disabled={
@@ -3276,19 +3631,21 @@ export function StudioEditor({
           {/* Columns or canvas, one press away: the Panels menu has the same
               choice, but switching is something you do while looking at the
               layout, not something to go looking for. */}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={layoutMode === "canvas" ? "Use the column layout" : "Use the canvas layout"}
-            title={layoutMode === "canvas" ? "Columns" : "Canvas: place panels anywhere"}
-            onClick={() =>
-              setUiPrefs({ studioLayout: layoutMode === "canvas" ? "columns" : "canvas" })
-            }
-          >
-            {layoutMode === "canvas" ? <Columns3Icon /> : <LayoutDashboardIcon />}
-          </Button>
+          {!musicWorkbench && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={canvasMode ? "Use the column layout" : "Use the canvas layout"}
+              title={canvasMode ? "Columns" : "Canvas: place panels anywhere"}
+              onClick={() =>
+                setUiPrefs({ studioLayout: canvasMode ? "columns" : "canvas" })
+              }
+            >
+              {canvasMode ? <Columns3Icon /> : <LayoutDashboardIcon />}
+            </Button>
+          )}
           {/* Scale, in the one strip that is not a panel. See the component. */}
-          {layoutMode === "canvas" && <CanvasZoomControls />}
+          {canvasMode && <CanvasZoomControls />}
           {/* Everything the studio can show, in one menu — which is also the
               only way back for a panel you have X'd out of. The timeline is
               not in here: it is the one panel with no X, and closing every
@@ -3327,27 +3684,36 @@ export function StudioEditor({
                   </kbd>
                 </DropdownMenuCheckboxItem>
               ))}
-              <DropdownMenuSeparator />
-              <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
-                Layout
-              </DropdownMenuLabel>
-              <DropdownMenuRadioGroup
-                value={layoutMode}
-                onValueChange={(mode) => setUiPrefs({ studioLayout: mode as "columns" | "canvas" })}
-              >
-                <DropdownMenuRadioItem value="columns">
-                  <Columns3Icon className="text-muted-foreground" aria-hidden="true" />
-                  Columns
-                </DropdownMenuRadioItem>
-                <DropdownMenuRadioItem value="canvas">
-                  <LayoutDashboardIcon className="text-muted-foreground" aria-hidden="true" />
-                  Canvas
-                </DropdownMenuRadioItem>
-              </DropdownMenuRadioGroup>
-              {layoutMode === "canvas" && (
-                <DropdownMenuItem onSelect={() => setTidyRequest((n) => n + 1)}>
-                  Tidy the canvas
-                </DropdownMenuItem>
+              {!musicWorkbench && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
+                    Layout
+                  </DropdownMenuLabel>
+                  <DropdownMenuRadioGroup
+                    value={layoutMode}
+                    onValueChange={(mode) =>
+                      setUiPrefs({ studioLayout: mode as "columns" | "canvas" })
+                    }
+                  >
+                    <DropdownMenuRadioItem value="columns">
+                      <Columns3Icon className="text-muted-foreground" aria-hidden="true" />
+                      Columns
+                    </DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="canvas">
+                      <LayoutDashboardIcon
+                        className="text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                      Canvas
+                    </DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                  {canvasMode && (
+                    <DropdownMenuItem onSelect={() => setTidyRequest((n) => n + 1)}>
+                      Tidy the canvas
+                    </DropdownMenuItem>
+                  )}
+                </>
               )}
               {popped.size > 0 && (
                 <DropdownMenuItem onSelect={() => setPopped(new Map())}>
@@ -3387,7 +3753,85 @@ export function StudioEditor({
           <JobResult job={exportJob.job} />
         </div>
       )}
-      {layoutMode === "canvas" ? (
+      {musicWorkbench && (
+        <>
+          <div className="border-border bg-card mb-3 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-3 py-2 text-xs">
+            <span className="font-semibold">Music workbench</span>
+            <span className="text-muted-foreground min-w-0 flex-1">
+              Import or generate → arrange on the timeline → edit Patterns, Piano roll or Audio
+              below → mix → export
+            </span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {lines.length === 0 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7"
+                  disabled={importingMusic || agent.active}
+                  onClick={() => musicImportRef.current?.click()}
+                >
+                  <UploadIcon />
+                  Import music
+                </Button>
+              )}
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7"
+                onClick={() => {
+                  setLeftTab("insert");
+                  showPanel("insert", true);
+                }}
+              >
+                <SparklesIcon />
+                Generate music
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7"
+                onClick={() => openMusicDock("patterns")}
+              >
+                <LayersIcon />
+                Patterns
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7"
+                onClick={() => openMusicDock("mix")}
+              >
+                <SlidersHorizontalIcon />
+                Mix
+              </Button>
+              {!musicDockOpen && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7"
+                  onClick={() => setMusicDockOpen(true)}
+                >
+                  <PianoIcon />
+                  Open editor
+                </Button>
+              )}
+            </div>
+          </div>
+          <input
+            ref={musicImportRef}
+            type="file"
+            accept={AUDIO_ACCEPT}
+            className="hidden"
+            aria-label="Import music"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) void importMusicFile(file);
+            }}
+          />
+        </>
+      )}
+      {canvasMode ? (
         /* The same panels as cards you place yourself. `soloChat` does not
            apply: on a canvas a lone chat is a card like any other, where you
            put it. */
@@ -3604,11 +4048,42 @@ export function StudioEditor({
           the last of them does: an empty frame where the arrangement used to
           be is worse than the space going to the panels still open. */}
       {centreOpen && (
-      <div className="flex h-[26rem] min-h-0 w-full min-w-0 flex-col @3xl:h-auto @3xl:flex-1">
-        <ArtifactStack
-          className="flex-1"
-          artifacts={withPopOut(centreArtifacts.filter((a) => inPage(a.id)))}
-        />
+      <div
+        className={cn(
+          "flex min-h-0 w-full min-w-0 flex-col gap-2 @3xl:h-auto @3xl:flex-1",
+          musicWorkbench ? "h-[38rem]" : "h-[26rem]",
+        )}
+      >
+        {visibleCentreArtifacts.some((a) => inPage(a.id)) && (
+          <ArtifactStack
+            className="flex-1"
+            artifacts={withPopOut(visibleCentreArtifacts.filter((a) => inPage(a.id)))}
+          />
+        )}
+        {musicWorkbench && musicDockOpen && (
+          <MusicWorkbenchDock
+            tab={musicDockTab}
+            onTab={(tab) => openMusicDock(tab)}
+            notesView={notesView}
+            onNotesView={setNotesView}
+            notesRoll={artifactById("roll")?.body}
+            notesKeys={artifactById("midi")?.body}
+            patterns={
+              <MusicPatternsPanel
+                sound={selected?.sound ?? null}
+                readOnly={agent.active}
+                onSaveScore={saveScore}
+                onRegenerate={regenerateFromScore}
+                onOpenAudio={() => openMusicDock("audio")}
+              />
+            }
+            audio={artifactById("sample")?.body}
+            mix={musicMixBody}
+            split={artifactById("split")?.body}
+            context={musicDockContext}
+            onCollapse={() => setMusicDockOpen(false)}
+          />
+        )}
       </div>
       )}
 
@@ -3633,7 +4108,7 @@ export function StudioEditor({
         >
           <ArtifactStack
             className="flex-1"
-            artifacts={withPopOut(rightArtifacts.filter((a) => inPage(a.id)))}
+            artifacts={withPopOut(visibleRightArtifacts.filter((a) => inPage(a.id)))}
           />
         </div>
       )}
@@ -3690,7 +4165,7 @@ export function StudioEditor({
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
-        commands={panelCommands}
+        commands={[...panelCommands, ...dockCommands]}
       />
 
       {/* Removing a lane takes its clips with it — Audacity's rule, and the

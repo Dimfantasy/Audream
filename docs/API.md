@@ -657,7 +657,8 @@ MCP clients use it to show recent server activity. For a full trail, `grep` the 
 ```
 `min_duration` / `max_duration` are a length window in seconds, inclusive; either end may be left out, and `0` on either means "not asked for". The Library's Duration pill sends one side of it — `max_duration=30` for "under 30 seconds", `min_duration=180` for "over three minutes" — so the count in the header and "select all" describe the same set.
 `GET /api/sounds/{id}` → `Sound`
-`PATCH /api/sounds/{id}` `{ "name"?, "favorite"?, "tags"? }` → `Sound`
+`PATCH /api/sounds/{id}` `{ "name"?, "favorite"?, "tags"?, "project_id"?, "score"? }` → `Sound`
+  - `score` replaces the take's ABC without touching its audio. A changed score clears the take's saved ACE music codes (`replayable` becomes false), so "same arrangement" replay cannot reuse codes written for the old score; an empty string or `null` clears it. Omit the field to leave the score alone.
 `DELETE /api/sounds/{id}` → `204` (deletes file too)
 `GET /api/tags` → `[{ "tag": "impact", "count": 12 }]`
 `GET /files/{id}.wav`: static. `?format=mp3` transcodes on the fly (cached).

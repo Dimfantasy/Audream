@@ -15,6 +15,7 @@ import {
   Maximize2Icon,
   MicIcon,
   MoreHorizontalIcon,
+  PauseIcon,
   PencilIcon,
   PlayIcon,
   RotateCcwIcon,
@@ -185,7 +186,14 @@ export function SoundCard({
   const canReplay = canRegenerate && sound.replayable === true;
   const playSound = usePlayerStore((s) => s.play);
   const setNowPlaying = usePlayerStore((s) => s.setSound);
-  const playing = usePlayerStore((s) => s.sound?.id === sound.id);
+  const playingId = usePlayerStore((s) => s.playingId);
+  const sharedPlaying = usePlayerStore((s) => s.playing);
+  /** The row says "playing" only while audio is really running — not merely
+   *  because the take is the one loaded in the bottom player. A paused dock
+   *  keeps its `sound`, and marking that row as playing made the beak and the
+   *  play/pause affordance lie; it also made a second click look like it had
+   *  something to pause when it did not. */
+  const playing = playingId === sound.id && sharedPlaying;
   const openDetails = useDetailStore((s) => s.open);
   const setPrefill = usePrefillStore((s) => s.setPrefill);
   /** What a row click does to an already-open panel: follows the click. */
@@ -237,6 +245,12 @@ export function SoundCard({
    *  compact waveform still has its own local play button for a quick
    *  in-place preview. */
   const playInBar = () => {
+    // A second claim on a take the dock is already playing is not a new
+    // playback: it would set the shared `playing` flag back to false while the
+    // element kept running. Toggle handlers below pause first; this guard is
+    // for the title path, which follows the take rather than toggling it.
+    const state = usePlayerStore.getState();
+    if (state.playingId === sound.id && state.owner === DOCK_OWNER && state.playing) return;
     // Claim it *as the dock*: the bar is the instance that will actually make
     // the sound, and claiming it under this row's identity meant the bar read
     // the clip as someone else's, paused itself, and a second click on the same
@@ -245,9 +259,31 @@ export function SoundCard({
     setNowPlaying(sound);
   };
 
-  /** What a click on the row (or its tile) does once the take is in the dock:
-   *  the details panel, if it is open, moves with it. */
+  /** Pause this take if it is the one actually running, wherever it runs.
+   *  `stop` releases the claim, and every element watching `playingId` pauses
+   *  itself — the dock, the details waveform, or the row's inline player. */
+  const pauseIfPlaying = (): boolean => {
+    const state = usePlayerStore.getState();
+    if (state.playingId === sound.id && state.playing) {
+      state.stop(sound.id);
+      return true;
+    }
+    return false;
+  };
+
+  /** What a play tile/name does: start or resume in the dock, or stop what is
+   *  already playing. The stop half is what makes the same button a real
+   *  toggle instead of a slightly different play button. */
+  const toggleInBar = (): void => {
+    if (pauseIfPlaying()) return;
+    playInBar();
+  };
+
+  /** What a click on the row (or its tile) does: play/resume the take (or
+   *  pause it when it is the one playing), and move an open details panel
+   *  along when the click starts it. */
   const playAndFollow = () => {
+    if (pauseIfPlaying()) return;
     playInBar();
     followDetails(sound);
   };
@@ -290,9 +326,9 @@ export function SoundCard({
   ) : (
     <button
       type="button"
-      onClick={playInBar}
+      onClick={toggleInBar}
       className="focus-visible:ring-ring/50 max-w-full rounded text-left outline-none focus-visible:ring-3"
-      aria-label={`Play ${sound.name}`}
+      aria-label={playing ? `Pause ${sound.name}` : `Play ${sound.name}`}
       title={sound.prompt || sound.name}
     >
       <span data-i18n-skip className="hover:text-primary truncate text-sm font-medium underline-offset-4 hover:underline">
@@ -663,8 +699,8 @@ export function SoundCard({
         ) : (
           <button
             type="button"
-            onClick={playInBar}
-            aria-label={`Play ${sound.name}`}
+            onClick={toggleInBar}
+            aria-label={playing ? `Pause ${sound.name}` : `Play ${sound.name}`}
             className="focus-visible:ring-ring/50 order-1 flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted text-foreground/55 ring-1 ring-inset ring-border outline-none focus-visible:ring-3"
           >
             <SoundTileArt sound={sound} />
@@ -785,7 +821,7 @@ export function SoundCard({
         <button
           type="button"
           onClick={playAndFollow}
-          aria-label={`Play ${sound.name}`}
+          aria-label={playing ? `Pause ${sound.name}` : `Play ${sound.name}`}
           className="group/tile focus-visible:ring-ring/50 bg-muted text-foreground/55 ring-border relative mt-0.5 flex size-10 items-center justify-center overflow-hidden rounded-md ring-1 ring-inset outline-none focus-visible:ring-3"
         >
           <SoundTileArt sound={sound} />
@@ -795,7 +831,11 @@ export function SoundCard({
             aria-hidden="true"
             className="bg-background/70 text-foreground absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-(--duration-fast) group-hover/tile:opacity-100 group-focus-visible/tile:opacity-100"
           >
-            <PlayIcon className="size-4 fill-current" />
+            {playing ? (
+              <PauseIcon className="size-4 fill-current" />
+            ) : (
+              <PlayIcon className="size-4 fill-current" />
+            )}
           </span>
         </button>
 

@@ -53,6 +53,47 @@ describe("abcToScore", () => {
     expect(score.notes[0]!.duration_s).toBeCloseTo(1, 4);
   });
 
+  it("ties every pitch of a chord across the bar line", () => {
+    // CEG lasts two beats in bar 1 and is tied into the first two beats of
+    // bar 2; DFA then fills the rest of bar 2.
+    const score = abcToScore("X:1\nM:4/4\nL:1/16\nQ:1/4=120\nK:C\n[CEG]8-|[CEG]8[DFA]8");
+    expect(score.notes.map((n) => n.note)).toEqual([60, 64, 67, 62, 65, 69]);
+    const tied = score.notes.filter((n) => [60, 64, 67].includes(n.note));
+    const next = score.notes.filter((n) => [62, 65, 69].includes(n.note));
+    expect(tied).toHaveLength(3);
+    expect(next).toHaveLength(3);
+    for (const note of tied) {
+      expect(note.start_s).toBeCloseTo(0, 6);
+      expect(note.duration_s).toBeCloseTo(2, 6);
+    }
+    for (const note of next) {
+      expect(note.start_s).toBeCloseTo(2, 6);
+      expect(note.duration_s).toBeCloseTo(1, 6);
+    }
+  });
+
+  it("reads whole-bar rests Z and Z4 from the M: meter, not the L: unit", () => {
+    // In 3/4 a bar is 3 beats: four Z bars are 12 beats = 6 s at 120 bpm.
+    const threeFour = abcToScore("X:1\nM:3/4\nL:1/16\nQ:1/4=120\nK:C\nZ|Z|Z|Z|C4");
+    expect(threeFour.notes).toHaveLength(1);
+    expect(threeFour.notes[0]!.start_s).toBeCloseTo(6, 6);
+    expect(threeFour.notes[0]!.duration_s).toBeCloseTo(0.5, 6);
+
+    // Z4 is four bars, not four L: units: 4 bars in 4/4 = 16 beats = 8 s.
+    const z4 = abcToScore("X:1\nM:4/4\nL:1/16\nQ:1/4=120\nK:C\nZ4|C4");
+    expect(z4.notes[0]!.start_s).toBeCloseTo(8, 6);
+    // The same Z4 in 3/4 is four bars of three beats = 12 beats = 6 s.
+    expect(abcToScore("X:1\nM:3/4\nL:1/16\nQ:1/4=120\nK:C\nZ4|C4").notes[0]!.start_s).toBeCloseTo(6, 6);
+
+    // 6/8 bars are three quarter-note beats long.
+    expect(abcToScore("X:1\nM:6/8\nL:1/16\nQ:1/4=120\nK:C\nZ|C4").notes[0]!.start_s).toBeCloseTo(1.5, 6);
+
+    // No M: means 4/4; a plain z is still an ordinary rest in L: units, so
+    // z4 is one beat (not a bar) and the note lands after 4 + 1 beats.
+    const defaulted = abcToScore("X:1\nL:1/16\nQ:1/4=120\nK:C\nZ|z4C4");
+    expect(defaulted.notes[0]!.start_s).toBeCloseTo(2.5, 6);
+  });
+
   it("keeps voices on their own timelines", () => {
     const score = abcToScore("X:1\nL:1/8\nQ:1/4=120\nK:C\nV:Vocal\nC2|\nV:Ins\nE2|\nF2|");
     expect(score.voices).toEqual(["Vocal", "Ins"]);

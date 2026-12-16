@@ -2226,6 +2226,10 @@ export interface SoundPatch {
   name?: string;
   favorite?: boolean;
   tags?: string[];
+  /** A new ABC score for the take. Changing it does not touch the audio, and
+   *  clears the saved ACE music codes so "same arrangement" cannot ignore the
+   *  edit. Only the Pattern editor sends this. */
+  score?: string;
   /** Move the sound into a project, or (explicit `null`) out of one — an
    *  override that beats whatever it would otherwise inherit from its
    *  session. Omit entirely to leave filing untouched. */

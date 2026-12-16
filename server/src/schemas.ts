@@ -1478,6 +1478,9 @@ export const soundPatchSchema = z.object({
   favorite: z.boolean().nullish(),
   tags: z.array(z.string()).nullish(),
   project_id: z.string().nullish(),
+  /** An edited ABC score for this take. Same cap as `generateRequestSchema.score`:
+   *  well above any real song. `null` (or whitespace-only) clears the score. */
+  score: z.string().max(32_000).nullish(),
 });
 
 export type SoundPatch = z.infer<typeof soundPatchSchema>;
