@@ -6,6 +6,8 @@ to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-31
+
 ### Added
 - **ACE Music can extend a song with its own music codes.** The Settings → Plugins page has a new Music continuation & restyle (ACE Music only) card that downloads the VAE encoder and the LM audio tokenizer (441 MB, from the ModelScope `catterda/ACE-Music-V1-Flash-GGUF` repository) and starts the engine with `--encoder` / `--tokenizer`. With them, Extend on an ACE Music take uses the engine's native continuation (`source_tokens` plus the source latents): the original audio is kept as the opening, the language model writes on from its music codes, and the extended take saves the combined codes so it stays replayable. Imported takes and takes without saved codes are read through the encoder and tokenizer instead. Without the weights (or on the old engine) the request explains where to install them from Settings → Plugins.
 - **ACE Music can write a score without rendering a song.** The score card's Compose a score button now appears for ACE Music as well: the v2 engine (`music: false` with a score requested) writes the plan and the ABC score, then stops before any music codes or audio. Preview and edit the score first, then render. The workbench's length, BPM, key and metre constrain the score when set; the model picks the length when auto duration is on.
@@ -640,7 +642,8 @@ Initial public release, MIT-licensed. Everything below is new.
   `SOUNDBOX_ALLOWED_HOSTS`), and requires JSON or an `X-Soundbox` header on
   mutating API requests.
 
-[Unreleased]: https://github.com/Dimfantasy/Audream/compare/v0.7.4...HEAD
+[Unreleased]: https://github.com/Dimfantasy/Audream/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/Dimfantasy/Audream/compare/v0.7.4...v0.8.0
 [0.7.4]: https://github.com/Dimfantasy/Audream/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/Dimfantasy/Audream/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/Dimfantasy/Audream/compare/v0.7.1...v0.7.2
