@@ -273,7 +273,8 @@
         "seed": true,
         "steps": true,
         "cfg": false,
-        "lyrics": true
+        "lyrics": true,
+        "extend": true
       },
       "max_cfg": null,
       "gated": false,

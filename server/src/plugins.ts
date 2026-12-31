@@ -14,6 +14,12 @@ import { dirname, join } from "node:path";
 import { extractArchive } from "./archive.js";
 import { assertDownloadable, downloadToFile, MODEL_HEADROOM_BYTES, XetBlockedError } from "./download.js";
 import { ModelError } from "./errors.js";
+import {
+  ACEMUSIC_CONTINUE_ENCODER,
+  ACEMUSIC_CONTINUE_FOLDER,
+  ACEMUSIC_CONTINUE_PLUGIN_ID,
+  ACEMUSIC_CONTINUE_TOKENIZER,
+} from "./models/acemusicContinue.js";
 
 export interface PluginWeight {
   url: string;
@@ -142,6 +148,10 @@ const SHEETSAGE_MODELSCOPE =
  */
 const YUE2_MODELSCOPE =
   "https://modelscope.cn/models/catterda/YuE2-3B-GGUF/resolve/master";
+/** ACE Music V1 Flash 的 GGUF 镜像（我们自己的转换仓）；续写用的 encoder /
+ *  tokenizer 也在同一个仓的 `encoder/`、`tokenizer/` 目录里。 */
+const ACEMUSIC_MODELSCOPE =
+  "https://modelscope.cn/models/catterda/ACE-Music-V1-Flash-GGUF/resolve/master";
 /** HOT-Step-CPP 的发布包（MIT）。三个构建在同一页，文件名里带版本。 */
 const HOTSTEP_RELEASE =
   "https://github.com/scragnog/HOT-Step-CPP/releases/download/v1.6.0/";
@@ -418,6 +428,29 @@ export const PLUGINS: PluginSpec[] = [
         filename: "SheetSage2-F32.gguf",
         size_bytes: 228_738_176,
         sha256: "4988c01b64c2812dd71eb89a9ab1937a3385ff2ba869bf495ccb69af4ec744cd",
+      },
+    ],
+  },
+  {
+    // ACE Music 的原生续写：encoder 把原曲读成 VAE latents，tokenizer 把
+    // latents 读成 music codes；引擎只有带上 --encoder/--tokenizer 才有 /vae、
+    // /tokenize 和源音频续写。两个文件一起下、一起删，不进模型精度包——
+    // 不续写的人不需要多下这 441 MB。
+    id: ACEMUSIC_CONTINUE_PLUGIN_ID,
+    label: "音乐续写与换风格（ACE Music 专用）",
+    folder: ACEMUSIC_CONTINUE_FOLDER,
+    files: [
+      {
+        url: `${ACEMUSIC_MODELSCOPE}/encoder/${ACEMUSIC_CONTINUE_ENCODER.name}`,
+        filename: ACEMUSIC_CONTINUE_ENCODER.name,
+        size_bytes: ACEMUSIC_CONTINUE_ENCODER.bytes,
+        sha256: ACEMUSIC_CONTINUE_ENCODER.sha256,
+      },
+      {
+        url: `${ACEMUSIC_MODELSCOPE}/tokenizer/${ACEMUSIC_CONTINUE_TOKENIZER.name}`,
+        filename: ACEMUSIC_CONTINUE_TOKENIZER.name,
+        size_bytes: ACEMUSIC_CONTINUE_TOKENIZER.bytes,
+        sha256: ACEMUSIC_CONTINUE_TOKENIZER.sha256,
       },
     ],
   },

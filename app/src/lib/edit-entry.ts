@@ -12,6 +12,52 @@
 import type { EditKind, Model, Sound } from "@/lib/api";
 import { clampExtendTotal, preferredModel, type ComposerSettings } from "@/lib/session-store";
 
+/** Whether a music model can run this edit. `restyle` is the one edit that is
+ *  an engine feature rather than a `supports` flag: ACE Music renders from
+ *  music codes on every model that offers that engine. */
+export function modelSupportsEdit(model: Model, kind: EditKind): boolean {
+  if (model.category !== "music") return false;
+  if (kind === "restyle") {
+    return model.engines?.some((engine) => engine.id === "acemusic") === true;
+  }
+  return Boolean(model.supports[kind]);
+}
+
+/** What a library entry can ask the composer to start: a concrete edit, or
+ *  the merged "restyle" action whose implementation follows the model. */
+export type EditEntryKind = EditKind | "style";
+
+/** The two implementations of the one user-facing style action. ACE-Step
+ *  re-sings the take from its audio; ACE Music renders it again from its
+ *  music codes. The surfaces offer one "Restyle in a new style" entry and
+ *  pick whichever implementation this model runs. */
+export type StyleEditKind = "cover" | "restyle";
+
+export function styleKindForModel(model: Model): StyleEditKind | null {
+  if (model.category !== "music") return null;
+  if (modelSupportsEdit(model, "restyle")) return "restyle";
+  if (modelSupportsEdit(model, "cover")) return "cover";
+  return null;
+}
+
+export function isStyleEdit(kind: EditKind | null | undefined): kind is StyleEditKind {
+  return kind === "cover" || kind === "restyle";
+}
+
+/** The edit a model switch should leave in the composer. Keep an edit the
+ *  new model can still run; convert between the two style implementations
+ *  (cover <-> restyle) because they are one entry in the UI; otherwise drop
+ *  it. */
+export function editAfterModelSwitch(
+  current: EditKind | null | undefined,
+  model: Model | null | undefined,
+): EditKind | null {
+  if (!current || !model) return null;
+  if (modelSupportsEdit(model, current)) return current;
+  if (isStyleEdit(current)) return styleKindForModel(model);
+  return null;
+}
+
 /**
  * The composer settings an edit starts from, and the model to run it on.
  *
@@ -41,7 +87,7 @@ export function editSettings(
    * pointed at a model that can repaint past its end instead.
    */
   const carries = (m: Model) => kind !== "extend" || !m.native_only || sound.stream === true;
-  const able = (m: Model) => m.category === "music" && Boolean(m.supports[kind]) && carries(m);
+  const able = (m: Model) => modelSupportsEdit(m, kind) && carries(m);
   const selected = models.find((m) => m.id === current.modelId) ?? null;
   const own = models.find((m) => m.id === sound.model) ?? null;
   // Own model first for an extension (same engine, same song); the current
@@ -78,6 +124,12 @@ export function editSettings(
       tags: sound.tags,
       edit: kind,
       sourceSound: sound,
+      // A restyle ignores the old arrangement text: the DiT is conditioned
+      // by the new style/lyrics, so clear plan and score rather than letting
+      // them look as if they shaped this render.
+      ...(kind === "restyle"
+        ? { plan: "", score: "", cot: "off" as const, melodySeed: null, melodySeedLocked: false }
+        : {}),
       replaySourceId: null,
       replaySourceName: null,
       replaySourceDurationS: null,
@@ -87,4 +139,28 @@ export function editSettings(
       requestOptions: {},
     },
   };
+}
+
+/**
+ * Start the merged "Restyle in a new style" action. The kind follows the
+ * chosen model, never the other way: the current model when it can run
+ * either implementation, otherwise the take's own model, then the usual
+ * preferred one. Returns null when nothing installed can do it.
+ */
+export function styleEditSettings(
+  sound: Sound,
+  current: ComposerSettings,
+  models: Model[],
+): { settings: ComposerSettings; modelId: string | null } | null {
+  const selected = models.find((m) => m.id === current.modelId) ?? null;
+  const own = models.find((m) => m.id === sound.model) ?? null;
+  const able = (m: Model) => styleKindForModel(m) !== null;
+  const chosen =
+    [selected, own].find((m): m is Model => m !== null && able(m)) ??
+    preferredModel(models.filter(able)) ??
+    null;
+  if (!chosen) return null;
+  const kind = styleKindForModel(chosen);
+  if (kind === null) return null;
+  return editSettings(kind, sound, { ...current, modelId: chosen.id }, models);
 }

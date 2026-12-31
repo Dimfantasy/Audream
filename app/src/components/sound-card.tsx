@@ -75,10 +75,12 @@ import { api } from "@/lib/api";
 import { DOCK_OWNER, usePlayerStore } from "@/lib/player-store";
 import { useDetailStore } from "@/lib/detail-store";
 import { prefillFromSound, replayFromSound, usePrefillStore } from "@/lib/generate-store";
+import { styleKindForModel } from "@/lib/edit-entry";
+import type { EditEntryKind } from "@/lib/edit-entry";
 import { instrumentIcon } from "@/lib/instrument-icons";
 import { recipeLine } from "@/lib/recipe";
 import { cn } from "@/lib/utils";
-import type { EditKind, Model, Sound } from "@/lib/api";
+import type { Model, Sound } from "@/lib/api";
 
 interface SoundCardProps {
   sound: Sound;
@@ -100,10 +102,10 @@ interface SoundCardProps {
    * Library uses it; `dense` stays for the Generate turn.
    */
   track?: boolean;
-  /** Offer "Extend" / "Cover" on this sound. The surface that has a
+  /** Offer "Extend" / "Restyle" on this sound. The surface that has a
    *  composer to put the edit into (the Music studio) passes this; the menu
    *  only shows each entry when some generation model can run it. */
-  onEdit?: (kind: EditKind, sound: Sound) => void;
+  onEdit?: (kind: EditEntryKind, sound: Sound) => void;
   /** Told when this row deletes its sound. A list that was handed the rows by
    *  id (the conversion page keeps the results of a visit) has to drop the id
    *  as well, or it goes on asking for a sound that no longer exists. */
@@ -213,7 +215,7 @@ export function SoundCard({
   // taken apart as far as it goes, so it only ever opens whole.
   const splittable = seps.length > 0 && sound.parent_id == null;
   const canExtend = Boolean(onEdit) && Boolean(models?.some((m) => m.task === "gen" && m.supports.extend));
-  const canCover = Boolean(onEdit) && Boolean(models?.some((m) => m.task === "gen" && m.supports.cover));
+  const canStyle = Boolean(onEdit) && Boolean(models?.some((m) => m.task === "gen" && styleKindForModel(m) !== null));
   /** The ··· menu, controlled so a right-click on a track row can open it. */
   const [moreOpen, setMoreOpen] = useState(false);
   /** The copy button's tick, while it is showing. */
@@ -619,10 +621,10 @@ export function SoundCard({
                   Extend this track
                 </DropdownMenuItem>
               )}
-              {canCover && (
-                <DropdownMenuItem onClick={() => onEdit!("cover", sound)}>
+              {canStyle && (
+                <DropdownMenuItem onClick={() => onEdit!("style", sound)}>
                   <RepeatIcon />
-                  Cover in a new style
+                  Restyle in a new style
                 </DropdownMenuItem>
               )}
               <DropdownMenuItem

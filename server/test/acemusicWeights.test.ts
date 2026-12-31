@@ -99,10 +99,19 @@ describe("ACE Music weight bundles", () => {
     expect(acemusicPrecisionById("unknown").id).toBe("q8_0");
   });
 
-  it("keeps ModelScope's nested lm/dit/decoder paths and Hugging Face's flat names", () => {
+  it("keeps ModelScope's nested component paths and Hugging Face's flat names", () => {
     const file = acemusicPrecisionById("q8_0").files.find((f) => f.component === "lm")!;
     expect(file.msPath).toBe("lm/ACE-Music-V1-Flash-lm-Q8_0.gguf");
     expect(file.hfPath).toBe("ACE-Music-V1-Flash-lm-Q8_0.gguf");
+    const transcriber = acemusicPrecisionById("q8_0").files.find(
+      (f) => f.component === "transcriber",
+    )!;
+    expect(transcriber.msPath).toBe("transcriber/SheetSage2-Q8_0.gguf");
+    expect(transcriber.hfPath).toBe("SheetSage2-Q8_0.gguf");
+    const mert = acemusicPrecisionById("q8_0").files.find(
+      (f) => f.component === "audio-encoder",
+    )!;
+    expect(mert.msPath).toBe("transcriber/MERT-v2-FullSong-Q8_0.gguf");
     const scope = acemusicWeightHosts("modelscope")[0]!;
     const origin = acemusicWeightHosts("modelscope")[1]!;
     expect(weightsUrl(scope, file.msPath)).toContain("catterda/ACE-Music-V1-Flash-GGUF");

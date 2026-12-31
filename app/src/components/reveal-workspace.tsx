@@ -125,7 +125,7 @@ const MENU: { icon: LucideIcon; label: string; rule?: boolean; destructive?: boo
   { icon: LayersIcon, label: "Split into stems…" },
   { icon: CopyIcon, label: "Duplicate" },
   { icon: ExpandIcon, label: "Extend this track", rule: true },
-  { icon: RepeatIcon, label: "Cover in a new style" },
+  { icon: RepeatIcon, label: "Restyle in a new style" },
   { icon: VolumeXIcon, label: "Mute" },
   { icon: Trash2Icon, label: "Delete", rule: true, destructive: true },
 ];

@@ -184,7 +184,7 @@ export const DEFAULT_SUPPORTS: ModelSupports = {
 };
 
 /** The audio-to-audio edits a `gen` model can run on a library sound. */
-export const EDIT_KINDS = ["extend", "cover", "repaint"] as const;
+export const EDIT_KINDS = ["extend", "cover", "repaint", "restyle"] as const;
 export type EditKind = (typeof EDIT_KINDS)[number];
 
 export const editOptionsSchema = z.object({
@@ -2157,8 +2157,8 @@ export const enhanceRequestSchema = z.object({
  * POST /api/music/plan — have ACE Music write its arrangement plan without
  * rendering the song it describes. The style and lyrics are what the model
  * reads; the tempo/key/metre are hard constraints when the workbench's style
- * element row set them. `duration_s` is put into the returned plan: the
- * engine has no plan-only endpoint, so the probe itself runs at one second.
+ * element row set them. The engine writes the plan with `music: false`
+ * (plan only, no codes or audio) and the request carries `duration_s`.
  */
 export const planDraftRequestSchema = z.object({
   style: z.string().min(1).max(4000),
@@ -2184,6 +2184,15 @@ export const scoreDraftRequestSchema = z.object({
   cot: z.enum(["full", "melody"]).optional().default("full"),
   temperature: z.number().min(0.1).max(2).nullish(),
   melody_seed: z.number().int().nullish(),
+  /** Which engine writes the score. Omitted keeps YuE2, the one the panel
+   *  used before ACE Music could write a score on its own. */
+  engine: z.enum(["yue2", "acemusic"]).optional(),
+  /** ACE Music only: target length in seconds; omitted lets its plan choose
+   *  the length from the lyrics. */
+  duration_s: z.number().gt(0).max(600).nullish(),
+  bpm: z.number().min(0.08).max(300).nullish(),
+  keyscale: z.string().max(40).nullish(),
+  timesignature: z.string().max(10).nullish(),
 });
 
 /** POST /api/music/score/from-audio — the yue2 transcriber reading one take,

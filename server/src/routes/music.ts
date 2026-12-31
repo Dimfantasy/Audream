@@ -54,6 +54,11 @@ export function registerMusic(app: FastifyInstance, svc: AudreamService): void {
       cot: req.cot ?? "full",
       temperature: req.temperature ?? null,
       melodySeed: req.melody_seed ?? null,
+      engine: req.engine,
+      durationS: req.duration_s ?? null,
+      bpm: req.bpm ?? null,
+      keyscale: req.keyscale ?? null,
+      timesignature: req.timesignature ?? null,
     });
   });
 

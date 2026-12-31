@@ -12,6 +12,7 @@
 
 import type { EditKind, Model } from "@/lib/api";
 import { isNotReady, notReadyReason } from "@/lib/model-ready";
+import { modelSupportsEdit } from "@/lib/edit-entry";
 import { resolveEngineId } from "@/lib/session-store";
 
 export interface ComposerBlocker {
@@ -25,8 +26,9 @@ export interface ComposerBlocker {
 
 const EDIT_VERB: Record<EditKind, string> = {
   extend: "extend",
-  cover: "cover",
+  cover: "restyle",
   repaint: "repaint",
+  restyle: "restyle",
 };
 
 export function composerBlocker(input: {
@@ -117,7 +119,7 @@ export function composerBlocker(input: {
   }
 
   if (edit) {
-    if (!model.supports[edit]) {
+    if (!modelSupportsEdit(model, edit)) {
       return {
         sentence: `${model.name} can't ${EDIT_VERB[edit]} a sound. Pick a model that can.`,
         link: { to: "/models", label: "Compare models" },

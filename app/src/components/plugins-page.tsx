@@ -6,6 +6,7 @@
  *   - 分轨：四个档位（HTDemucs 4/6 stems、BS-RoFormer、Mel-Band RoFormer）
  *   - 起谱：把一段音乐听成谱（SheetSage2）
  *   - 听辨：把一段音乐写成文字（MOSS-Music 权重 + ace-caption 驱动器两条）
+ *   - 音乐续写与换风格：ACE Music 专用的音乐码/音频编码器，支撑「再延长 30 秒」与「换风格重做」的 ACE Music 路线
  *   - 合轨：不需要权重，入口在作品库工具条
  *
  * 文案只回答三件事：这是什么、在哪用、要下多大——不是 README。
@@ -153,6 +154,17 @@ const CARDS: CardSpec[] = [
       "在哪用：谱——音乐表单谱框旁的「从音频取谱」；码——在 YuE2 上「延长」时自动读，读出来的码存着复用。",
     ],
     meta: "2.9 GB · ModelScope · yue2.cpp format",
+  },
+  {
+    pluginId: "acemusic-continue",
+    title: "音乐续写与换风格（ACE Music 专用）",
+    badge: "Weights needed",
+    lines: [
+      "同一套权重管两件事：ACE Music 作品的「再延长 30 秒」，以及「换风格重做」时用 ACE Music 从音乐码重渲染。",
+      "在哪用：歌曲详情页的「再延长 30 秒」和「换风格重做」。换风格选 ACE-Step 时用原曲音频翻唱，选 ACE Music 时用音乐码重渲染；后者保留曲子骨架，用新的风格和歌词重渲染。导入的或其他引擎的作品也能用。",
+      "只给 ACE Music 引擎用（v2 / 53bc029 及以后），要下两个文件共 441 MB：VAE 编码器把原曲读成 latents，音频分词器把 latents 读成音乐码。不装时普通生成、翻唱照常。",
+    ],
+    meta: "441 MB · ModelScope · acemusic.cpp 专用",
   },
   {
     pluginId: "moss-music",

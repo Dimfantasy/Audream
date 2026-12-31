@@ -10,8 +10,9 @@
  *
  * Files land flat under `<models>/acemusic-native/`, with the hub's own file
  * names, so a manual run of `am-server.exe --lm … --dit … --decoder …` works
- * from that folder. Both hubs publish the same names; ModelScope keeps lm, dit
- * and decoder in subfolders, which is the only path difference.
+ * from that folder. Both hubs publish the same names; ModelScope keeps each
+ * component in its own subfolder (lm, dit, decoder, transcriber), which is
+ * the only path difference.
  *
  * Sources: `catterda/ACE-Music-V1-Flash-GGUF` on ModelScope (the published
  * mirror) and `Serveurperso/ACE-Music-V1-Flash-GGUF` on Hugging Face (the
@@ -133,7 +134,7 @@ const MERT: Record<"F32" | "Q8_0", AcemusicWeightFile> = {
     name: "MERT-v2-FullSong-F32.gguf",
     component: "audio-encoder",
     bytes: 2_529_780_448,
-    msPath: "MERT-v2-FullSong-F32.gguf",
+  msPath: "transcriber/MERT-v2-FullSong-F32.gguf",
     hfPath: "MERT-v2-FullSong-F32.gguf",
     sha256: {
       modelscope: "695b247660405474fffa7bab4d019227325b8d169f96aaa96bad488033fec637",
@@ -144,7 +145,7 @@ const MERT: Record<"F32" | "Q8_0", AcemusicWeightFile> = {
     name: "MERT-v2-FullSong-Q8_0.gguf",
     component: "audio-encoder",
     bytes: 902_283_712,
-    msPath: "MERT-v2-FullSong-Q8_0.gguf",
+  msPath: "transcriber/MERT-v2-FullSong-Q8_0.gguf",
     hfPath: "MERT-v2-FullSong-Q8_0.gguf",
     sha256: {
       modelscope: "35a6032ec7e8123c02becdefc7bfe10a3adb33faa8a1951dc0af864b4494b8ef",
@@ -158,7 +159,7 @@ const SHEETSAGE: Record<"F32" | "Q8_0", AcemusicWeightFile> = {
     name: "SheetSage2-F32.gguf",
     component: "transcriber",
     bytes: 228_738_176,
-    msPath: "SheetSage2-F32.gguf",
+  msPath: "transcriber/SheetSage2-F32.gguf",
     hfPath: "SheetSage2-F32.gguf",
     sha256: {
       modelscope: "93892eed7e42c40d469c3a5dfbd786f783e1a2932c7cb3c8085a1915b0339f11",
@@ -169,7 +170,7 @@ const SHEETSAGE: Record<"F32" | "Q8_0", AcemusicWeightFile> = {
     name: "SheetSage2-Q8_0.gguf",
     component: "transcriber",
     bytes: 105_629_856,
-    msPath: "SheetSage2-Q8_0.gguf",
+  msPath: "transcriber/SheetSage2-Q8_0.gguf",
     hfPath: "SheetSage2-Q8_0.gguf",
     sha256: {
       modelscope: "7d19c2ec92596856e2fc52de6b2fb7700770fb48f519ff4d8572bd4ae9fd593b",

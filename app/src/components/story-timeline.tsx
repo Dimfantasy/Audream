@@ -79,7 +79,8 @@ import { computeFades, fadeCurve } from "@/lib/fades";
 import { chainShapeChanged } from "@/lib/devices";
 import type { LaneChain } from "@/lib/device-chain";
 import type { DeviceSpec, TrackDevices } from "@/lib/devices";
-import type { EditKind, Sound, StorySegment, StoryTrack, TrackPatch } from "@/lib/api";
+import type { EditEntryKind } from "@/lib/edit-entry";
+import type { Sound, StorySegment, StoryTrack, TrackPatch } from "@/lib/api";
 import type { StoryVideo, StoryVideoPatch } from "@/lib/api";
 import { ambientTap } from "@/lib/ambient/audio-bus";
 
@@ -464,15 +465,15 @@ export interface StoryTimelineProps {
    *  to come in rather than the button going out. */
   recordRequest?: number;
   /**
-   * Extend or cover a clip's underlying sound from the right-click menu —
+   * Extend or restyle a clip's underlying sound from the right-click menu —
    * the timeline's own version of the Library's "Extend this track" /
-   * "Cover in a new style" (see `SoundCard`). Omitted (or a clip with no
+   * "Restyle in a new style" (see `SoundCard`). Omitted (or a clip with no
    * rendered `sound` yet) hides both rows; the same gate `MusicRequestForm`
-   * uses decides which is offered, via `canExtend`/`canCover`.
+   * uses decides which is offered, via `canExtend`/`canStyle`.
    */
-  onEditSound?: (kind: EditKind, sound: Sound) => void;
+  onEditSound?: (kind: EditEntryKind, sound: Sound) => void;
   canExtend?: boolean;
-  canCover?: boolean;
+  canStyle?: boolean;
   /**
    * Split the clip's sound into stems, each onto a lane of its own.
    *
@@ -572,7 +573,7 @@ export function StoryTimeline({
   onInsertSound,
   onEditSound,
   canExtend = false,
-  canCover = false,
+  canStyle = false,
   onSeparateClip,
   canSeparate = false,
   onRepaintClip,
@@ -2538,7 +2539,7 @@ export function StoryTimeline({
           onDelete={() => onDelete([clipMenu.id])}
           onEditSound={onEditSound}
           canExtend={canExtend}
-          canCover={canCover}
+          canStyle={canStyle}
           onRepaint={onRepaintClip}
           canRepaint={canRepaint}
           onEditNotes={onEditNotes}
@@ -2741,7 +2742,7 @@ function ClipMenu({
   onDelete,
   onEditSound,
   canExtend,
-  canCover,
+  canStyle,
   onSeparate,
   canSeparate,
   onRepaint,
@@ -2758,9 +2759,9 @@ function ClipMenu({
   onDuplicate: (segment: StorySegment) => void;
   onToggleMute: (segment: StorySegment) => void;
   onDelete: () => void;
-  onEditSound?: (kind: EditKind, sound: Sound) => void;
+  onEditSound?: (kind: EditEntryKind, sound: Sound) => void;
   canExtend?: boolean;
-  canCover?: boolean;
+  canStyle?: boolean;
   onSeparate?: (segment: StorySegment) => void;
   canSeparate?: boolean;
   onRepaint?: (segment: StorySegment, window: { start_s: number; end_s: number }) => void;
@@ -2830,7 +2831,7 @@ function ClipMenu({
           <CopyIcon className="size-3.5" />
           Duplicate
         </MenuRow>
-        {onEditSound && segment.sound && (canExtend || canCover) && (
+        {onEditSound && segment.sound && (canExtend || canStyle) && (
           <>
             <div className="bg-border my-1 h-px" />
             {canExtend && (
@@ -2839,10 +2840,10 @@ function ClipMenu({
                 Extend this track
               </MenuRow>
             )}
-            {canCover && (
-              <MenuRow onClick={run(() => onEditSound("cover", segment.sound!))}>
+            {canStyle && (
+              <MenuRow onClick={run(() => onEditSound("style", segment.sound!))}>
                 <RepeatIcon className="size-3.5" />
-                Cover in a new style
+                Restyle in a new style
               </MenuRow>
             )}
           </>

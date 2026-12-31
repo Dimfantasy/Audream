@@ -163,6 +163,7 @@ import {
   useVoices,
 } from "@/lib/queries";
 import { api, isDesignOnlyModel } from "@/lib/api";
+import { styleKindForModel } from "@/lib/edit-entry";
 import {
   contactSheet,
   NoSoundtrackError,
@@ -1092,13 +1093,14 @@ export function StudioEditor({
     [musicSession.models],
   );
   // Same gate as the Library's SoundCard: only offer an edit the loaded
-  // catalogue can actually run (ACE-Step; MiniMax Music 3 cannot).
+  // catalogue can actually run. One "Restyle in a new style" row covers
+  // both ACE-Step's audio cover and ACE Music's codes render.
   const canExtendSound = useMemo(
     () => soundModels.some((m) => m.task === "gen" && m.supports.extend),
     [soundModels],
   );
-  const canCoverSound = useMemo(
-    () => soundModels.some((m) => m.task === "gen" && m.supports.cover),
+  const canStyleSound = useMemo(
+    () => soundModels.some((m) => m.task === "gen" && styleKindForModel(m) !== null),
     [soundModels],
   );
   /** The model a cover would actually run on, picked the same way `startEdit`
@@ -3069,7 +3071,7 @@ export function StudioEditor({
             }}
             onEditSound={(kind, sound) => musicSession.startEdit(kind, sound)}
             canExtend={canExtendSound}
-            canCover={canCoverSound}
+            canStyle={canStyleSound}
             onSeparateClip={setStemTarget}
             canSeparate={Boolean(models.data?.some((m) => m.task === "sep"))}
             onRepaintClip={(segment, window) => {

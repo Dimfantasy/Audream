@@ -38,7 +38,6 @@ import { ApiError,
   api,
   errorMessage,
   isDesignOnlyModel,
-  type EditKind,
   type Model,
   type GenerateRequest,
   type Sound,
@@ -47,7 +46,13 @@ import { ApiError,
 } from "@/lib/api";
 import { usePrefillStore } from "@/lib/generate-store";
 import { separators } from "@/lib/separators";
-import { editSettings } from "@/lib/edit-entry";
+import {
+  editAfterModelSwitch,
+  editSettings,
+  modelSupportsEdit,
+  styleEditSettings,
+  type EditEntryKind,
+} from "@/lib/edit-entry";
 import { composerBlocker } from "@/lib/composer-blocker";
 import { isNotReady, notReadyReason } from "@/lib/model-ready";
 import {
@@ -334,7 +339,7 @@ export function buildRequest(
     // An edit rides along only when the chosen model can actually do it —
     // the server would refuse otherwise, but a request that silently became
     // a plain render would be worse than a refusal.
-    ...(settings.edit && settings.sourceSound && model?.supports[settings.edit]
+    ...(settings.edit && settings.sourceSound && model && modelSupportsEdit(model, settings.edit)
       ? {
           source_sound_id: settings.sourceSound.id,
           edit: settings.edit,
@@ -786,11 +791,26 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
       cot: "full",
       // An edit in progress is the exception: its words belong to the
       // source sound, not to the model, so switching models to one that
-      // can still run the edit keeps them. A model that can't loses the
-      // edit itself — and then the words with it, as for any switch.
-      ...(s.edit && model.supports[s.edit]
-        ? {}
-        : { lyrics: "", trackName: "", edit: null, sourceSound: null, editOptions: {} }),
+      // can still run the edit keeps them. The merged style action is one
+      // entry with two implementations, so moving between ACE-Step and ACE
+      // Music converts cover <-> restyle instead of dropping the edit.
+      // A model that can't run any form of it loses the edit, and with it
+      // the words, as for any switch.
+      ...(() => {
+        const nextEdit = editAfterModelSwitch(s.edit, model);
+        if (nextEdit === null) {
+          return { lyrics: "", trackName: "", edit: null, sourceSound: null, editOptions: {} };
+        }
+        return nextEdit === s.edit
+          ? {}
+          : {
+              edit: nextEdit,
+              editOptions: nextEdit === "cover" ? { cover_strength: 1 } : {},
+              // A restyle renders from the music codes; there is no score
+              // stage to offer, so match what `editSettings` would open with.
+              ...(nextEdit === "restyle" ? { cot: "off" as const } : {}),
+            };
+      })(),
       seed: null,
       seedLocked: false,
       melodySeed: null,
@@ -1213,19 +1233,25 @@ export function useGenerateSession({ hotkey = true }: GenerateSessionOptions = {
   );
 
   /**
-   * Put the composer into "extend this" / "cover this" mode on a library
+   * Put the composer into "extend this" / "restyle this" mode on a library
    * sound. The source's own prompt and words are the starting point — an
-   * extension should carry on in the same vein, and a cover keeps the
+   * extension should carry on in the same vein, and a restyle keeps the
    * lyrics by definition — and the model jumps to one that can run the edit
-   * if the current one can't (MiniMax Music 3 can't; ACE-Step can).
+   * if the current one can't. The merged "style" entry lets the selected
+   * model decide between ACE-Step's audio cover and ACE Music's codes render.
    */
   const startEdit = useCallback(
-    (kind: EditKind, sound: Sound) => {
+    (kind: EditEntryKind, sound: Sound) => {
       const current = useSessionStore.getState().settings;
       // Which model, what length and which defaults an edit starts from is
-      // `editSettings`'s call, shared with the other entry points (the sound's
-      // own page) so the two cannot disagree.
-      const { settings: next } = editSettings(kind, sound, current, models ?? []);
+      // `editSettings`'s call, shared with the other entry points (the
+      // sound's own page) so the two cannot disagree.
+      const started =
+        kind === "style"
+          ? styleEditSettings(sound, current, models ?? [])
+          : editSettings(kind, sound, current, models ?? []);
+      if (!started) return;
+      const { settings: next } = started;
       prevModelId.current = next.modelId;
       setSettings(next);
       document.getElementById("prompt")?.focus();

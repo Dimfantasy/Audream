@@ -65,7 +65,7 @@ import {
   useSoundArtwork,
 } from "@/lib/queries";
 import { api } from "@/lib/api";
-import { editSettings } from "@/lib/edit-entry";
+import { editSettings, modelSupportsEdit, styleEditSettings, styleKindForModel } from "@/lib/edit-entry";
 import { promptText } from "@/lib/recipe";
 import { useSessionStore } from "@/lib/session-store";
 import { cn } from "@/lib/utils";
@@ -120,18 +120,25 @@ export function SoundDetailPage() {
    *  absent rather than present-and-failing. */
   const editKinds = (
     [
-      { kind: "cover", label: "翻唱成别的风格", hint: "保留歌词，用新的风格重唱" },
+      { kind: "style", label: "换风格重做", hint: "ACE-Step 用原曲音频翻唱，ACE Music 用音乐码重渲染；在模型选择里切换" },
       { kind: "extend", label: "再延长 30 秒", hint: "接在结尾继续往下写" },
     ] as const
   ).filter(({ kind }) =>
-    (models ?? []).some((m) => m.category === "music" && m.supports[kind]),
+    (models ?? []).some((m) =>
+      kind === "style" ? styleKindForModel(m) !== null : modelSupportsEdit(m, kind),
+    ),
   );
 
   /** Hand this take to the composer in edit mode — the same entry the library
    *  rows use, so the model/length/defaults decision cannot drift. */
-  const beginEdit = (kind: "cover" | "extend") => {
+  const beginEdit = (kind: "style" | "extend") => {
     const store = useSessionStore.getState();
-    store.setSettings(editSettings(kind, sound, store.settings, models ?? []).settings);
+    const started =
+      kind === "style"
+        ? styleEditSettings(sound, store.settings, models ?? [])
+        : editSettings("extend", sound, store.settings, models ?? []);
+    if (!started) return;
+    store.setSettings(started.settings);
     navigate("/create/music");
   };
 

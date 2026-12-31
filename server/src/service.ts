@@ -115,9 +115,12 @@ import {
 import { ACEMUSIC_MODEL_ID } from "./models/acemusicWeights.js";
 import {
   acemusicPlanCaption,
+  draftAcemusicScore,
   draftAcemusicPlan,
+  encodeAcemusicAudioToLatents,
   stopAcemusicEngine,
   stopAcemusicEngineAndWait,
+  tokenizeAcemusicLatents,
   transcribeAcemusicAudio,
 } from "./models/acemusicNative.js";
 import { listGpus, pickGpu } from "./gpu.js";
@@ -328,6 +331,7 @@ const EDIT_KIND_LABEL: Record<EditKind, string> = {
   extend: "extended",
   cover: "cover",
   repaint: "repainted",
+  restyle: "restyled",
 };
 
 /**
@@ -1742,7 +1746,7 @@ export class AudreamService {
     // together.
     let source: Sound | null = null;
     if (req.edit && req.source_sound_id) {
-      if (!info.supports[req.edit]) {
+      if (req.edit !== "restyle" && !info.supports[req.edit]) {
         throw new ModelError(`${info.name} cannot ${req.edit} an existing sound.`);
       }
       source = this.db.getSound(req.source_sound_id);
@@ -1785,6 +1789,11 @@ export class AudreamService {
     const yue2Run = engine === "yue2cpp";
     const aceRun = engine === "acemusic";
     const nativeRun = yue2Run || aceRun;
+    if (req.edit === "restyle" && !aceRun) {
+      throw new ModelError(
+        "Restyling from music codes runs on the ACE Music engine; pick an ACE Music model.",
+      );
+    }
     const aceSampler = aceRun
       ? String(req.request_options?.sampler ?? "ab3") === "euler"
         ? "euler"
@@ -1856,11 +1865,31 @@ export class AudreamService {
      * spliced onto the source's own samples.
      */
     const nativeExtend = yue2Run && req.edit === "extend" && source !== null;
+    // ACE Music's continuation is a third kind of extend: the engine keeps the
+    // source's latents for the opening section and writes the rest from the
+    // source's music codes. It is not the windowed audio.cpp splice, and it
+    // cannot add a new score or extend past the model's 600 s ceiling.
+    const aceExtend = aceRun && req.edit === "extend" && source !== null;
+    // Any library sound can be restyled through ACE Music's saved (or read)
+    // music codes: the DiT conditions come from the new request, the codes
+    // keep the tune, and the language model is not run.
+    const aceRestyle = aceRun && req.edit === "restyle" && source !== null;
     if (nativeExtend && req.duration_s > info.max_duration_s) {
       throw new ModelError(
         `Extending on the yue2.cpp engine tops out at ${g(info.max_duration_s)}s: the ` +
           `continuation and the ${EXTEND_CONTEXT_S}s of source it is conditioned on ` +
-          `come out of one render.`,
+        `come out of one render.`,
+      );
+    }
+    if (aceExtend && req.duration_s > info.max_duration_s) {
+      throw new ModelError(
+        `Extending on the acemusic.cpp engine tops out at ${g(info.max_duration_s)}s: the ` +
+          `source section and the new material come out of one song.`,
+      );
+    }
+    if (aceRestyle && source && source.duration_s > info.max_duration_s) {
+      throw new ModelError(
+        `Restyling on acemusic.cpp supports sources up to ${g(info.max_duration_s)}s.`,
       );
     }
 
@@ -1940,7 +1969,7 @@ export class AudreamService {
     let editTmp: string | null = null;
     /** Set when the extend has to be windowed: the source's own samples. */
     let windowed: { audio: dsp.Audio; sampleRate: number } | null = null;
-    if (source && req.edit && !nativeExtend) {
+    if (source && req.edit && !nativeExtend && !aceExtend && !aceRestyle) {
       const sourcePath = this.absolutePath(source.id);
       if (sourcePath === null) throw new ModelError(`Source sound '${source.id}' has no file on disk.`);
       let inputPath = sourcePath;
@@ -2001,6 +2030,91 @@ export class AudreamService {
       };
     }
 
+    // ACE Music's source material: the take's audio becomes raw latents
+    // (/vae, encoder weight) and its music codes come from the codes saved
+    // with the take or are read back off those latents (/tokenize, tokenizer
+    // weight). Both weights live in the Settings → Plugins card for this
+    // feature and nowhere else.
+    let aceExtendData: {
+      latents: Buffer;
+      tokens: string;
+      audio: dsp.Audio;
+      sampleRate: number;
+    } | null = null;
+    if (aceExtend && source) {
+      const sourcePath = this.absolutePath(source.id);
+      if (sourcePath === null) throw new ModelError(`Source sound '${source.id}' has no file on disk.`);
+      const { audio: sourceAudio, sampleRate: sourceRate } = dsp.readWav(sourcePath);
+      let input = { path: sourcePath, audio: sourceAudio };
+      let tempDir: string | null = null;
+      if (sourceRate !== info.sample_rate) {
+        const resampled = dsp.resampleAudio(sourceAudio, sourceRate, info.sample_rate);
+        tempDir = await mkdtemp(join(tmpdir(), "audream-ace-extend-"));
+        const path = join(tempDir, "source.wav");
+        dsp.writeWav(path, resampled, info.sample_rate);
+        input = { path, audio: resampled };
+      }
+      try {
+        handle.phase("generating", "Reading the take for ACE Music");
+        const latents = await encodeAcemusicAudioToLatents(input.path);
+        const frames = latents.length / (128 * 4);
+        let tokens = this.db.getSoundMusicTokens(source.id)?.trim() ?? "";
+        const saved = tokens ? tokens.split(",").filter((part) => part.trim()).length : 0;
+        if (!tokens || saved !== frames) {
+          // The saved codes describe the last full render; after the audio was
+          // trimmed, imported, or produced before the codes were kept, they no
+          // longer line up with the latents of the file being extended.
+          const tokenizeCaption = renderPrompt.trim() || source.prompt?.trim() || "";
+          const tokenizeLyrics = (req.lyrics ?? "").trim() || source.lyrics?.trim() || "";
+          tokens = await tokenizeAcemusicLatents(
+            latents,
+            tokenizeCaption,
+            tokenizeLyrics,
+          );
+        }
+        aceExtendData = { latents, tokens, audio: input.audio, sampleRate: info.sample_rate };
+      } finally {
+        if (tempDir) await rm(tempDir, { recursive: true, force: true }).catch(() => {});
+      }
+    }
+
+    // ACE Music restyle: the tune comes from the take's music codes. A take
+    // that already has matching codes skips the encoder/tokenizer; anything
+    // else (imports, other engines, edited audio) is read through them.
+    let aceRestyleCodes: string | null = null;
+    if (aceRestyle && source) {
+      const saved = this.db.getSoundMusicTokens(source.id)?.trim() ?? "";
+      const savedCount = saved ? saved.split(",").filter((part) => part.trim()).length : 0;
+      if (saved && Math.abs(savedCount / 25 - source.duration_s) <= 0.5) {
+        aceRestyleCodes = saved;
+      } else {
+        handle.phase("generating", "Reading the take for ACE Music");
+        const sourcePath = this.absolutePath(source.id);
+        if (sourcePath === null) throw new ModelError(`Source sound '${source.id}' has no file on disk.`);
+        const { audio: sourceAudio, sampleRate: sourceRate } = dsp.readWav(sourcePath);
+        let inputPath = sourcePath;
+        let tempDir: string | null = null;
+        if (sourceRate !== info.sample_rate) {
+          tempDir = await mkdtemp(join(tmpdir(), "audream-ace-restyle-"));
+          inputPath = join(tempDir, "source.wav");
+          dsp.writeWav(
+            inputPath,
+            dsp.resampleAudio(sourceAudio, sourceRate, info.sample_rate),
+            info.sample_rate,
+          );
+        }
+        try {
+          const latents = await encodeAcemusicAudioToLatents(inputPath);
+          const caption = source.prompt?.trim() || renderPrompt.trim();
+          const lyrics = source.lyrics?.trim() || (req.lyrics ?? "").trim();
+          aceRestyleCodes = await tokenizeAcemusicLatents(latents, caption, lyrics);
+        } finally {
+          if (tempDir) await rm(tempDir, { recursive: true, force: true }).catch(() => {});
+        }
+      }
+      handle.phase("generating", "Restyling from music codes");
+    }
+
     const soundIds: string[] = [];
     const n = req.variations;
     // An ACE Music batch is one arrangement performed several ways: hold the
@@ -2037,7 +2151,27 @@ export class AudreamService {
         try {
           // A native extend is its own shape: one render conditioned on the
           // take's stream, then the new material spliced onto the source.
-          if (extend) {
+          if (aceRestyleCodes) {
+            generated = await this.renderAcemusicRestyle(
+              model,
+              req,
+              renderPrompt,
+              source!,
+              aceRestyleCodes,
+              usedSeed,
+              handle,
+            );
+          } else if (aceExtendData) {
+            generated = await this.renderAcemusicExtend(
+              model,
+              info,
+              req,
+              renderPrompt,
+              aceExtendData,
+              usedSeed,
+              handle,
+            );
+          } else if (extend) {
             generated = await this.renderNativeExtend(model, info, req, extend, usedSeed, handle);
           } else if (windowed) {
             // A target the model cannot reach in one render is assembled from
@@ -2178,7 +2312,9 @@ export class AudreamService {
           // inherited — it covers the parent's bars, not the extended ones.
           score: nativeRun
             ? generated.score ??
-              (nativeExtend ? (source?.score ?? null) : (aceReplay?.source.score ?? null))
+              (nativeExtend || aceExtend
+                ? (source?.score ?? null)
+                : (aceReplay?.source.score ?? null))
             : null,
           plan: aceRun ? generated.plan ?? aceReplay?.source.plan ?? null : null,
           melody_seed: takeLmSeed,
@@ -3143,6 +3279,114 @@ export class AudreamService {
 
     this.stories.changed(segment.story_id);
     return [this.db.getSegment(segmentId)!, this.db.getSegment(tail.id)!];
+  }
+
+  /**
+   * Render a take again on ACE Music from its music codes alone: no language
+   * model, the new caption and lyrics (and the source's own tempo, key and
+   * metre when the form did not replace them) condition the DiT while the
+   * codes keep the tune. Works for any source whose codes were saved or read
+   * back through the continuation plugin.
+   */
+  private async renderAcemusicRestyle(
+    model: ReturnType<ModelManager["get"]>,
+    req: GenerateRequest,
+    prompt: string,
+    source: Sound,
+    codes: string,
+    seed: number | null,
+    handle: JobHandle,
+  ): Promise<{
+    audio: dsp.Audio;
+    sampleRate: number;
+    score?: string | null;
+    plan?: string | null;
+    musicTokens?: string | null;
+    lmSeed?: number | null;
+  }> {
+    handle.phase("generating", "Restyling from music codes");
+    const requestOptions: Record<string, string> = {
+      ...(wireRequestOptions(req.request_options) ?? {}),
+    };
+    // Without a plan the DiT reads caption/lyrics/metas from the request.
+    // Keep the source's tempo, key and metre when the form gave none; do not
+    // carry the old caption, which would undo the new style.
+    const planText = source.plan ?? "";
+    for (const key of ["bpm", "keyscale", "timesignature"] as const) {
+      if (requestOptions[key]?.trim()) continue;
+      const match = new RegExp(`^\\s*${key}\\s*:\\s*([^\\r\\n]+)`, "m").exec(planText);
+      const value = match?.[1]?.trim();
+      if (value) requestOptions[key] = value;
+    }
+    return await model.generate(prompt, Math.max(1, source.duration_s), {
+      seed,
+      steps: req.steps,
+      lyrics: req.lyrics ?? null,
+      trackName: req.track_name ?? null,
+      engine: "acemusic",
+      score: null,
+      cot: "off",
+      plan: null,
+      autoDuration: false,
+      musicTokens: codes,
+      melodySeed: req.melody_seed ?? null,
+      requestOptions,
+      progress: reporter(handle, 0.3, 0.7, "Restyling"),
+    });
+  }
+
+  /**
+   * One native ACE Music continuation: the engine keeps the original take's
+   * opening latents (from 0 to its end) and writes on from its music codes, so
+   * the decoded result already contains the whole source plus the new part.
+   * The original samples are put back under the opening so the seam starts on
+   * the take's own audio, not on a re-decoding of its latents.
+   */
+  private async renderAcemusicExtend(
+    model: ReturnType<ModelManager["get"]>,
+    info: ReturnType<ReturnType<ModelManager["get"]>["describe"]>,
+    req: GenerateRequest,
+    prompt: string,
+    extend: { latents: Buffer; tokens: string; audio: dsp.Audio; sampleRate: number },
+    seed: number | null,
+    handle: JobHandle,
+  ): Promise<{
+    audio: dsp.Audio;
+    sampleRate: number;
+    score?: string | null;
+    plan?: string | null;
+    musicTokens?: string | null;
+    lmSeed?: number | null;
+  }> {
+    handle.phase("generating", "Continuing with ACE Music");
+    const rendered = await model.generate(prompt, req.duration_s, {
+      seed,
+      steps: req.steps,
+      lyrics: info.supports.lyrics ? req.lyrics : null,
+      trackName: info.supports.lyrics ? req.track_name : null,
+      engine: "acemusic",
+      score: null,
+      cot: "off",
+      plan: null,
+      autoDuration: false,
+      melodySeed: req.melody_seed ?? null,
+      aceContinueFrom: {
+        tokens: extend.tokens,
+        startS: 0,
+        endS: -1,
+        latents: extend.latents,
+      },
+      requestOptions: wireRequestOptions(req.request_options),
+      progress: reporter(handle, 0.3, 0.7, "Continuing"),
+    });
+    const sourceSamples = extend.audio[0]?.length ?? 0;
+    if ((rendered.audio[0]?.length ?? 0) <= sourceSamples) {
+      throw new ModelError("ACE Music 没有在原曲之后写出新的内容：续写结果不比原曲长。");
+    }
+    for (let ch = 0; ch < rendered.audio.length && ch < extend.audio.length; ch++) {
+      rendered.audio[ch]!.set(extend.audio[ch]!.subarray(0, sourceSamples), 0);
+    }
+    return rendered;
   }
 
   /**
@@ -6277,8 +6521,25 @@ export class AudreamService {
     cot: "full" | "melody";
     temperature?: number | null;
     melodySeed?: number | null;
+    engine?: "yue2" | "acemusic";
+    durationS?: number | null;
+    bpm?: number | null;
+    keyscale?: string | null;
+    timesignature?: string | null;
   }): Promise<{ score: string }> {
     const instrumental = input.lyrics.trim() === "";
+    if (input.engine === "acemusic") {
+      const { score } = await draftAcemusicScore(input.style, {
+        lyrics: input.lyrics,
+        durationS: input.durationS ?? null,
+        temperature: input.temperature ?? null,
+        melodySeed: input.melodySeed ?? null,
+        bpm: input.bpm ?? null,
+        keyscale: input.keyscale ?? null,
+        timesignature: input.timesignature ?? null,
+      });
+      return { score: instrumental ? blankVocalVoice(score) : score };
+    }
     const score = await draftNativeScore({
       style: input.style,
       lyrics: input.lyrics,

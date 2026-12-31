@@ -133,7 +133,7 @@ export interface ModelSupports {
 }
 
 /** The audio-to-audio edits a generation model can run on a library sound. */
-export type EditKind = "extend" | "cover" | "repaint";
+export type EditKind = "extend" | "cover" | "repaint" | "restyle";
 
 /**
  * A checkpoint built to *design* voices rather than to read a script in one:
@@ -1082,6 +1082,13 @@ export interface ScoreDraftRequest {
   cot?: "full" | "melody";
   temperature?: number;
   melody_seed?: number;
+  /** Which engine writes the score. Omitted keeps YuE2. */
+  engine?: "yue2" | "acemusic";
+  /** ACE Music only: target length; omitted lets its plan choose. */
+  duration_s?: number;
+  bpm?: number;
+  keyscale?: string;
+  timesignature?: string;
 }
 
 export interface ScoreDraftResponse {

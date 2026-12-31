@@ -6,6 +6,14 @@ to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **ACE Music can extend a song with its own music codes.** The Settings → Plugins page has a new Music continuation & restyle (ACE Music only) card that downloads the VAE encoder and the LM audio tokenizer (441 MB, from the ModelScope `catterda/ACE-Music-V1-Flash-GGUF` repository) and starts the engine with `--encoder` / `--tokenizer`. With them, Extend on an ACE Music take uses the engine's native continuation (`source_tokens` plus the source latents): the original audio is kept as the opening, the language model writes on from its music codes, and the extended take saves the combined codes so it stays replayable. Imported takes and takes without saved codes are read through the encoder and tokenizer instead. Without the weights (or on the old engine) the request explains where to install them from Settings → Plugins.
+- **ACE Music can write a score without rendering a song.** The score card's Compose a score button now appears for ACE Music as well: the v2 engine (`music: false` with a score requested) writes the plan and the ABC score, then stops before any music codes or audio. Preview and edit the score first, then render. The workbench's length, BPM, key and metre constrain the score when set; the model picks the length when auto duration is on.
+- **Restyle in a new style is one action for any library music.** The song menu, detail page and Studio's timeline clip menu now offer one entry; the selected model decides the route: ACE-Step re-sings the take from its audio, ACE Music re-renders it from its music codes with a new style prompt and lyrics (the language model is not run). Switching between those two families in the composer moves the same edit to the other implementation instead of dropping it. ACE Music takes use their saved codes; imports and other engines' takes are read through the encoder and tokenizer from the Music continuation & restyle plugin. The result is a new take marked restyled beside the source.
+
+### Changed
+- **ACE Music writes an arrangement plan without rendering anything.** The plan card's Write a plan button now uses the engine's native `music: false` stage: the language model writes the plan and stops there, with no probe render of music codes or audio, and the workbench's length goes straight into the request. Measured here: a plan for a 12 s song came back in 3.6 s with the engine already resident.
+
 ## [0.7.4] - 2026-12-16
 
 ### Added

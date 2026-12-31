@@ -150,6 +150,18 @@ export interface GenerateOptions {
    * only; audio.cpp has no way to hand a stream back in.
    */
   continueFrom?: { tokens: string; startS: number; endS: number } | null;
+  /**
+   * acemusic.cpp's native continuation: the source's music codes and its raw
+   * f32 latents (`[T, 128]`, 25 frames a second), plus the section
+   * `[startS, endS)` that opens the song. The render contains that section
+   * again and the language model writes on from its end.
+   */
+  aceContinueFrom?: {
+    tokens: string;
+    startS: number;
+    endS: number;
+    latents: Uint8Array;
+  } | null;
   /** Extra per-request model options (`--request-option k=v` on the CLI path,
    *  the request body's `options` on the resident one). The workbench sends
    *  family-specific knobs through here — ACE-Step's `shift`, for one. A

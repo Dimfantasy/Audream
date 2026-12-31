@@ -19,7 +19,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { decodeWav, type Audio } from "../audio/dsp.js";
 import { envVar } from "../env.js";
@@ -31,6 +31,11 @@ import {
   acemusicWeightsDir,
   type AcemusicWeightFile,
 } from "./acemusicWeights.js";
+import {
+  ACEMUSIC_CONTINUE_ENCODER,
+  ACEMUSIC_CONTINUE_FOLDER,
+  ACEMUSIC_CONTINUE_TOKENIZER,
+} from "./acemusicContinue.js";
 import type { GenerateOptions } from "./types.js";
 
 const log = getLogger("audream.acemusicnative");
@@ -52,6 +57,9 @@ export interface AcemusicNativePaths {
   dit: string;
   decoder: string;
   transcriber: string | null;
+  /** The two optional Settings → Plugins weights; null until both are on disk. */
+  encoder: string | null;
+  tokenizer: string | null;
   precision: string;
   port: number;
   /** Why this engine cannot start, or null when it can. */
@@ -77,12 +85,13 @@ function present(dir: string, file: AcemusicWeightFile): boolean {
  * invented here: a different precision is a different process start.
  */
 export function acemusicNativePaths(): AcemusicNativePaths | null {
-  let modelDir: string;
+  let defaultModelDir: string;
   try {
-    modelDir = envVar(ACEMUSIC_MODEL_DIR_ENV) ?? acemusicWeightsDir();
+    defaultModelDir = acemusicWeightsDir();
   } catch {
     return null;
   }
+  const modelDir = envVar(ACEMUSIC_MODEL_DIR_ENV) ?? defaultModelDir;
   // A pick that names an undownloaded precision must not disable a complete
   // bundle that is actually on disk (the model row reports that one as
   // in use). Prefer the saved pick only when it is complete.
@@ -95,7 +104,16 @@ export function acemusicNativePaths(): AcemusicNativePaths | null {
   const dit = file("dit");
   const decoder = file("decoder");
   const transcriber = file("transcriber");
-  const encoder = file("audio-encoder");
+  const audioEncoder = file("audio-encoder");
+  // The continuation plugin's own folder, beside acemusic-native: the encoder
+  // and tokenizer are shared by every precision, so they are not in a bundle.
+  const continueDir = join(dirname(defaultModelDir), ACEMUSIC_CONTINUE_FOLDER);
+  const optional = (entry: { name: string; bytes: number }): string | null => {
+    const path = join(continueDir, entry.name);
+    return sizeOnDisk(path) === entry.bytes ? path : null;
+  };
+  const encoder = optional(ACEMUSIC_CONTINUE_ENCODER);
+  const tokenizer = optional(ACEMUSIC_CONTINUE_TOKENIZER);
   const missingFiles = precision.files.filter((entry) => !present(modelDir, entry));
   const bin = envVar(ACEMUSIC_BIN_ENV) ?? chosenAcemusicBinary() ?? "";
   const rawPort = envVar(ACEMUSIC_PORT_ENV);
@@ -117,7 +135,9 @@ export function acemusicNativePaths(): AcemusicNativePaths | null {
     lm,
     dit,
     decoder,
-    transcriber: transcriber && encoder ? transcriber : null,
+    transcriber: transcriber && audioEncoder ? transcriber : null,
+    encoder,
+    tokenizer,
     precision: precision.id,
     port,
     missing,
@@ -189,6 +209,8 @@ interface EngineProps {
   dit?: string;
   decoder?: string;
   transcriber?: boolean;
+  encoder?: boolean;
+  tokenizer?: boolean;
   sample_rate?: number;
 }
 
@@ -217,6 +239,8 @@ function processKey(paths: AcemusicNativePaths): string {
     paths.dit,
     paths.decoder,
     paths.transcriber ?? "",
+    paths.encoder ?? "",
+    paths.tokenizer ?? "",
     envVar(ACEMUSIC_LOW_VRAM_ENV) === "1" ? "low" : "resident",
   ]
     .map((part) => part.toLowerCase())
@@ -325,6 +349,10 @@ function sameEngineProps(paths: AcemusicNativePaths, served: EngineProps | null)
   // restart. Older engines do not report the field, so only a definite
   // `false` is treated as a mismatch.
   if (paths.transcriber && served.transcriber === false) return false;
+  // A server started before the continuation plugin's weights landed serves
+  // no /vae or /tokenize; it has to be restarted to pick them up.
+  if (paths.encoder && served.encoder !== true) return false;
+  if (paths.tokenizer && served.tokenizer !== true) return false;
   return true;
 }
 
@@ -397,11 +425,15 @@ async function ensureServerInner(paths: AcemusicNativePaths): Promise<void> {
     String(paths.port),
   ];
   if (paths.transcriber) args.push("--transcriber", paths.transcriber);
+  if (paths.encoder) args.push("--encoder", paths.encoder);
+  if (paths.tokenizer) args.push("--tokenizer", paths.tokenizer);
   if (envVar(ACEMUSIC_LOW_VRAM_ENV) === "1") args.push("--low-vram");
 
   log.info(
     `starting acemusic.cpp: ${paths.bin} --lm ${paths.lm} --dit ${paths.dit} ` +
-      `--decoder ${paths.decoder} --port ${paths.port}`,
+      `--decoder ${paths.decoder} --port ${paths.port}` +
+      `${paths.encoder ? ` --encoder ${paths.encoder}` : ""}` +
+      `${paths.tokenizer ? ` --tokenizer ${paths.tokenizer}` : ""}`,
   );
   const proc = spawn(paths.bin, args, {
     cwd: paths.modelDir,
@@ -466,6 +498,13 @@ export interface AcemusicSynthRequest {
   caption: string;
   lyrics: string;
   abc?: boolean;
+  /** false stops after the plan (and score when asked): no codes, no audio. */
+  music?: boolean;
+  /** Continuation: the source's music codes and the [start, end) seconds that
+   *  open the song; its raw latents travel in the multipart `src_latents`. */
+  source_tokens?: string;
+  source_start?: number;
+  source_end?: number;
   plan?: string;
   score?: string;
   bpm?: number;
@@ -566,7 +605,16 @@ export function acemusicSynthRequest(
     lm_batch_size: 1,
   };
   const musicTokens = options.musicTokens?.trim();
-  if (musicTokens) {
+  const continuation = options.aceContinueFrom;
+  const sourceTokens = continuation?.tokens.trim();
+  if (continuation && sourceTokens) {
+    // A continuation writes on from the source's codes: no music_tokens, and
+    // the engine renders it in windows, which needs streaming true.
+    request.source_tokens = sourceTokens;
+    request.source_start = continuation.startS;
+    request.source_end = continuation.endS;
+    request.streaming = true;
+  } else if (musicTokens) {
     // The codes are the performance's low-level state; the LM stages that
     // would otherwise write a plan/score are skipped by the engine.
     request.music_tokens = musicTokens;
@@ -593,7 +641,10 @@ export function acemusicSynthRequest(
   // underneath the saved arrangement; the plan's own values win. The UI drops
   // the replay when they change; this is the server-side guarantee for direct
   // API callers.
-  if (!musicTokens) {
+  // Without a plan the codes are conditioned by the request itself
+  // (caption, lyrics, bpm, key, metre); only a replay that carries its own
+  // plan keeps those values untouched.
+  if (!musicTokens || !request.plan) {
     const bpm = Number(findRequestOption(opts, "bpm"));
     if (Number.isFinite(bpm) && bpm >= 0.08 && bpm <= 300) request.bpm = bpm;
     const key = findRequestOption(opts, "keyscale")?.trim();
@@ -635,6 +686,49 @@ async function submit(port: number, body: AcemusicSynthRequest): Promise<string>
   }
   const parsed = JSON.parse(text) as { id?: string };
   if (!parsed.id) throw new ModelError("acemusic.cpp 没有返回任务 id。");
+  return parsed.id;
+}
+
+/**
+ * Submit a continuation to `/synth` as multipart: the request as a file part
+ * named `request` and the source's raw f32 latents as `src_latents`. The JSON
+ * route alone cannot carry the latents, so the engine will not accept a
+ * continuation without both parts.
+ */
+async function submitContinuation(
+  port: number,
+  body: AcemusicSynthRequest,
+  latents: Buffer,
+): Promise<string> {
+  const boundary = `----audreamace${Date.now().toString(16)}`;
+  const head = Buffer.from(
+    `--${boundary}\r\nContent-Disposition: form-data; name="request"; filename="request.json"\r\n` +
+      "Content-Type: application/json\r\n\r\n",
+  );
+  const request = Buffer.from(JSON.stringify(body), "utf8");
+  const mid = Buffer.from(
+    `\r\n--${boundary}\r\nContent-Disposition: form-data; name="src_latents"; filename="source.f32"\r\n` +
+      "Content-Type: application/octet-stream\r\n\r\n",
+  );
+  const tail = Buffer.from(`\r\n--${boundary}--\r\n`);
+  const res = await fetch(`${portBase(port)}/synth`, {
+    method: "POST",
+    headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+    body: Buffer.concat([head, request, mid, latents, tail]),
+    signal: AbortSignal.timeout(60_000),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    let message = text;
+    try {
+      message = (JSON.parse(text) as { error?: string }).error ?? text;
+    } catch {
+      /* plain text */
+    }
+    throw new ModelError(`acemusic.cpp 拒绝了这次续写：${message || res.statusText}`);
+  }
+  const parsed = JSON.parse(text) as { id?: string };
+  if (!parsed.id) throw new ModelError("acemusic.cpp 没有返回续写任务 id。");
   return parsed.id;
 }
 
@@ -725,15 +819,11 @@ export function tidyAcemusicPlan(plan: string): string {
 }
 
 /**
- * Give a plan written by a short probe the length the workbench will render.
+ * Put the workbench's requested length into a plan written by the engine.
  *
- * The engine is happy to write a plan without rendering the song it describes,
- * but its HTTP API has no plan-only call: the shortest honest way to get its
- * language model's plan is a tiny synth job. The plan is independent of the
- * length the probe uses (the plan prompt carries the caption and lyrics, not
- * the request duration), so replacing that one field keeps the plan the user
- * asked for without rendering minutes of audio first. Other fields are left
- * exactly as the engine wrote them.
+ * The plan-only request (`music: false`) is sent with that same duration; this
+ * keeps the field authoritative for a plan the user edits in the workbench.
+ * Other fields are left exactly as the engine wrote them.
  */
 export function setAcemusicPlanDuration(plan: string, seconds: number): string {
   const clean = tidyAcemusicPlan(plan);
@@ -857,7 +947,9 @@ async function generateAcemusicNativeInner(
   const body = acemusicSynthRequest(prompt, durationS, options);
   const progress = options.progress;
   progress?.(0.02, "Starting acemusic.cpp");
-  const id = await submit(paths.port, body);
+  const id = options.aceContinueFrom
+    ? await submitContinuation(paths.port, body, Buffer.from(options.aceContinueFrom.latents))
+    : await submit(paths.port, body);
   const started = Date.now();
   const handle = progress?.handle;
   const estimateS = Math.max(30, (options.autoDuration ? 120 : durationS) * 0.45);
@@ -906,11 +998,10 @@ async function generateAcemusicNativeInner(
 /**
  * Write only the arrangement plan.
  *
- * acemusic.cpp has no plan-only endpoint, so this asks its language model for
- * the plan through a minimal one-second synth job, does not fetch its audio,
- * and returns the plan with the requested duration put back. Nothing is saved.
- * The job still is real work on the engine (one second of codes and flow), but
- * seconds rather than the full song's minutes.
+ * `music: false` is the engine's own plan-only stage: its language model
+ * writes the plan and stops there, without music codes, a score or audio.
+ * The request carries the duration the workbench will render, and nothing is
+ * saved.
  */
 async function draftAcemusicPlanInner(
   prompt: string,
@@ -927,18 +1018,15 @@ async function draftAcemusicPlanInner(
   await ensureServer(paths);
   armExitHook();
 
-  const body = acemusicSynthRequest(prompt, 1, {
+  const body = acemusicSynthRequest(prompt, options.durationS, {
     lyrics: options.lyrics,
     cot: "off",
     autoDuration: false,
     melodySeed: options.lmSeed ?? undefined,
     requestOptions: options.requestOptions,
-    steps: 1,
-    seed: 1,
   });
-  // min duration, no score, one flow step: the plan is written before either
-  // of those matter, and this keeps the probe to a couple of seconds.
-  body.duration = 1;
+  // The engine's plan-only stage: stop after the plan, without rendering.
+  body.music = false;
   const id = await submit(paths.port, body);
   const started = Date.now();
   for (;;) {
@@ -956,6 +1044,203 @@ async function draftAcemusicPlanInner(
   if (!replay.plan?.trim()) throw new ModelError("acemusic.cpp 写完了，但没有返回编曲方案。");
   log.info(`wrote an arrangement plan in ${((Date.now() - started) / 1000).toFixed(1)}s`);
   return setAcemusicPlanDuration(replay.plan, options.durationS);
+}
+
+/**
+ * Write only the ABC score (and the plan that comes with it).
+ *
+ * `music: false` with a score requested is the engine's own score-only
+ * stage: its language model writes the plan and the score, then stops before
+ * any music codes or audio. Nothing is saved; `durationS` omitted lets the
+ * plan pick the length from the lyrics.
+ */
+async function draftAcemusicScoreInner(
+  prompt: string,
+  options: {
+    lyrics?: string;
+    durationS?: number | null;
+    temperature?: number | null;
+    melodySeed?: number | null;
+    bpm?: number | null;
+    keyscale?: string | null;
+    timesignature?: string | null;
+  },
+): Promise<{ score: string; plan: string }> {
+  if (!prompt.trim()) {
+    throw new ModelError("ACE Music 写谱前需要先写风格描述。");
+  }
+  const paths = acemusicNativePaths();
+  if (!paths) throw new ModelError("ACE Music 的引擎目录读不出来。");
+  if (paths.missing) throw new ModelError(paths.missing);
+  await ensureServer(paths);
+  armExitHook();
+
+  const requestOptions: Record<string, string> = {};
+  if (options.temperature != null) {
+    requestOptions.abc_sampling = JSON.stringify({ temperature: options.temperature });
+  }
+  if (options.bpm != null) requestOptions.bpm = String(options.bpm);
+  if (options.keyscale?.trim()) requestOptions.keyscale = options.keyscale.trim();
+  if (options.timesignature?.trim()) requestOptions.timesignature = options.timesignature.trim();
+  const hasDuration = options.durationS != null && options.durationS > 0;
+  const body = acemusicSynthRequest(prompt, hasDuration ? options.durationS! : 1, {
+    lyrics: options.lyrics,
+    cot: "full",
+    autoDuration: !hasDuration,
+    melodySeed: options.melodySeed ?? undefined,
+    requestOptions: Object.keys(requestOptions).length ? requestOptions : null,
+  });
+  // The engine writes the plan and the score, then stops: no codes, no audio.
+  body.music = false;
+  const id = await submit(paths.port, body);
+  const started = Date.now();
+  for (;;) {
+    const poll = await jobState(paths.port, id);
+    if (poll.status === "done") break;
+    if (poll.status === "failed") throw failureMessage("acemusic.cpp 写不出乐谱");
+    if (poll.status === "cancelled") throw new CancelledJob("The acemusic.cpp score draft was cancelled");
+    if (Date.now() - started > MAX_PLAN_DRAFT_MS) {
+      await cancel(paths.port, id);
+      throw new ModelError("acemusic.cpp 写乐谱超过 5 分钟。");
+    }
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 500));
+  }
+  const replay = await fetchReplay(paths.port, id);
+  const score = replay.score?.trim() ?? "";
+  if (!score) throw new ModelError("acemusic.cpp 写完了，但没有返回乐谱。");
+  log.info(`wrote an ABC score in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+  return { score, plan: replay.plan ? tidyAcemusicPlan(replay.plan) : "" };
+}
+
+/** Poll a /vae or /tokenize job to its end and fetch its result body. */
+async function waitAcemusicToolJob(
+  port: number,
+  id: string,
+  label: string,
+): Promise<Buffer> {
+  const started = Date.now();
+  for (;;) {
+    const poll = await jobState(port, id);
+    if (poll.status === "done") break;
+    if (poll.status === "failed") throw failureMessage(`${label}失败`);
+    if (poll.status === "cancelled") throw new CancelledJob(`The acemusic.cpp ${label} was cancelled`);
+    if (Date.now() - started > MAX_TRANSCRIBE_MS) {
+      await cancel(port, id);
+      throw new ModelError(`acemusic.cpp ${label}超过 20 分钟。`);
+    }
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 500));
+  }
+  const res = await fetch(`${portBase(port)}/job?id=${encodeURIComponent(id)}&result=1`, {
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new ModelError(`acemusic.cpp 取${label}结果失败：${text || res.statusText}`);
+  }
+  return Buffer.from(await res.arrayBuffer());
+}
+
+/**
+ * Turn a WAV recording into the raw f32 latents a continuation carries
+ * (`[T, 128]` at 25 frames a second). Needs the encoder weight from Settings
+ * → Plugins → 音乐续写（ACE Music 专用）.
+ */
+async function encodeAcemusicAudioInner(audioPath: string): Promise<Buffer> {
+  const paths = acemusicNativePaths();
+  if (!paths) throw new ModelError("ACE Music 的引擎目录读不出来。");
+  if (paths.missing) throw new ModelError(paths.missing);
+  if (!paths.encoder) {
+    throw new ModelError(
+      "ACE Music 续写/换风格插件还没装好：设置 → 插件 → 音乐续写与换风格（ACE Music 专用）里下载它的权重。",
+    );
+  }
+  await ensureServer(paths);
+  armExitHook();
+  const audio = await readFile(audioPath);
+  const boundary = `----audreamvae${Date.now().toString(16)}`;
+  const head = Buffer.from(
+    `--${boundary}\r\nContent-Disposition: form-data; name="audio"; filename="source.wav"\r\n` +
+      "Content-Type: audio/wav\r\n\r\n",
+  );
+  const tail = Buffer.from(`\r\n--${boundary}--\r\n`);
+  const res = await fetch(`${portBase(paths.port)}/vae`, {
+    method: "POST",
+    headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+    body: Buffer.concat([head, audio, tail]),
+    signal: AbortSignal.timeout(600_000),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    let message = text;
+    try {
+      message = (JSON.parse(text) as { error?: string }).error ?? text;
+    } catch {
+      /* plain text */
+    }
+    throw new ModelError(`acemusic.cpp 读不出这段音频的 latents：${message || res.statusText}`);
+  }
+  const id = (JSON.parse(text) as { id?: string }).id;
+  if (!id) throw new ModelError("acemusic.cpp 没有返回 VAE 任务 id。");
+  const latents = await waitAcemusicToolJob(paths.port, id, "音频编码");
+  if (latents.length === 0 || latents.length % (128 * 4) !== 0) {
+    throw new ModelError("acemusic.cpp 返回的 latents 长度不对。");
+  }
+  return latents;
+}
+
+/** Read music codes off latents with the tokenizer weight (and the LM's LoRA). */
+async function tokenizeAcemusicLatentsInner(
+  latents: Buffer | Uint8Array,
+  caption: string,
+  lyrics: string,
+): Promise<string> {
+  const paths = acemusicNativePaths();
+  if (!paths) throw new ModelError("ACE Music 的引擎目录读不出来。");
+  if (paths.missing) throw new ModelError(paths.missing);
+  if (!paths.tokenizer) {
+    throw new ModelError(
+      "ACE Music 续写/换风格插件还没装好：设置 → 插件 → 音乐续写与换风格（ACE Music 专用）里下载它的权重。",
+    );
+  }
+  await ensureServer(paths);
+  armExitHook();
+  const boundary = `----audreamtok${Date.now().toString(16)}`;
+  const head = Buffer.from(
+    `--${boundary}\r\nContent-Disposition: form-data; name="src_latents"; filename="source.f32"\r\n` +
+      "Content-Type: application/octet-stream\r\n\r\n",
+  );
+  const fields = Buffer.from(
+    `\r\n--${boundary}\r\nContent-Disposition: form-data; name="caption"\r\n\r\n${caption}` +
+      `\r\n--${boundary}\r\nContent-Disposition: form-data; name="lyrics"\r\n\r\n${lyrics}` +
+      `\r\n--${boundary}--\r\n`,
+  );
+  const res = await fetch(`${portBase(paths.port)}/tokenize`, {
+    method: "POST",
+    headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+    body: Buffer.concat([head, Buffer.from(latents), fields]),
+    signal: AbortSignal.timeout(600_000),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    let message = text;
+    try {
+      message = (JSON.parse(text) as { error?: string }).error ?? text;
+    } catch {
+      /* plain text */
+    }
+    throw new ModelError(`acemusic.cpp 读不出这段音频的音乐码：${message || res.statusText}`);
+  }
+  const id = (JSON.parse(text) as { id?: string }).id;
+  if (!id) throw new ModelError("acemusic.cpp 没有返回 Tokenize 任务 id。");
+  const body = await waitAcemusicToolJob(paths.port, id, "音频分词");
+  let codes = "";
+  try {
+    codes = String((JSON.parse(body.toString("utf8")) as { codes?: string }).codes ?? "").trim();
+  } catch {
+    /* reported below */
+  }
+  if (!codes) throw new ModelError("acemusic.cpp 分词完成，但没有返回音乐码。");
+  return codes;
 }
 
 /* -------------------------------------------------------------- transcribe */
@@ -1071,6 +1356,39 @@ export async function transcribeAcemusicAudio(
   beginUse();
   try {
     return await transcribeAcemusicAudioInner(...args);
+  } finally {
+    endUse();
+  }
+}
+
+export async function draftAcemusicScore(
+  ...args: Parameters<typeof draftAcemusicScoreInner>
+): Promise<Awaited<ReturnType<typeof draftAcemusicScoreInner>>> {
+  beginUse();
+  try {
+    return await draftAcemusicScoreInner(...args);
+  } finally {
+    endUse();
+  }
+}
+
+export async function encodeAcemusicAudioToLatents(audioPath: string): Promise<Buffer> {
+  beginUse();
+  try {
+    return await encodeAcemusicAudioInner(audioPath);
+  } finally {
+    endUse();
+  }
+}
+
+export async function tokenizeAcemusicLatents(
+  latents: Buffer | Uint8Array,
+  caption: string,
+  lyrics: string,
+): Promise<string> {
+  beginUse();
+  try {
+    return await tokenizeAcemusicLatentsInner(latents, caption, lyrics);
   } finally {
     endUse();
   }

@@ -19,6 +19,7 @@ const EDIT_LABEL: Record<string, string> = {
   extend: "extended",
   cover: "covered",
   repaint: "repainted",
+  restyle: "restyled",
 };
 
 /** The facts, in the order they are read: what made it, how long, then the

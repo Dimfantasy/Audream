@@ -93,17 +93,20 @@ import {
 import type { ComposerSettings } from "@/lib/session-store";
 import { useUiPrefs } from "@/lib/ui-prefs";
 import { cn } from "@/lib/utils";
+import { isStyleEdit, modelSupportsEdit, styleKindForModel } from "@/lib/edit-entry";
 
 /** What the form calls each edit, in the chip and on the button. */
 const EDIT_VERB: Record<EditKind, string> = {
   extend: "Extend",
-  cover: "Cover",
+  cover: "Restyle",
   repaint: "Repaint",
+  restyle: "Restyle",
 };
 const EDIT_GERUND: Record<EditKind, string> = {
   extend: "Extending",
-  cover: "Covering",
+  cover: "Restyling",
   repaint: "Repainting",
+  restyle: "Restyling",
 };
 
 const NO_PROJECT = "__none__";
@@ -399,9 +402,14 @@ export function MusicRequestForm({
   // `editCapable` the first in the list that can, for the switch offer.
   const edit = settings.edit;
   const source = settings.sourceSound;
-  const editable = Boolean(edit && model?.supports[edit]);
+  const styleEdit = isStyleEdit(edit);
+  const editable = Boolean(edit && model && modelSupportsEdit(model, edit));
   const editCapable = edit
-    ? preferredModel(models.filter((m) => m.supports[edit]))
+    ? preferredModel(
+        models.filter((m) =>
+          styleEdit ? styleKindForModel(m) !== null : modelSupportsEdit(m, edit),
+        ),
+      )
     : undefined;
   const clearEdit = () => patch({ edit: null, sourceSound: null, editOptions: {} });
   /** ACE-Step's shift, when the family advertises it: the control, and the
@@ -657,9 +665,15 @@ export function MusicRequestForm({
     // writes a melody for one — the server asks for the score and silences the
     // vocal line, which is the same route an instrumental render takes. So the
     // only case with nothing to ask for is "words expected, none typed".
-    if (composingScore || (!lyrics && !instrumental)) return;
+    if (composingScore || (!lyrics && !instrumental) || (aceEngine && !settings.prompt.trim())) return;
     setScoreError(null);
     setComposingScore(true);
+    const optionOr = (key: string, fallback: string) =>
+      settings.requestOptions?.[key] ?? fallback;
+    const bpmText = aceEngine ? optionOr("bpm", fields.bpm).trim() : "";
+    const bpm = /^\d{2,3}$/.test(bpmText) ? Number(bpmText) : null;
+    const keyscale = aceEngine ? optionOr("keyscale", fields.key).trim() : "";
+    const timesignature = aceEngine ? optionOr("timesignature", fields.meter).trim() : "";
     api
       .draftScore({
         style: settings.prompt,
@@ -667,6 +681,15 @@ export function MusicRequestForm({
         cot: settings.cot === "melody" ? "melody" : "full",
         temperature: settings.melodyFreedom ?? undefined,
         melody_seed: settings.melodySeedLocked ? (settings.melodySeed ?? undefined) : undefined,
+        ...(aceEngine
+          ? {
+              engine: "acemusic" as const,
+              duration_s: settings.autoDuration ? undefined : settings.duration,
+              bpm: bpm ?? undefined,
+              keyscale: keyscale || undefined,
+              timesignature: timesignature || undefined,
+            }
+          : {}),
       })
       .then((res) => {
         if (!res.score.trim()) {
@@ -737,8 +760,8 @@ export function MusicRequestForm({
   /**
    * Ask ACE Music to write its plan now, without rendering the song.
    *
-   * The engine has no plan-only route, so its own language model writes the
-   * plan through a short probe (see the server's `draftAcemusicPlan`); what
+   * The engine's own plan-only stage (`music: false`, see the server's
+   * `draftAcemusicPlan`) stops after the language model writes the plan; what
    * comes back is the plan text for this workbench, nothing saved. The tempo,
    * key and metre in the style elements are sent as hard constraints, just as
    * they are on a render.
@@ -922,8 +945,15 @@ export function MusicRequestForm({
               <p className="text-muted-foreground text-xs">
                 {formatDuration(source.duration_s)}
                 {edit === "extend" && ` → ${formatDuration(settings.duration)}`}
-                {edit === "cover" && " · same length as the original"}
+                {styleEdit && " · same length as the original"}
               </p>
+              {styleEdit && (
+                <p className="text-muted-foreground mt-1 text-xs leading-relaxed">
+                  {edit === "cover"
+                    ? "ACE-Step re-sings it from the take's audio in the new style."
+                    : "ACE Music re-renders it from the take's music codes in the new style; the language model is not run."}
+                </p>
+              )}
             </div>
             <Button
               variant="ghost"
@@ -1510,21 +1540,27 @@ export function MusicRequestForm({
                   without singing it (a render is minutes, this is seconds),
                   and open the text in an editor big enough to change it. */}
               <div className="flex flex-wrap items-center gap-1.5">
-                {/* ACE Music has no score-only endpoint: its score is written
-                    inside the render, so there is no button that could make
-                    one without singing it. */}
-                {scoreEngine && (
+                {/* Both native engines can write a score on its own: YuE2
+                    through its composer, ACE Music through the v2
+                    `music: false` stage. */}
+                {(scoreEngine || aceEngine) && (
                   <Button
                     variant="outline"
                     size="sm"
                     className="gap-1.5"
-                    disabled={composingScore || (!settings.lyrics.trim() && !instrumental)}
+                    disabled={
+                      composingScore ||
+                      (!settings.lyrics.trim() && !instrumental) ||
+                      (aceEngine && !settings.prompt.trim())
+                    }
                     title={
-                      settings.lyrics.trim()
-                        ? "Write a score without rendering the song"
-                        : instrumental
-                          ? "Write a melody for this instrumental, without rendering it"
-                          : "Write the lyrics first — the score is composed for them"
+                      aceEngine && !settings.prompt.trim()
+                        ? "Write the style description first — ACE Music writes the score from it"
+                        : settings.lyrics.trim()
+                          ? "Write a score without rendering the song"
+                          : instrumental
+                            ? "Write a melody for this instrumental, without rendering it"
+                            : "Write the lyrics first — the score is composed for them"
                     }
                     onClick={composeScore}
                   >
@@ -1630,9 +1666,10 @@ export function MusicRequestForm({
           you press the button, and on a model that charges by the second it
           is the setting with the most obvious consequence.
 
-          A cover is as long as what it covers — the backend locks it — so
-          there the control would be a control over nothing. */}
-      {edit !== "cover" && (
+          Both style routes are as long as the take they start from — the
+          backend locks the length — so there the control would be a control
+          over nothing. */}
+      {!styleEdit && (
         // audio.cpp's yue2 loader runs the pipeline its own way and picks the
         // length itself (measured: a 10 s request came back at 95 s), so the
         // slider there would be a control over nothing. The native engine does

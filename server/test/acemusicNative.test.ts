@@ -107,6 +107,50 @@ describe("acemusic.cpp request", () => {
     expect(request.timesignature).toBeUndefined();
   });
 
+  it("sends a continuation with the source codes, its section and streaming on", () => {
+    const request = acemusicSynthRequest("continue it", 42, {
+      lyrics: "[verse]\nhello",
+      cot: "off",
+      score: "X:1\nK:C\nC D E F |",
+      autoDuration: false,
+      aceContinueFrom: {
+        tokens: " 100,200,300 ",
+        startS: 0,
+        endS: 12,
+        latents: new Uint8Array(8),
+      },
+      seed: 12,
+    });
+    expect(request).toMatchObject({
+      source_tokens: "100,200,300",
+      source_start: 0,
+      source_end: 12,
+      duration: 42,
+      streaming: true,
+      seed: 12,
+    });
+    expect(request.music_tokens).toBeUndefined();
+    // A continuation writes on from the source codes; it is not sung from a
+    // supplied score as a cover.
+    expect(request.score).toBeUndefined();
+    expect(request.abc).toBeUndefined();
+  });
+
+  it("sends tempo, key and metre with saved codes when no plan is supplied", () => {
+    const request = acemusicSynthRequest("a new bright synth pop style", 30, {
+      lyrics: "[verse]\nnew words",
+      cot: "off",
+      musicTokens: "100,200,300",
+      autoDuration: false,
+      requestOptions: { bpm: "120", keyscale: "C major", timesignature: "4/4" },
+    });
+    expect(request.music_tokens).toBe("100,200,300");
+    expect(request.plan).toBeUndefined();
+    expect(request.bpm).toBe(120);
+    expect(request.keyscale).toBe("C major");
+    expect(request.timesignature).toBe("4");
+  });
+
   it("maps the three language-model sampling stages and clamps their bounds", () => {
     const request = acemusicSynthRequest("warm piano and a soft vocal", 60, {
       requestOptions: {
@@ -216,7 +260,7 @@ describe("acemusic.cpp plan formatting", () => {
     );
   });
 
-  it("puts the workbench's requested length into a plan written by a short probe", () => {
+  it("puts the workbench's requested length into a plan written by the engine", () => {
     expect(
       setAcemusicPlanDuration(
         "bpm: 86\ncaption: keep\n  this folded line\nduration: 1\nkeyscale: C major",
